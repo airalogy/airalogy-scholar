@@ -50,7 +50,7 @@
         <div class="nav-expandable">
           <button
             class="nav-item"
-            :class="{ 'nav-item--active': isActive('/my-library') }"
+            :class="{ 'nav-item--active': isActive('/my-library') || isActive('/reviews') }"
             @click="libraryExpanded = !libraryExpanded"
           >
             <span class="nav-item-icon">
@@ -63,7 +63,7 @@
           <div v-if="libraryExpanded" class="nav-sub-items">
             <router-link to="/my-library/favorites" class="nav-sub-item">{{ $t('nav.favorites') }}</router-link>
             <router-link to="/my-library/uploads" class="nav-sub-item">{{ $t('nav.uploads') }}</router-link>
-            <router-link v-if="isLoggedIn" to="/reviews" class="nav-sub-item">{{ $t('governance.myReviews') }}</router-link>
+            <router-link v-if="isLoggedIn" to="/reviews" class="nav-sub-item" :class="{ 'nav-sub-item--current': isActive('/reviews') }">{{ $t('governance.myReviews') }}</router-link>
           </div>
         </div>
 
@@ -375,6 +375,12 @@ const isPaperRouteActive = (): boolean => {
   text-decoration: none
   transition: color 0.15s
   letter-spacing: -0.31px
+
+.nav-sub-item--current, .nav-sub-item.router-link-active
+  color: var(--scholar-primary)
+  font-weight: 650
+  text-decoration: underline
+  text-underline-offset: 4px
 
 .nav-sub-item:hover
   color: var(--scholar-primary)

@@ -1,32 +1,150 @@
 <template>
-  <main class="governance-page">
-    <router-link :to="`/admin/institutions/${slug}/members`">{{ $t('governance.members') }}</router-link>
-    <h1>{{ $t('governance.title') }}</h1>
-    <a :href="locale.startsWith('en') ? '/docs/en/administration/personnel-review' : '/docs/zh/administration/personnel-review'" target="_blank" rel="noopener">{{ $t('personnel.handbook') }}</a>
-    <nav class="tabs" :aria-label="$t('governance.title')"><button :aria-pressed="tab === 'directory'" @click="tab = 'directory'">{{ $t('governance.directory') }}</button><button :aria-pressed="tab === 'people'" @click="tab = 'people'">{{ $t('personnel.title') }}</button><button :aria-pressed="tab === 'review'" @click="tab = 'review'">{{ $t('governance.reviewSettings') }}</button><button :aria-pressed="tab === 'routes'" @click="tab = 'routes'">{{ $t('routing.title') }}</button><button :aria-pressed="tab === 'integrations'" @click="tab = 'integrations'">{{ $t('connectors.title') }}</button></nav>
-    <DirectorySyncPanel v-if="tab === 'directory'" :key="slug" :slug="slug" />
-    <ReviewGovernancePanel v-else-if="tab === 'review'" :key="slug" :slug="slug" />
-    <PersonnelHistoryPanel v-else-if="tab === 'people'" :key="slug" :slug="slug" />
-    <InstitutionIntegrationsPanel v-else-if="tab === 'integrations'" :key="slug" :slug="slug" />
-    <ReviewRoutePanel v-else :key="slug" :slug="slug" />
-  </main>
+  <div class="scholar-workspace">
+    <div class="ws-container">
+      <nav class="ws-crumbs" :aria-label="t('workspace.breadcrumb')">
+        <router-link to="/admin">{{ t('adminHome.title') }}</router-link>
+        <icon-right aria-hidden="true" />
+        <router-link :to="{ name: 'AdminInstitutionMembers', params: { slug } }">{{
+          t('governance.members')
+        }}</router-link>
+      </nav>
+      <header class="ws-header">
+        <div>
+          <h1>{{ t(access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
+          <p>
+            {{ t(access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
+          </p>
+        </div>
+        <a class="ws-tool" :href="handbook" target="_blank" rel="noopener"
+          ><icon-book aria-hidden="true" />{{ t('personnel.handbook') }}</a
+        >
+      </header>
+      <p v-if="checking" class="ws-message" role="status">{{ t('common.loading') }}</p>
+      <div v-else-if="failed" class="ws-message" role="alert">
+        {{ t('adminAccessDenied.verificationFailed') }}
+        <button type="button" @click="checkAccess">{{ t('adminHome.retry') }}</button>
+      </div>
+      <p v-else-if="access === 'none'" class="ws-message" role="alert">
+        {{ t('adminAccessDenied.message') }}
+      </p>
+      <template v-else>
+        <nav
+          v-if="access === 'manage'"
+          ref="tabNav"
+          class="ws-tabs"
+          :aria-label="t('governance.title')"
+        >
+          <router-link
+            v-for="item in tabs"
+            :key="item.key"
+            custom
+            :to="{ path: route.path, query: { ...route.query, tab: item.key } }"
+            v-slot="{ href, navigate }"
+          >
+            <a :href="href" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate"
+              ><component :is="item.icon" aria-hidden="true" />{{ t(item.label) }}</a
+            >
+          </router-link>
+        </nav>
+        <component :is="activePanel" :key="slug" :slug="slug" />
+      </template>
+    </div>
+  </div>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
-import DirectorySyncPanel from '@/components/DirectorySyncPanel.vue'
-import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
-import PersonnelHistoryPanel from '@/components/PersonnelHistoryPanel.vue'
-import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
 import { useI18n } from 'vue-i18n'
-const { locale } = useI18n()
+import {
+  IconBook,
+  IconBranch,
+  IconFile,
+  IconLink,
+  IconRight,
+  IconSafe,
+  IconUserGroup,
+} from '@arco-design/web-vue/es/icon'
+import DirectorySyncPanel from '@/components/DirectorySyncPanel.vue'
+import PersonnelHistoryPanel from '@/components/PersonnelHistoryPanel.vue'
+import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
+import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
+import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
+import { governanceAccess, type GovernanceAccess } from '@/utils/governanceAccess'
+import { getMyProfile } from '@/api/users'
+import { getCurrentPublicConfig } from '@/composables/usePublicConfig'
+import '@/theme/workspace.css'
+
+const { t, locale } = useI18n()
 const route = useRoute()
 const slug = computed(() => String(route.params.slug))
-const tab = ref<'directory' | 'review' | 'people' | 'routes' | 'integrations'>('directory')
+const handbook = computed(
+  () =>
+    '/docs/' + (locale.value.startsWith('en') ? 'en' : 'zh') + '/administration/personnel-review',
+)
+const tabs = [
+  {
+    key: 'directory',
+    label: 'governance.directory',
+    icon: IconUserGroup,
+    panel: DirectorySyncPanel,
+  },
+  { key: 'people', label: 'personnel.title', icon: IconFile, panel: PersonnelHistoryPanel },
+  {
+    key: 'review',
+    label: 'governance.reviewSettings',
+    icon: IconSafe,
+    panel: ReviewGovernancePanel,
+  },
+  { key: 'routes', label: 'routing.title', icon: IconBranch, panel: ReviewRoutePanel },
+  {
+    key: 'integrations',
+    label: 'connectors.title',
+    icon: IconLink,
+    panel: InstitutionIntegrationsPanel,
+  },
+] as const
+const access = ref<GovernanceAccess>('none')
+const tabNav = ref<HTMLElement | null>(null)
+const checking = ref(true)
+const failed = ref(false)
+let generation = 0
+const checkAccess = async (): Promise<void> => {
+  const version = ++generation
+  checking.value = true
+  access.value = 'none'
+  failed.value = false
+  try {
+    if (slug.value !== getCurrentPublicConfig().institution.slug) return
+    const profile = await getMyProfile()
+    if (version !== generation) return
+    const membership = profile.institution_memberships.find((item) => item.slug === slug.value)
+    access.value = governanceAccess(profile.admin_access.manage_platform, membership?.role)
+  } catch {
+    if (version === generation) failed.value = true
+  } finally {
+    if (version === generation) checking.value = false
+  }
+}
+watch(slug, checkAccess, { immediate: true })
+const tab = computed(() =>
+  access.value === 'monitor'
+    ? 'integrations'
+    : (tabs.find((item) => item.key === route.query.tab)?.key ?? 'directory'),
+)
+watch(
+  [tab, tabNav],
+  () => {
+    const nav = tabNav.value
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return
+    const bounds = nav.getBoundingClientRect()
+    const link = active.getBoundingClientRect()
+    if (link.left < bounds.left) nav.scrollLeft += link.left - bounds.left - 4
+    else if (link.right > bounds.right) nav.scrollLeft += link.right - bounds.right + 4
+  },
+  { flush: 'post' },
+)
+const activePanel = computed(
+  () => tabs.find((item) => item.key === tab.value)?.panel ?? DirectorySyncPanel,
+)
 </script>
-<style scoped>
-.governance-page { max-width: 1100px; margin: auto; padding: 32px 24px; }
-.tabs { display: flex; flex-wrap: wrap; gap: 16px; margin: 24px 0; }
-button { padding: 12px 18px; cursor: pointer; }
-</style>

@@ -39,6 +39,9 @@
           >
             {{ $t('adminInstitutionMembers.viewInstitutionContent') }}
           </router-link>
+          <router-link v-if="institution && workspaceAccess !== 'none'" :to="governancePath(institution.slug, workspaceAccess === 'monitor')" class="secondary-link">
+            {{ $t(workspaceAccess === 'manage' ? 'governance.title' : 'connectors.title') }}
+          </router-link>
           <router-link to="/admin" class="back-link">{{ $t('adminInstitutionMembers.backToAdmin') }}</router-link>
         </div>
       </div>
@@ -219,7 +222,6 @@
           </div>
         </section>
 
-        <router-link v-if="canManageOwnerRole" :to="`/admin/institutions/${institution.slug}/governance`">{{ $t('governance.title') }}</router-link>
         <InstitutionIdentityRequestsPanel v-if="canManageOwnerRole" :slug="institution.slug" />
         <InstitutionIdentifiersPanel v-if="canManageOwnerRole" :slug="institution.slug" />
         <AdministratorGovernancePanel v-if="canManageOwnerRole" :key="institution.slug" :slug="institution.slug" :memberships="memberships" @completed="load(institution.slug)" />
@@ -515,6 +517,7 @@
 </template>
 
 <script setup lang="ts">
+import { governanceAccess, governancePath } from '@/utils/governanceAccess'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
@@ -627,6 +630,7 @@ const allRoleOptions = computed(() => {
     { value: 'owner' as const, label: t('common.roles.institution.owner') },
   ]
 })
+const workspaceAccess = computed(() => governanceAccess(institution.value?.access.platform_role === 'platform_admin', institution.value?.access.institution_role))
 const canManageOwnerRole = computed(() => {
   const access = institution.value?.access
   if (!access) {

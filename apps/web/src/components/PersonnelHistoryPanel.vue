@@ -1,16 +1,23 @@
 <template>
-  <section class="personnel-panel">
-    <h2>{{ t('personnel.title') }}</h2>
-    <p>{{ t('personnel.sourceNotice') }}</p>
+  <section class="ws-panel">
+    <header class="ws-intro">
+      <h2>{{ t('personnel.title') }}</h2>
+      <p>{{ t('personnel.sourceNotice') }}</p>
+    </header>
+    <p v-if="busy" role="status">{{ t('common.loading') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <IdentityPersonPicker
-      :slug="slug"
-      :selected-id="personId"
-      allow-inactive
-      :disabled="busy"
-      @select="selectPerson($event.id)"
-    />
-    <article v-if="history">
+    <section class="ws-card">
+      <h3>{{ t('workspace.choosePerson') }}</h3>
+      <p>{{ t('workspace.choosePersonHint') }}</p>
+      <IdentityPersonPicker
+        :slug="slug"
+        :selected-id="personId"
+        allow-inactive
+        :disabled="busy"
+        @select="selectPerson($event.id)"
+      />
+    </section>
+    <article v-if="history" class="ws-card">
       <h3>{{ history.person.name }}</h3>
       <dl>
         <dt>{{ t('personnel.source') }}</dt>
@@ -80,63 +87,74 @@
         </button>
       </form>
     </article>
-    <h3>{{ t('personnel.corrections') }}</h3>
-    <p v-if="!corrections.items.length">{{ t('personnel.empty') }}</p>
-    <article v-for="item in corrections.items" :key="item.id" class="record">
-      <strong>{{ item.person?.name }} · {{ t(`personnel.${item.field}`) }}</strong>
-      <p>{{ item.sourceValue }} → {{ item.value }} · {{ t(`personnel.states.${item.status}`) }}</p>
-      <p>{{ item.reason }}</p>
-      <p>{{ t('personnel.expiry') }}: {{ date(item.expiresAt) }}</p>
-      <template v-if="['requested', 'active'].includes(item.status)">
-        <label
-          >{{ t('personnel.decisionReason')
-          }}<input v-model="decisionNotes[item.id]" maxlength="2000"
-        /></label>
+    <section class="ws-card">
+      <h3>{{ t('personnel.corrections') }}</h3>
+      <p v-if="correctionsReady && !corrections.items.length" class="ws-note">
+        {{ t('personnel.empty') }}
+      </p>
+      <article v-for="item in corrections.items" :key="item.id" class="record">
+        <strong>{{ item.person?.name }} · {{ t(`personnel.${item.field}`) }}</strong>
+        <p>
+          {{ item.sourceValue }} → {{ item.value }} · {{ t(`personnel.states.${item.status}`) }}
+        </p>
+        <p>{{ item.reason }}</p>
+        <p>{{ t('personnel.expiry') }}: {{ date(item.expiresAt) }}</p>
+        <template v-if="['requested', 'active'].includes(item.status)">
+          <label
+            >{{ t('personnel.decisionReason')
+            }}<input v-model="decisionNotes[item.id]" maxlength="2000"
+          /></label>
+          <button
+            v-if="item.status === 'requested'"
+            :disabled="busy || !decisionNotes[item.id]?.trim()"
+            @click="decide(item.id, 'approve')"
+          >
+            {{ t('personnel.approve') }}
+          </button>
+          <button
+            :disabled="busy || !decisionNotes[item.id]?.trim()"
+            @click="decide(item.id, item.status === 'active' ? 'revoke' : 'reject')"
+          >
+            {{ item.status === 'active' ? t('personnel.revoke') : t('personnel.reject') }}
+          </button>
+        </template>
+      </article>
+      <nav>
         <button
-          v-if="item.status === 'requested'"
-          :disabled="busy || !decisionNotes[item.id]?.trim()"
-          @click="decide(item.id, 'approve')"
+          v-if="correctionOffset"
+          :disabled="busy"
+          @click="loadCorrections(Math.max(0, correctionOffset - 100))"
         >
-          {{ t('personnel.approve') }}
-        </button>
-        <button
-          :disabled="busy || !decisionNotes[item.id]?.trim()"
-          @click="decide(item.id, item.status === 'active' ? 'revoke' : 'reject')"
+          {{ t('governance.previousPage') }}</button
+        ><button
+          v-if="corrections.nextOffset !== null"
+          :disabled="busy"
+          @click="loadCorrections(corrections.nextOffset)"
         >
-          {{ item.status === 'active' ? t('personnel.revoke') : t('personnel.reject') }}
+          {{ t('governance.more') }}
         </button>
-      </template>
-    </article>
-    <nav>
+      </nav>
+    </section>
+    <section class="ws-card">
+      <h3>{{ t('personnel.organizationHistory') }}</h3>
+      <p>{{ t('personnel.historyNotice') }}</p>
+      <p v-if="organizationReady && !organization.items.length" class="ws-note">
+        {{ t('personnel.empty') }}
+      </p>
+      <ul v-else>
+        <li v-for="item in organization.items" :key="item.id">
+          {{ item.parent.name }} → {{ item.child.name }} · {{ date(item.recordedAt) }} —
+          {{ item.endedAt ? date(item.endedAt) : t('personnel.current') }}
+        </li>
+      </ul>
       <button
-        v-if="correctionOffset"
+        v-if="organization.nextOffset !== null"
         :disabled="busy"
-        @click="loadCorrections(Math.max(0, correctionOffset - 100))"
-      >
-        {{ t('governance.previousPage') }}</button
-      ><button
-        v-if="corrections.nextOffset !== null"
-        :disabled="busy"
-        @click="loadCorrections(corrections.nextOffset)"
+        @click="loadOrganization(organization.nextOffset)"
       >
         {{ t('governance.more') }}
       </button>
-    </nav>
-    <h3>{{ t('personnel.organizationHistory') }}</h3>
-    <p>{{ t('personnel.historyNotice') }}</p>
-    <ul>
-      <li v-for="item in organization.items" :key="item.id">
-        {{ item.parent.name }} → {{ item.child.name }} · {{ date(item.recordedAt) }} —
-        {{ item.endedAt ? date(item.endedAt) : t('personnel.current') }}
-      </li>
-    </ul>
-    <button
-      v-if="organization.nextOffset !== null"
-      :disabled="busy"
-      @click="loadOrganization(organization.nextOffset)"
-    >
-      {{ t('governance.more') }}
-    </button>
+    </section>
   </section>
 </template>
 <script setup lang="ts">
@@ -156,6 +174,8 @@ const { t } = useI18n()
 const controller = new AbortController()
 const busy = ref(false)
 const error = ref('')
+const correctionsReady = ref(false)
+const organizationReady = ref(false)
 const personId = ref('')
 const history = ref<PersonHistory | null>(null)
 const corrections = ref<Page<Correction>>({ items: [], nextOffset: null })
@@ -183,13 +203,14 @@ const refreshCorrections = async (): Promise<void> => {
   corrections.value = await personnelGet(props.slug, 'directory/corrections', controller.signal, {
     offset: correctionOffset.value,
   })
+  correctionsReady.value = true
 }
 const loadCorrections = async (offset: number): Promise<void> =>
   perform(async () => {
     correctionOffset.value = offset
     await refreshCorrections()
   })
-const refreshPerson = async (offset = 0): Promise<void> => {
+const refreshPerson = async (offset = 0): Promise<PersonHistory> => {
   const next = await personnelGet<PersonHistory>(
     props.slug,
     `directory/people/${encodeURIComponent(personId.value)}/history`,
@@ -202,13 +223,18 @@ const refreshPerson = async (offset = 0): Promise<void> => {
     next.appointments = [...history.value.appointments, ...next.appointments]
   }
   history.value = next
+  return next
 }
-const loadPerson = async (offset: number): Promise<void> => perform(() => refreshPerson(offset))
+const loadPerson = async (offset: number): Promise<void> =>
+  perform(async () => {
+    await refreshPerson(offset)
+  })
 const selectPerson = async (id: string): Promise<void> =>
   perform(async () => {
+    history.value = null
     personId.value = id
-    await refreshPerson()
-    form.value = history.value?.person.name ?? ''
+    const current = await refreshPerson()
+    form.value = current.person.name
   })
 const request = async (): Promise<void> =>
   perform(async () => {
@@ -244,6 +270,7 @@ const loadOrganization = async (offset: number): Promise<void> =>
       controller.signal,
       { offset },
     )
+    organizationReady.value = true
     organization.value = {
       ...next,
       items: offset ? [...organization.value.items, ...next.items] : next.items,
@@ -251,50 +278,9 @@ const loadOrganization = async (offset: number): Promise<void> =>
   })
 onMounted(async () => {
   await loadCorrections(0)
+  const correctionsError = error.value
   await loadOrganization(0)
+  if (!error.value) error.value = correctionsError
 })
 onUnmounted(() => controller.abort())
 </script>
-<style scoped>
-.personnel-panel {
-  display: grid;
-  gap: 16px;
-}
-.correction-form {
-  display: grid;
-  gap: 14px;
-  max-width: 720px;
-}
-label {
-  display: grid;
-  gap: 6px;
-}
-input,
-select,
-textarea,
-button {
-  padding: 10px;
-  font: inherit;
-}
-.record {
-  padding: 18px;
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-dl {
-  display: grid;
-  grid-template-columns: minmax(90px, 1fr) 3fr;
-  gap: 10px;
-}
-dd {
-  margin: 0;
-}
-li {
-  margin-block: 10px;
-}
-nav {
-  display: flex;
-  gap: 12px;
-}
-</style>

@@ -120,3 +120,14 @@ it('review administration shows preprovisioned reviewers, saves the three-stage 
   button('More').click(); await settle()
   expect(governance.loadReviewAdmin).toHaveBeenLastCalledWith('example', expect.any(AbortSignal), 100, '')
 })
+
+it('distinguishes request failures from an empty review queue and retries the same read', async () => {
+  vi.mocked(governance.loadReviewTasks).mockRejectedValueOnce(new Error('Temporary outage'))
+  await mount(MyReviewTasks)
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('Temporary outage')
+  expect(document.querySelector('.ws-empty')).toBeNull()
+  button(i18n.global.t('adminHome.retry')).click()
+  await settle()
+  expect(document.querySelector('.ws-empty')?.textContent).toContain(i18n.global.t('governance.noTasks'))
+  expect(governance.governancePost).not.toHaveBeenCalled()
+})

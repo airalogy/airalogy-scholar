@@ -83,7 +83,7 @@ const mount = async (): Promise<void> => {
 const links = (): string[] => Array.from(document.querySelectorAll('a')).map((link) => link.getAttribute('href')!).sort()
 const sectionLinks = (id: string): string[] => Array.from(document.querySelectorAll(`[aria-labelledby="section-${id}"] a`)).map((link) => link.getAttribute('href')!)
 
-// Keep the pre-redesign visibility rules as the regression baseline.
+// Expected workspace entries by role, including the read-only connection shortcut.
 const originalLinks = (data: UserProfile, items: InstitutionListItem[], settings: PublicAppConfig): string[] => {
   const result: string[] = []
   const access = data.admin_access
@@ -98,7 +98,8 @@ const originalLinks = (data: UserProfile, items: InstitutionListItem[], settings
     result.push(`/admin/institutions/${item.slug}`)
     const membership = data.institution_memberships.find((entry) => entry.slug === item.slug)
     if (access.manage_platform || membership?.role === 'owner' || membership?.role === 'admin') {
-      result.push(`/admin/institutions/${item.slug}/members`, `/admin/academic-subjects?institution=${encodeURIComponent(item.slug)}`)
+      if (access.manage_platform || membership?.role === 'owner') result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance`)
+      result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=integrations`, `/admin/institutions/${item.slug}/members`, `/admin/academic-subjects?institution=${encodeURIComponent(item.slug)}`)
     }
   }
   for (const lab of data.manageable_labs) result.push(`/admin/labs/${lab.slug}/settings`)
@@ -139,7 +140,7 @@ describe('single-institution admin workspace', () => {
       i18n.global.t('adminHome.contentTitle'), i18n.global.t('adminHome.institutionsTitle'), i18n.global.t('adminHome.systemTitle'),
     ])
     expect(sectionLinks('content')).toEqual(['/admin/institutions/example-university', '/admin/papers', '/admin/theses', '/admin/scholar-timelines'])
-    expect(sectionLinks('institution')).toEqual(['/admin/institutions/example-university/members', '/admin/academic-subjects?institution=example-university', '/admin/labs/example-lab/settings'])
+    expect(sectionLinks('institution')).toEqual(['/admin/institutions/example-university/governance', '/admin/institutions/example-university/governance?tab=integrations', '/admin/institutions/example-university/members', '/admin/academic-subjects?institution=example-university', '/admin/labs/example-lab/settings'])
     expect(sectionLinks('system')).toEqual(['/admin/feedback', '/admin/academic-subjects', '/admin/journals'])
     expect(links()).toEqual(originalLinks(data, [item], config.value))
     expect(document.querySelector('.role-list')?.textContent).toContain(i18n.global.t('common.roles.platformAdmin'))

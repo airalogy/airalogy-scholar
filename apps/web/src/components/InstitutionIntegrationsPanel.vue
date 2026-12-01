@@ -1,59 +1,77 @@
 <template>
-  <section class="integrations" :aria-label="t('connectors.title')">
-    <header>
-      <h2>{{ t('connectors.title') }}</h2>
+  <section class="ws-panel" :aria-label="t('connectors.title')">
+    <header class="ws-intro ws-row">
+      <div>
+        <h2>{{ t('workspace.feeds') }}</h2>
+        <p>{{ t('connectors.notice') }}</p>
+      </div>
       <button type="button" :disabled="loading" @click="refresh">
-        {{ t('connectors.refresh') }}
+        <icon-refresh aria-hidden="true" />{{ t('connectors.refresh') }}
       </button>
     </header>
-    <p>{{ t('connectors.notice') }}</p>
     <p v-if="error" role="alert">{{ t('connectors.loadError') }}</p>
     <p v-else-if="loading" role="status">{{ t('common.loading') }}</p>
-    <p v-else-if="!cards.length">{{ t('connectors.empty') }}</p>
-    <article v-for="card in cards" :key="card.id" class="connector">
-      <header>
+    <section v-else-if="!cards.length" class="ws-card">
+      <WorkspaceState
+        :title="t('workspace.newConnection')"
+        :description="t('workspace.emptyConnection')"
+      >
+        <template #icon><icon-link /></template>
+      </WorkspaceState>
+    </section>
+    <article v-for="card in cards" :key="card.id" class="ws-card">
+      <header class="ws-row">
         <h3>{{ card.name }}</h3>
-        <strong>{{ t('connectors.status.' + connectorHealth(card, now)) }}</strong>
+        <span class="ws-badge" :data-health="connectorHealth(card, now)">{{
+          t('connectors.status.' + connectorHealth(card, now))
+        }}</span>
       </header>
       <p>
         {{ t('connectors.lastCheck') }}：{{ date(card.checkedAt) }} ·
         {{ t('connectors.interval', { hours: card.expectedHours })
         }}<span v-if="card.adapterVersion"> · {{ card.adapterVersion }}</span>
       </p>
-      <p v-if="!card.items.length">{{ t('connectors.awaitManifest') }}</p>
-      <ul v-else>
+      <p v-if="!card.items.length" class="ws-note">{{ t('connectors.awaitManifest') }}</p>
+      <ul v-else class="feed-list">
         <li v-for="item in card.items" :key="item.key">
-          {{ item.name }} — {{ t('connectors.status.' + item.result) }}
+          <span>{{ item.name }}</span
+          ><span class="ws-badge" :data-health="item.result">{{
+            t('connectors.status.' + item.result)
+          }}</span>
         </li>
       </ul>
-      <h4>{{ t('connectors.evidence') }}</h4>
-      <p v-if="!card.directory && !card.theses">{{ t('connectors.unlinked') }}</p>
-      <template v-if="card.directory">
-        <p v-if="card.directory.latest">
-          {{ t('connectors.latestBatch') }}：{{ date(card.directory.latest.at) }} ·
-          {{ batchStatus(card.directory.latest.status) }}
+      <div class="ws-section">
+        <h4>{{ t('connectors.evidence') }}</h4>
+        <p v-if="!card.directory && !card.theses">{{ t('connectors.unlinked') }}</p>
+        <template v-if="card.directory">
+          <p v-if="card.directory.latest">
+            {{ t('connectors.latestBatch') }}：{{ date(card.directory.latest.at) }} ·
+            {{ batchStatus(card.directory.latest.status) }}
+          </p>
+          <p>{{ t('connectors.directoryPreview') }}：{{ run(card.directory.preview) }}</p>
+          <p>{{ t('connectors.directoryApply') }}：{{ run(card.directory.applied) }}</p>
+        </template>
+        <p v-if="!card.theses && card.items.some((item) => item.kind === 'theses')">
+          {{ t('connectors.thesisNoEvidence') }}
         </p>
-        <p>{{ t('connectors.directoryPreview') }}：{{ run(card.directory.preview) }}</p>
-        <p>{{ t('connectors.directoryApply') }}：{{ run(card.directory.applied) }}</p>
-      </template>
-      <p v-if="!card.theses && card.items.some((item) => item.kind === 'theses')">
-        {{ t('connectors.thesisNoEvidence') }}
-      </p>
-      <p v-if="card.theses">
-        {{ t('connectors.theses') }}：{{
-          card.theses.lastDraftAt
-            ? t('connectors.drafts', {
-                count: card.theses.draftsCreated,
-                at: date(card.theses.lastDraftAt),
-              })
-            : t('connectors.notImported')
-        }}
-      </p>
+        <p v-if="card.theses">
+          {{ t('connectors.theses') }}：{{
+            card.theses.lastDraftAt
+              ? t('connectors.drafts', {
+                  count: card.theses.draftsCreated,
+                  at: date(card.theses.lastDraftAt),
+                })
+              : t('connectors.notImported')
+          }}
+        </p>
+      </div>
     </article>
   </section>
 </template>
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { IconLink, IconRefresh } from '@arco-design/web-vue/es/icon'
+import WorkspaceState from './WorkspaceState.vue'
 import { useI18n } from 'vue-i18n'
 import {
   connectorHealth,
@@ -120,27 +138,39 @@ onUnmounted(() => {
 })
 </script>
 <style scoped>
-.integrations {
-  max-width: 56rem;
+.ws-card ul.feed-list {
+  list-style: none;
+  padding: 0;
 }
-.integrations header {
+.feed-list li {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
   flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  background: #f6f8fa;
+  border-radius: 8px;
 }
-.connector {
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--color-border-2);
-  border-radius: 0.5rem;
-  margin-block: 1rem;
+[data-health='readable'] {
+  color: #24644a;
+  background: #e7f4ed;
 }
-.connector h3,
-.connector h4 {
-  margin-block: 0.4rem;
+[data-health='failed'],
+[data-health='auth_failed'],
+[data-health='invalid_data'],
+[data-health='unavailable'] {
+  color: #9c352c;
+  background: #fff0ee;
 }
-.connector li {
-  margin-block: 0.25rem;
+[data-health='stale'],
+[data-health='partial'] {
+  color: #795415;
+  background: #fff4d9;
+}
+[data-health='inactive'],
+[data-health='unchecked'] {
+  color: #465469;
+  background: #eaf0f5;
 }
 </style>

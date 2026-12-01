@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createApp, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import AdminGovernance from '@/views/AdminGovernance.vue'
+import i18n from '@/i18n'
+import { getMyProfile, type UserProfile } from '@/api/users'
+import { loadDirectory, loadReviewAdmin } from '@/api/governance'
+import { loadConnectors } from '@/api/connectors'
+import { personnelGet } from '@/api/personnel-governance'
+import { listIdentityPeople } from '@/api/identity'
+
+vi.mock('@/api/users', () => ({ getMyProfile: vi.fn() }))
+vi.mock('@/api/governance', async (original) => ({
+  ...(await original<typeof import('@/api/governance')>()),
+  loadDirectory: vi.fn(),
+  loadReviewAdmin: vi.fn(),
+}))
+vi.mock('@/api/connectors', async (original) => ({
+  ...(await original<typeof import('@/api/connectors')>()),
+  loadConnectors: vi.fn(),
+}))
+vi.mock('@/api/identity', async (original) => ({
+  ...(await original<typeof import('@/api/identity')>()),
+  listIdentityPeople: vi.fn(),
+}))
+vi.mock('@/api/personnel-governance', async (original) => ({
+  ...(await original<typeof import('@/api/personnel-governance')>()),
+  personnelGet: vi.fn(),
+}))
+vi.mock('@/components/ReviewFlow.vue', () => ({ default: { template: '<div />' } }))
+const base = '/admin/institutions/example-university/governance'
+const fixture = (role: string): UserProfile =>
+  ({
+    admin_access: { manage_platform: role === 'platform' },
+    institution_memberships: [{ slug: 'example-university', role }],
+  }) as UserProfile
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 12; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+let app: App | undefined
+const open = async (path: string): Promise<Router> => {
+  const placeholder = { template: '<div />' }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/admin/institutions/:slug/governance', component: AdminGovernance },
+      {
+        name: 'AdminInstitutionMembers',
+        path: '/admin/institutions/:slug/members',
+        component: placeholder,
+      },
+      { path: '/admin', component: placeholder },
+    ],
+  })
+  await router.push(path)
+  app = createApp({ template: '<router-view />' })
+  const el = document.createElement('div')
+  document.body.append(el)
+  app.use(i18n).use(router).mount(el)
+  await settle()
+  return router
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  i18n.global.locale.value = 'en-US'
+  vi.mocked(getMyProfile).mockResolvedValue(fixture('owner'))
+  vi.mocked(loadDirectory).mockResolvedValue({
+    policy: { admissionMode: 'sso', requireAppointment: false },
+    sources: [],
+    runs: [],
+  })
+  vi.mocked(loadConnectors).mockResolvedValue([])
+})
+afterEach(() => {
+  app?.unmount()
+  document.body.replaceChildren()
+})
+it.each(['owner', 'platform'])(
+  '%s has five shareable views and an active default for invalid links',
+  async (role) => {
+    vi.mocked(getMyProfile).mockResolvedValue(fixture(role))
+    const router = await open(base + '?tab=bad')
+    expect(document.querySelectorAll('.ws-tabs a')).toHaveLength(5)
+    expect(document.querySelector('[aria-current=page]')?.textContent).toContain(
+      i18n.global.t('governance.directory'),
+    )
+    expect(document.querySelector('input[type=file]')).toBeNull()
+    expect(document.body.textContent).toContain(i18n.global.t('workspace.sourceHint'))
+    await router.push(base + '?tab=integrations')
+    await settle()
+    expect(document.querySelector('[aria-current=page]')?.textContent).toContain('Data connections')
+    expect(document.body.textContent).toContain(i18n.global.t('workspace.newConnection'))
+  },
+)
+it.each(['', '?tab=review', '?tab=integrations'])(
+  'ordinary admin only loads monitoring, including legacy URL %s',
+  async (query) => {
+    vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
+    await open(base + query)
+    expect(loadConnectors).toHaveBeenCalledOnce()
+    expect(document.querySelector('.ws-tabs')).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(loadDirectory).not.toHaveBeenCalled()
+    expect(loadReviewAdmin).not.toHaveBeenCalled()
+    expect(personnelGet).not.toHaveBeenCalled()
+    expect(listIdentityPeople).not.toHaveBeenCalled()
+  },
+)
+it.each(['member', 'different institution', 'verification failure'])(
+  'does not mount a panel for %s',
+  async (role) => {
+    if (role === 'verification failure')
+      vi.mocked(getMyProfile).mockRejectedValue(new Error('offline'))
+    else vi.mocked(getMyProfile).mockResolvedValue(fixture(role === 'member' ? role : 'platform'))
+    await open(
+      role === 'different institution' ? base.replace('example-university', 'elsewhere') : base,
+    )
+    expect(document.querySelector('[role=alert]')).not.toBeNull()
+    expect(loadDirectory).not.toHaveBeenCalled()
+    expect(loadConnectors).not.toHaveBeenCalled()
+  },
+)
+it('distinguishes a connection read error from an unregistered adapter and retries read-only', async () => {
+  vi.mocked(loadConnectors).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([])
+  await open(base + '?tab=integrations')
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    i18n.global.t('connectors.loadError'),
+  )
+  expect(document.querySelector('.ws-empty')).toBeNull()
+  document.querySelector<HTMLButtonElement>('.ws-intro button')!.click()
+  await settle()
+  expect(document.querySelector('.ws-empty')?.textContent).toContain(
+    i18n.global.t('workspace.newConnection'),
+  )
+})

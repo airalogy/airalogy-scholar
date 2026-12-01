@@ -1,55 +1,168 @@
 <template>
-  <main class="review-page">
-    <h1>{{ $t('governance.myReviews') }}</h1>
-    <nav class="tabs" :aria-label="$t('governance.myReviews')">
-      <button :aria-pressed="tab === 'tasks'" @click="changeTab('tasks')">{{ $t('governance.tasks') }}</button>
-      <button :aria-pressed="tab === 'applications'" @click="changeTab('applications')">{{ $t('governance.applications') }}</button>
-    </nav>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="loading" role="status">{{ $t('common.loading') }}</p>
-    <template v-else-if="tab === 'tasks'">
-      <p v-if="!tasks.length">{{ $t('governance.noTasks') }}</p>
-      <article v-for="task in tasks" :key="task.id" class="review-card">
-        <router-link :to="`/reviews/tasks/${task.id}`"><h2>{{ task.material.title || $t('governance.reviewMaterial') }}</h2></router-link>
-        <p>{{ task.stage }} · {{ $t('governance.round', { number: task.round }) }} · {{ statusLabel(task.status) }}</p>
-        <p v-if="task.dueAt">{{ $t('governance.due') }} {{ new Date(task.dueAt).toLocaleString() }}</p>
-      </article>
-    </template>
-    <template v-else>
-      <p v-if="!applications.length">{{ $t('governance.noApplications') }}</p>
-      <article v-for="application in applications" :key="application.id" class="review-card">
-        <h2>{{ application.rounds[0]?.material.title || $t('governance.reviewMaterial') }}</h2>
-        <p>{{ statusLabel(application.status) }}</p>
-        <router-link :to="`/reviews/cases/${application.id}`">{{ $t('reviewProgress.open') }}</router-link>
-        <details v-for="round in application.rounds" :key="round.id">
-          <summary>{{ $t('governance.round', { number: round.number }) }} · {{ statusLabel(round.status) }} · {{ statusLabel(round.executionStatus) }}</summary>
-          <ul><li v-for="(stage, index) in round.stages" :key="index">{{ stage.name }} — {{ statusLabel(stage.status) }} ({{ completion(stage.tasks) }})</li></ul>
-        </details>
-        <button v-if="canWithdraw(application)" @click="withdrawing = application">{{ $t('governance.withdrawApplication') }}</button>
-      </article>
-      <form v-if="withdrawing" @submit.prevent="withdraw"><p>{{ $t('governance.closeNotice') }}</p><label>{{ $t('governance.reason') }}<textarea v-model="withdrawNotes" required maxlength="2000" /></label><button :disabled="loading">{{ $t('governance.withdrawApplication') }}</button><button type="button" @click="withdrawing = null">{{ $t('governance.cancel') }}</button></form>
-    </template>
-    <button v-if="nextOffset !== null" :disabled="loading" @click="load(nextOffset)">{{ $t('governance.more') }}</button>
-  </main>
+  <div class="scholar-workspace">
+    <div class="ws-container">
+      <div class="ws-crumbs">
+        <icon-book aria-hidden="true" />{{ t('workspace.reviewLibrary') }}
+      </div>
+      <header class="ws-header">
+        <div>
+          <h1>{{ t('governance.myReviews') }}</h1>
+          <p>{{ t('workspace.myHint') }}</p>
+        </div>
+      </header>
+      <nav class="ws-tabs" :aria-label="t('governance.myReviews')">
+        <button
+          type="button"
+          :disabled="sending"
+          :aria-pressed="tab === 'tasks'"
+          @click="changeTab('tasks')"
+        >
+          <icon-check-circle aria-hidden="true" />{{ t('governance.tasks') }}
+        </button>
+        <button
+          type="button"
+          :disabled="sending"
+          :aria-pressed="tab === 'applications'"
+          @click="changeTab('applications')"
+        >
+          <icon-file aria-hidden="true" />{{ t('governance.applications') }}
+        </button>
+      </nav>
+      <section class="ws-card" :aria-busy="loading">
+        <header class="ws-row">
+          <h2>{{ t(tab === 'tasks' ? 'workspace.queue' : 'workspace.requests') }}</h2>
+        </header>
+        <div v-if="error" class="ws-message" role="alert">
+          {{ error }}
+          <button v-if="!withdrawing" type="button" @click="load(retryOffset)">
+            {{ t('adminHome.retry') }}
+          </button>
+        </div>
+        <p v-if="loading" class="ws-message" role="status">{{ t('common.loading') }}</p>
+        <template v-if="tab === 'tasks'">
+          <WorkspaceState
+            v-if="!loading && !error && !tasks.length"
+            :title="t('workspace.tasksClear')"
+            :description="t('governance.noTasks')"
+            ><template #icon><icon-check-circle /></template
+          ></WorkspaceState>
+          <article v-for="task in tasks" :key="task.id" class="record">
+            <div class="ws-row">
+              <h3>
+                <router-link :to="'/reviews/tasks/' + task.id">{{
+                  task.material.title || t('governance.reviewMaterial')
+                }}</router-link>
+              </h3>
+              <span class="ws-badge">{{ statusLabel(task.status) }}</span>
+            </div>
+            <p>{{ task.stage }} · {{ t('governance.round', { number: task.round }) }}</p>
+            <p v-if="task.dueAt">
+              {{ t('governance.due') }}
+              <time :datetime="task.dueAt">{{ new Date(task.dueAt).toLocaleString(locale) }}</time>
+            </p>
+          </article>
+        </template>
+        <template v-else>
+          <WorkspaceState
+            v-if="!loading && !error && !applications.length"
+            :title="t('workspace.requestsClear')"
+            :description="t('governance.noApplications')"
+            ><template #icon><icon-file /></template
+          ></WorkspaceState>
+          <article v-for="item in applications" :key="item.id" class="record">
+            <div class="ws-row">
+              <h3>{{ item.rounds[0]?.material.title || t('governance.reviewMaterial') }}</h3>
+              <span class="ws-badge">{{ statusLabel(item.status) }}</span>
+            </div>
+            <details v-for="round in item.rounds" :key="round.id">
+              <summary>
+                {{ t('governance.round', { number: round.number }) }} ·
+                {{ statusLabel(round.status) }} · {{ statusLabel(round.executionStatus) }}
+              </summary>
+              <ul>
+                <li v-for="(stage, index) in round.stages" :key="index">
+                  {{ stage.name }} — {{ statusLabel(stage.status) }} ({{ completion(stage.tasks) }})
+                </li>
+              </ul>
+            </details>
+            <div class="ws-actions">
+              <router-link class="ws-tool" :to="'/reviews/cases/' + item.id"
+                >{{ t('reviewProgress.open') }}<icon-right aria-hidden="true"
+              /></router-link>
+              <button
+                v-if="canWithdraw(item)"
+                type="button"
+                :disabled="sending"
+                @click="startWithdrawal(item)"
+              >
+                {{ t('governance.withdrawApplication') }}
+              </button>
+            </div>
+            <form v-if="withdrawing?.id === item.id" class="ws-section" @submit.prevent="withdraw">
+              <p>{{ t('governance.closeNotice') }}</p>
+              <label
+                >{{ t('governance.reason')
+                }}<textarea v-model="withdrawNotes" required maxlength="2000" />
+              </label>
+              <div class="ws-actions">
+                <button :disabled="sending || !withdrawNotes.trim()">
+                  {{ t('governance.withdrawApplication') }}
+                </button>
+                <button type="button" :disabled="sending" @click="withdrawing = null">
+                  {{ t('governance.cancel') }}
+                </button>
+              </div>
+            </form>
+          </article>
+        </template>
+        <button
+          v-if="nextOffset !== null && !error"
+          :disabled="loading || sending"
+          @click="load(nextOffset)"
+        >
+          {{ t('governance.more') }}
+        </button>
+      </section>
+    </div>
+  </div>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { IconBook, IconCheckCircle, IconFile, IconRight } from '@arco-design/web-vue/es/icon'
+import WorkspaceState from '@/components/WorkspaceState.vue'
+import '@/theme/workspace.css'
+import { onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { loadReviewTasks, loadReviewApplications, governancePost, type ReviewTask, type ReviewApplication } from '@/api/governance'
-const { t, te } = useI18n()
+import {
+  loadReviewTasks,
+  loadReviewApplications,
+  governancePost,
+  type ReviewTask,
+  type ReviewApplication,
+} from '@/api/governance'
+const { t, te, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const tab = ref<'tasks' | 'applications'>('tasks')
 const tasks = ref<ReviewTask[]>([])
 const applications = ref<ReviewApplication[]>([])
 const loading = ref(false)
 const error = ref('')
+const sending = ref(false)
+const retryOffset = ref(0)
 const nextOffset = ref<number | null>(null)
 const withdrawing = ref<ReviewApplication | null>(null)
 const withdrawNotes = ref('')
-const completion = (items: Array<{ status: string }>): string => `${items.filter(item => item.status === 'approved').length}/${items.length}`
-const canWithdraw = (application: ReviewApplication): boolean => ['pending_review', 'changes_requested'].includes(application.status) && Boolean(application.rounds[0]?.versionId)
+const completion = (items: Array<{ status: string }>): string =>
+  `${items.filter((item) => item.status === 'approved').length}/${items.length}`
+const canWithdraw = (application: ReviewApplication): boolean =>
+  ['pending_review', 'changes_requested'].includes(application.status) &&
+  Boolean(application.rounds[0]?.versionId)
 let controller: AbortController | null = null
-const statusLabel = (status: string): string => te(`governance.status.${status}`) ? t(`governance.status.${status}`) : status
+const statusLabel = (status: string): string =>
+  te(`governance.status.${status}`) ? t(`governance.status.${status}`) : status
 const load = async (offset = 0): Promise<void> => {
+  retryOffset.value = offset
   controller?.abort()
   const current = new AbortController()
   controller = current
@@ -67,25 +180,68 @@ const load = async (offset = 0): Promise<void> => {
       applications.value = offset ? [...applications.value, ...data.items] : data.items
       nextOffset.value = data.nextOffset
     }
-  } catch (cause) { if (!current.signal.aborted) error.value = cause instanceof Error ? cause.message : t('governance.failed') }
-  finally { if (controller === current) loading.value = false }
+  } catch (cause) {
+    if (!current.signal.aborted)
+      error.value = cause instanceof Error ? cause.message : t('governance.failed')
+  } finally {
+    if (controller === current) loading.value = false
+  }
 }
-const changeTab = (value: 'tasks' | 'applications'): void => { tab.value = value; void load() }
+const changeTab = (value: 'tasks' | 'applications'): void => {
+  if (tab.value === value || sending.value) return
+  void router.push({ path: route.path, query: { ...route.query, tab: value } })
+}
+watch(
+  () => route.query.tab,
+  (value) => {
+    tab.value = value === 'applications' ? 'applications' : 'tasks'
+    withdrawing.value = null
+    withdrawNotes.value = ''
+    tasks.value = []
+    applications.value = []
+    nextOffset.value = null
+    void load()
+  },
+  { immediate: true },
+)
+const startWithdrawal = (item: ReviewApplication): void => {
+  withdrawing.value = item
+  withdrawNotes.value = ''
+}
 const withdraw = async (): Promise<void> => {
-  if (!withdrawing.value || loading.value) return
-  loading.value = true
-  try { await governancePost(`/v1/reviews/cases/${withdrawing.value.id}/close`, { versionId: withdrawing.value.rounds[0]!.versionId, outcome: 'withdrawn', notes: withdrawNotes.value }, controller?.signal); withdrawing.value = null; withdrawNotes.value = ''; await load() }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : t('governance.failed') }
-  finally { loading.value = false }
+  if (!withdrawing.value || sending.value || !withdrawNotes.value.trim()) return
+  sending.value = true
+  error.value = ''
+  try {
+    await governancePost(
+      '/v1/reviews/cases/' + withdrawing.value.id + '/close',
+      {
+        versionId: withdrawing.value.rounds[0]!.versionId,
+        outcome: 'withdrawn',
+        notes: withdrawNotes.value,
+      },
+      controller?.signal,
+    )
+    withdrawing.value = null
+    withdrawNotes.value = ''
+    await load()
+  } catch (cause) {
+    if (!controller?.signal.aborted)
+      error.value = cause instanceof Error ? cause.message : t('governance.failed')
+  } finally {
+    sending.value = false
+  }
 }
-onMounted(() => { void load() })
 onUnmounted(() => controller?.abort())
 </script>
 <style scoped>
-.review-page { max-width: 960px; margin: auto; padding: 32px 24px; }
-.tabs { display: flex; gap: 16px; margin: 20px 0; }
-.review-card { border: 1px solid var(--color-border-2, #ddd); border-radius: 12px; padding: 20px; margin: 16px 0; }
-.review-card h2 { font-size: 18px; }
-details { margin: 12px 0; }
-button { padding: 10px 16px; cursor: pointer; }
+.record > * + * {
+  margin-top: 8px;
+}
+.record p {
+  color: var(--ws-muted);
+}
+h2 {
+  font-size: 18px;
+}
 </style>

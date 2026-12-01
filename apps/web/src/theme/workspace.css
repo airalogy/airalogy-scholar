@@ -1,0 +1,373 @@
+/* Opt in per workspace. Public pages and Arco controls keep their existing styles. */
+.scholar-workspace {
+  --ws-ink: #172b4d;
+  --ws-muted: var(--scholar-text-2);
+  --ws-line: var(--scholar-divider);
+  --ws-accent: var(--scholar-primary);
+  --ws-soft: #eef4fa;
+  min-height: 100%;
+  background: #f7f9fc;
+  color: var(--ws-ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ws-container {
+  max-width: 1190px;
+  margin-inline: auto;
+  padding: clamp(22px, 3vw, 42px) clamp(16px, 2.8vw, 36px) 64px;
+}
+.ws-crumbs,
+.ws-header,
+.ws-row,
+.ws-actions,
+.ws-tabs,
+.ws-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ws-crumbs {
+  font-size: 13px;
+  color: var(--ws-muted);
+  margin-bottom: 16px;
+}
+.ws-crumbs a:hover,
+.ws-card a:not(.ws-tool):hover {
+  text-decoration: underline;
+}
+.ws-header,
+.ws-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.ws-header {
+  margin-bottom: 24px;
+}
+.ws-header h1 {
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.ws-header p,
+.ws-intro p,
+.ws-card > p,
+.ws-card header p,
+.ws-muted {
+  color: var(--ws-muted);
+}
+.ws-header p,
+.ws-intro p {
+  margin-top: 6px;
+}
+.ws-tabs {
+  gap: 4px;
+  margin-bottom: 24px;
+  padding: 4px;
+  border: 1px solid var(--ws-line);
+  border-radius: 12px;
+  background: #fff;
+  overflow-x: auto;
+}
+.ws-tabs > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 9px 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ws-muted);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.ws-tabs > :is(a, button):hover {
+  color: var(--ws-accent);
+  background: var(--scholar-primary-light);
+}
+.ws-tabs > [aria-current='page'],
+.ws-tabs > [aria-pressed='true'] {
+  background: var(--ws-accent);
+  color: white;
+}
+.ws-tabs > :is([aria-current='page'], [aria-pressed='true']):hover {
+  background: var(--scholar-primary-hover);
+  color: white;
+}
+.ws-panel,
+.ws-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.ws-intro {
+  margin-bottom: 2px;
+}
+.ws-intro h2 {
+  font-size: 20px;
+  line-height: 1.4;
+}
+.ws-card {
+  min-width: 0;
+  background: white;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--scholar-radius-md);
+  padding: clamp(16px, 2vw, 24px);
+}
+.ws-card > * + *,
+.ws-section > * + * {
+  margin-top: 12px;
+}
+.ws-card h3 {
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ws-card h4 {
+  font-size: 14px;
+}
+.ws-card a {
+  color: var(--ws-accent);
+}
+.ws-card summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ws-accent);
+}
+.ws-card summary::marker {
+  color: var(--ws-accent);
+}
+.ws-card details[open] > summary {
+  margin-bottom: 12px;
+}
+.ws-card details.ws-disclosure {
+  border-top: 1px solid var(--ws-line);
+  padding-top: 12px;
+}
+.ws-card.ws-risk,
+.ws-card .confirmation {
+  border-inline-start: 3px solid #bd7a30;
+}
+.ws-card form:not(.person-search),
+.ws-card fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  align-items: end;
+  gap: 14px 20px;
+}
+.ws-card form > :is(h3, p, ul, fieldset, .actions, .ws-actions),
+.ws-card form > button,
+.ws-card form > label:has(textarea) {
+  grid-column: 1 / -1;
+}
+.ws-card form > button,
+.ws-card fieldset > button {
+  justify-self: start;
+}
+.ws-card label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 550;
+}
+.ws-card label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  font-weight: 450;
+}
+.ws-card :is(input:not([type='checkbox']), select, textarea):not([class*='arco-']) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--scholar-border-input);
+  border-radius: 8px;
+  background: white;
+  color: var(--ws-ink);
+  font: inherit;
+}
+.ws-card input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ws-accent);
+}
+.ws-card textarea {
+  min-height: 78px;
+  resize: vertical;
+}
+.ws-card select[multiple] {
+  min-height: 90px;
+}
+.ws-card fieldset {
+  min-width: 0;
+  border: 1px solid var(--ws-line);
+  border-radius: 10px;
+  padding: 12px 16px 16px;
+}
+.ws-card legend {
+  padding-inline: 5px;
+  font-weight: 650;
+}
+.scholar-workspace
+  :is(button, .ws-tool):not(.ws-tabs > *, .person-results button, [class*='arco-']) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border: 1px solid var(--scholar-border-input);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ws-accent);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.scholar-workspace button:not(:disabled, .ws-tabs > *, [class*='arco-']):hover,
+.scholar-workspace .ws-tool:hover {
+  background: var(--ws-soft);
+  border-color: var(--ws-accent);
+}
+.scholar-workspace .ws-card button.ws-primary:not(:disabled) {
+  background: var(--ws-accent);
+  border-color: var(--ws-accent);
+  color: white;
+}
+.scholar-workspace .ws-card button.ws-primary:not(:disabled):hover {
+  background: var(--scholar-primary-hover);
+}
+.scholar-workspace button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.scholar-workspace :is(a, button, input, textarea, select, summary):focus-visible {
+  outline: 3px solid var(--ws-accent);
+  outline-offset: 2px;
+}
+.ws-actions,
+.ws-card .actions,
+.ws-card nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ws-empty {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  text-align: center;
+  border: 1px dashed #cbd6e4;
+  border-radius: 10px;
+  background: #f9fbfd;
+  padding: 32px 16px;
+}
+.ws-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  margin-bottom: 3px;
+  background: #e6eef8;
+  color: var(--ws-accent);
+  font-size: 23px;
+}
+.ws-empty p {
+  max-width: 56ch;
+  color: var(--ws-muted);
+}
+.ws-message,
+.ws-panel [role='alert'],
+.ws-panel > [role='status'] {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--ws-soft);
+}
+.scholar-workspace [role='alert'] {
+  color: #833e20;
+  background: #fff3e9;
+}
+.ws-note {
+  padding: 12px 16px;
+  border-radius: 8px;
+  color: var(--ws-muted);
+  background: #f5f7fa;
+}
+.ws-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 100px;
+  padding: 2px 10px;
+  background: var(--ws-soft);
+  color: var(--ws-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ws-card .record,
+.ws-card .task-card,
+.ws-section {
+  padding: 14px 0;
+  border-top: 1px solid var(--ws-line);
+}
+.ws-card ul:not(.person-results) {
+  padding-inline-start: 18px;
+}
+.ws-card li + li {
+  margin-top: 6px;
+}
+.ws-card dl {
+  display: grid;
+  grid-template-columns: minmax(6em, max-content) 1fr;
+  gap: 6px 16px;
+}
+.ws-card dt {
+  color: var(--ws-muted);
+}
+.ws-card pre,
+.ws-card .table-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.ws-card th,
+.ws-card td {
+  padding: 10px;
+  border-bottom: 1px solid var(--ws-line);
+  text-align: start;
+  vertical-align: top;
+}
+.ws-card th {
+  background: #f5f7fa;
+}
+.ws-card table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ws-card td button {
+  margin: 2px;
+}
+@media (max-width: 760px) {
+  .ws-container {
+    padding: 20px 14px 40px;
+  }
+  .ws-header {
+    align-items: flex-start;
+  }
+  .ws-tabs {
+    margin-bottom: 18px;
+  }
+  .ws-tabs > :is(a, button) {
+    padding-inline: 11px;
+  }
+  .ws-card form:not(.person-search),
+  .ws-card fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

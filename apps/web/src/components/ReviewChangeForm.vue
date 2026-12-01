@@ -3,7 +3,7 @@
     <summary>{{ $t('governance.proposeChange') }}</summary>
     <p>{{ $t('governance.proposalNotice') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="submitted" role="status">{{ $t('governance.proposalSubmitted') }} <router-link to="/reviews">{{ $t('governance.applications') }}</router-link></p>
+    <p v-if="submitted" role="status">{{ $t('governance.proposalSubmitted') }} <router-link to="/reviews?tab=applications">{{ $t('governance.applications') }}</router-link></p>
     <form v-else @submit.prevent="submit">
       <label>{{ $t('governance.changeKind') }}<select v-model="kind">
         <option v-if="context.canPropose" value="metadata">{{ $t('governance.changeKinds.metadata') }}</option>

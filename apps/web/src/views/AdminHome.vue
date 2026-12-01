@@ -91,6 +91,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getMyProfile, type UserProfile } from '@/api/users'
 import { listInstitutions, type InstitutionListItem } from '@/api/institutions'
+import { governanceAccess, governancePath } from '@/utils/governanceAccess'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import {
@@ -192,7 +193,12 @@ const sections = computed((): WorkspaceSection[] => {
     const basePath = '/admin/institutions/' + institution.slug
     contentLinks.push(workspaceLink('content', basePath, 'adminHome.enterInstitutionContent', 'adminHome.institutionContentDescription'))
     if (canManageInstitution(institution)) {
+      const access = governanceAccess(isPlatformAdmin.value, currentMembership.value?.role)
+      if (access === 'manage') {
+        institutionLinks.push(workspaceLink('governance', governancePath(institution.slug), 'governance.title', 'workspace.governanceHint'))
+      }
       institutionLinks.push(
+        workspaceLink('connections', governancePath(institution.slug, true), 'connectors.title', 'workspace.connectionsHint'),
         workspaceLink('members', basePath + '/members', 'adminHome.enterInstitutionMembers', 'adminHome.membersDescription'),
         workspaceLink('institution-subjects', '/admin/academic-subjects?institution=' + encodeURIComponent(institution.slug), 'adminHome.enterInstitutionSubjects', 'adminHome.institutionSubjectsDescription'),
       )

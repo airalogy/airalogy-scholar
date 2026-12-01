@@ -4,6 +4,17 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [5.3.1] - 2026-12-01
+
+### Changed
+
+- The administration home now links directly to governance and connection monitoring according to the institution role. The five governance views share responsive navigation, status messages and clearer workflows.
+- My reviews now separates tasks and applications, provides distinct empty and error states, and links submitted corrections directly to the applications tab.
+
+### Database and Deployment
+
+- No new database migrations since 5.3.0. Upgrading does not register adapters, enable data imports or change permissions.
+
 ## [5.3.0] - 2026-12-01
 
 ### Added
