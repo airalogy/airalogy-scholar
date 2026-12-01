@@ -20,7 +20,10 @@ import { getScholarFacets } from './service.facets'
 import { ScholarDirectoryQuerySchema, ScholarDirectoryResponseSchema } from './schema.directory'
 import { getScholarDirectory } from './service.directory'
 
+import profileRoutes from './profile.routes'
+
 const scholarTimelineRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
+  await fastify.register(profileRoutes)
   fastify.get(
     '/directory',
     {

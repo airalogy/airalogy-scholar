@@ -10,6 +10,7 @@ datasource db {
 }
 
 model users {
+  scholar_profile_revisions      institution_scholar_profile_revisions[]
   administratorAccessExpiresAt   DateTime?                               @db.Timestamp(6)
   verified_review_scopes         content_review_participant_scopes[]
   bibliography_events            paper_metadata_events[]
@@ -284,7 +285,23 @@ model feedbacks {
   @@index([createdAt])
 }
 
+model institution_scholar_profile_revisions {
+  institutionId String       @db.Uuid
+  scholarId     String       @db.Uuid
+  revision      Int
+  actorId       String       @db.Uuid
+  overrides     Json
+  changes       Json
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  scholar       scholars     @relation(fields: [scholarId], references: [id], onDelete: Cascade)
+  actor         users        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@id([institutionId, scholarId, revision])
+}
+
 model scholars {
+  profile_revisions             institution_scholar_profile_revisions[]
   id                            String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                          String                                  @db.VarChar(100)
   avatar                        String?                                 @db.VarChar
@@ -426,7 +443,8 @@ model lab_memberships {
 }
 
 model institutions {
-  administratorInitializedAt DateTime?                              @db.Timestamp(6)
+  scholar_profile_revisions  institution_scholar_profile_revisions[]
+  administratorInitializedAt DateTime?                               @db.Timestamp(6)
   review_routes              institution_review_routes[]
   org_edge_history           institution_org_edge_history[]
   appointment_history        institution_appointment_history[]
@@ -436,13 +454,13 @@ model institutions {
   bibliography_metadata      institution_paper_metadata[]
   bibliography_sources       paper_sources[]
   paper_field_definitions    institution_paper_field_definitions[]
-  id                         String                                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                       String                                 @db.VarChar(200)
-  slug                       String                                 @unique(map: "institutions_slug_idx") @db.VarChar(200)
-  summary                    String?                                @db.VarChar
-  website                    String?                                @db.VarChar(255)
-  createdAt                  DateTime                               @default(now()) @db.Timestamp(6)
-  updatedAt                  DateTime                               @default(now()) @db.Timestamp(6)
+  id                         String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                       String                                  @db.VarChar(200)
+  slug                       String                                  @unique(map: "institutions_slug_idx") @db.VarChar(200)
+  summary                    String?                                 @db.VarChar
+  website                    String?                                 @db.VarChar(255)
+  createdAt                  DateTime                                @default(now()) @db.Timestamp(6)
+  updatedAt                  DateTime                                @default(now()) @db.Timestamp(6)
   labs                       labs[]
   memberships                institution_memberships[]
   imports                    institution_data_imports[]
@@ -671,27 +689,42 @@ model institution_user_provisions {
   @@index([createdBy])
 }
 
+model institution_connector_reports {
+  credentialId          String                       @id @db.Uuid
+  directoryCredentialId String?                      @unique @db.Uuid
+  thesisCredentialId    String?                      @unique @db.Uuid
+  expectedHours         Int                          @default(24)
+  checkedAt             DateTime?                    @db.Timestamptz(3)
+  snapshot              Json?
+  reporter              institution_api_credentials  @relation("connector_reporter", fields: [credentialId], references: [id], onDelete: Cascade)
+  directory             institution_api_credentials? @relation("connector_directory", fields: [directoryCredentialId], references: [id], onDelete: Restrict)
+  thesis                institution_api_credentials? @relation("connector_thesis", fields: [thesisCredentialId], references: [id], onDelete: Restrict)
+}
+
 model institution_api_credentials {
-  directorySourceId String?                             @db.Uuid
-  directory_source  institution_directory_sources?      @relation(fields: [directorySourceId, institutionId], references: [id, institutionId], onDelete: NoAction)
-  id                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  institutionId     String                              @db.Uuid
-  name              String                              @db.VarChar(100)
-  clientId          String                              @unique(map: "institution_api_credentials_clientId_idx") @db.VarChar(64)
-  secretHash        String                              @db.VarChar
-  scopes            String[]                            @default([]) @db.VarChar
-  expiresAt         DateTime                            @db.Timestamp(6)
-  revokedAt         DateTime?                           @db.Timestamp(6)
-  secretVersion     Int                                 @default(1)
-  lastUsedAt        DateTime?                           @db.Timestamp(6)
-  lastUsedIp        String?                             @db.VarChar(128)
-  createdBy         String                              @db.Uuid
-  createdAt         DateTime                            @default(now()) @db.Timestamp(6)
-  updatedAt         DateTime                            @default(now()) @db.Timestamp(6)
-  institution       institutions                        @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "institution_api_credentials_institutionId_fkey")
-  created_by        users                               @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "institution_api_credentials_createdBy_fkey")
-  imports           institution_data_imports[]
-  decisions         institution_data_import_decisions[]
+  connectorReport    institution_connector_reports?      @relation("connector_reporter")
+  connectorDirectory institution_connector_reports?      @relation("connector_directory")
+  connectorThesis    institution_connector_reports?      @relation("connector_thesis")
+  directorySourceId  String?                             @db.Uuid
+  directory_source   institution_directory_sources?      @relation(fields: [directorySourceId, institutionId], references: [id, institutionId], onDelete: NoAction)
+  id                 String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId      String                              @db.Uuid
+  name               String                              @db.VarChar(100)
+  clientId           String                              @unique(map: "institution_api_credentials_clientId_idx") @db.VarChar(64)
+  secretHash         String                              @db.VarChar
+  scopes             String[]                            @default([]) @db.VarChar
+  expiresAt          DateTime                            @db.Timestamp(6)
+  revokedAt          DateTime?                           @db.Timestamp(6)
+  secretVersion      Int                                 @default(1)
+  lastUsedAt         DateTime?                           @db.Timestamp(6)
+  lastUsedIp         String?                             @db.VarChar(128)
+  createdBy          String                              @db.Uuid
+  createdAt          DateTime                            @default(now()) @db.Timestamp(6)
+  updatedAt          DateTime                            @default(now()) @db.Timestamp(6)
+  institution        institutions                        @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "institution_api_credentials_institutionId_fkey")
+  created_by         users                               @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "institution_api_credentials_createdBy_fkey")
+  imports            institution_data_imports[]
+  decisions          institution_data_import_decisions[]
 
   @@index([institutionId])
   @@index([createdBy])

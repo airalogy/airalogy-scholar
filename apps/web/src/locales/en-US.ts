@@ -1,11 +1,38 @@
+import connectors from './connectors-en-US'
 import personnel from './personnel-en-US'
 import reviewProgress from './review-progress-en-US'
 import administrators from './administrators-en-US'
 
 const enUS = {
+  connectors,
   ...personnel,
   ...reviewProgress,
   ...administrators,
+  basicProfile: {
+    edit: 'Edit basic information',
+    heading: 'Edit basic information for {name}',
+    hint: 'Changes affect this institution’s public profile only, not appointments or account access. Only edited fields are protected from future imports.',
+    title: 'Title',
+    units: 'Departments / units',
+    research: 'Research directions',
+    bio: 'Biography',
+    official: 'Current appointments (read only): ',
+    current: 'Currently displayed: ',
+    choose: 'Select one or more institutional units',
+    unmatched: 'Some existing labels have no unique match. Changing units replaces them; editing other fields preserves them.',
+    clear: 'Clear displayed units',
+    topic: 'Research topic',
+    description: 'Description (optional)',
+    remove: 'Remove topic',
+    add: 'Add research topic',
+    follow: 'Remove this manual change and follow the source',
+    save: 'Save changes',
+    reload: 'Reload latest profile',
+    conflict: 'This profile has changed. Reload it before editing again.',
+    failed: 'Could not complete the request. Check your access and connection, then try again.',
+    required: 'Enter a name for each research topic.',
+    saved: 'Scholar profile saved.',
+  },
   governance: {
     searchUnit: 'Find unit (up to 1,000 matching units)',
     previousPage: 'Previous page',

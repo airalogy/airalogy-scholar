@@ -313,6 +313,7 @@ export type InstitutionApiCredentialScope =
   | 'scholars:import'
   | 'imports:read'
   | 'directory:sync'
+  | 'integrations:report'
 
 export interface InstitutionApiCredential {
   id: string
@@ -505,6 +506,7 @@ export const createInstitutionApiCredential = async (
     name: string
     scopes: InstitutionApiCredentialScope[]
     directorySourceId?: string
+    reporting?: { expectedHours: number; directoryCredentialId?: string }
     expiresInDays?: number
   },
 ): Promise<{ credential: InstitutionApiCredential, clientSecret: string }> => {

@@ -9,6 +9,11 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import sensible from '@fastify/sensible'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient, type Prisma } from '../prisma/generated/client'
+import jwtPlugin from '../src/plugins/global/jwt'
+import { getScholar } from '../src/routes/scholars/service'
+import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
+import institutionRoutes from '../src/routes/institutions'
+import v1Institutions from '../src/routes/v1/institutions'
 import directoryRoutes from '../src/routes/v1/scholars'
 import type { ScholarDirectoryData } from '../src/routes/v1/scholars/schema.directory'
 import type { DeploymentRuntimeConfig } from '../src/utils/deployment'
@@ -266,7 +271,13 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       institution: { slug: institution.slug },
       contentAccess: 'public',
     } as DeploymentRuntimeConfig)
+    app.decorate('config', {
+      JWT_SECRET: randomBytes(48).toString('hex'),
+    } as FastifyInstance['config'])
+    await app.register(jwtPlugin)
     await app.register(directoryRoutes, { prefix: '/v1/scholars' })
+    await app.register(institutionRoutes, { prefix: '/institutions' })
+    await app.register(v1Institutions, { prefix: '/v1/institutions' })
     await app.ready()
     initialSnapshot = await snapshot()
   })
@@ -424,5 +435,326 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       initialSnapshot,
       'Directory reads must not change existing data or authority records',
     )
+  })
+
+  test('institutional profile editing: filtered directory, permissions, concurrent saves and imports', async () => {
+    const foreign = await prisma.institutions.findUniqueOrThrow({
+      where: { slug: 'directory-other' },
+    })
+    const user = async (name: string, role: string, scope = institutionId): Promise<string> => {
+      const { id } = await prisma.users.create({
+        data: { name, email: name + '@example.invalid', username: name },
+      })
+      await prisma.institution_memberships.create({
+        data: { institutionId: scope, userId: id, role },
+      })
+      return id
+    }
+    const admin = await user('editor', 'admin')
+    const reader = await user('reader', 'member')
+    const outside = await user('foreign-editor', 'owner', foreign.id)
+    const item = {
+      external_id: 'example-prof-A',
+      name: 'Walkthrough A',
+      title: 'Imported title',
+      bio: 'Imported biography',
+      college: [],
+    }
+    const { targetId: id } = await applyScholarImportItem(app, institutionId, item)
+    await applyScholarImportItem(app, institutionId, {
+      ...item,
+      external_id: 'example-prof-B',
+      name: 'Walkthrough B',
+    })
+    const unit = await prisma.institution_org_nodes.create({
+      data: { institutionId: foreign.id, key: 'outside', name: 'Outside', node_type: 'department' },
+    })
+    const route = '/v1/scholars/' + id + '/basic-profile'
+    const headers = (userId: string) => ({
+      authorization: 'Bearer ' + app.jwt.sign({ userId, token_type: 'access' }),
+    })
+    const read = async () => {
+      const response = await app.inject({ url: route, headers: headers(admin) })
+      assert.equal(response.statusCode, 200, response.body)
+      return response.json().data
+    }
+    const patch = (version: string, changes: Record<string, unknown>, actor = admin) =>
+      app.inject({
+        method: 'PATCH',
+        url: route,
+        headers: headers(actor),
+        payload: { version, changes },
+      })
+    assert.equal((await app.inject(route)).statusCode, 401)
+    assert.equal((await app.inject({ url: route, headers: headers(outside) })).statusCode, 403)
+    assert.equal(
+      (
+        await app.inject({
+          url: route,
+          headers: {
+            authorization: 'Bearer ' + app.jwt.sign({ userId: admin, token_type: 'integration' }),
+          },
+        })
+      ).statusCode,
+      403,
+    )
+    assert.equal(
+      (await app.inject({ url: route.replace(id, randomUUID()), headers: headers(admin) }))
+        .statusCode,
+      404,
+    )
+    const current = await read()
+    assert.equal(
+      current.options.some((o: { id: string }) => o.id === unit.id),
+      false,
+    )
+    assert.equal((await patch(current.version, { units: [unit.id] })).statusCode, 400)
+    assert.equal(
+      (await patch(current.version, { title: 'No change', role: 'owner' })).statusCode,
+      400,
+    )
+    assert.equal((await patch(current.version, { title: 'Unauthorized' }, reader)).statusCode, 403)
+    assert.equal(
+      (await patch(current.version, { title: item.title })).json().data.version,
+      current.version,
+    )
+    assert.equal((await directory({ q: 'Walkthrough', unit: 'unassigned' })).total, 2)
+    const prior = await snapshot()
+    const updates = {
+      units: [departmentId],
+      title: 'Local title',
+      research: [{ name: 'Local topic', description: 'Example' }],
+    }
+    const pair = await Promise.all([
+      patch(current.version, updates),
+      patch(current.version, updates),
+    ])
+    assert.deepEqual(
+      pair.map((r) => r.statusCode).sort(),
+      [200, 409],
+      pair.map((r) => r.body).join(';'),
+    )
+    assert.equal(
+      await snapshot(),
+      prior,
+      'editing must not mutate original profiles, identities or access',
+    )
+    const remaining = await directory({ q: 'Walkthrough', unit: 'unassigned' })
+    assert.equal(remaining.total, 1)
+    assert.equal(remaining.items[0].name, 'Walkthrough B')
+    assert.equal(remaining.facets.units.find((u) => u.id === 'unassigned')?.count, 1)
+    assert.equal((await directory({ q: 'Local topic', unit: 'org:' + collegeId })).items[0].id, id)
+    const detail = await getScholar(app, id)
+    assert.deepEqual(detail.college, ['示例物理系'])
+    assert.equal(detail.title, updates.title)
+    const audit = await prisma.institution_scholar_profile_revisions.findMany({
+      where: { institutionId, scholarId: id },
+    })
+    assert.equal(audit.length, 1)
+    assert.equal(audit[0].actorId, admin)
+    assert.deepEqual((audit[0].changes as Prisma.JsonObject).title, {
+      before: item.title,
+      after: updates.title,
+      wasManual: false,
+      isManual: true,
+    })
+    const manual = await read()
+    const imported = await applyScholarImportItem(app, institutionId, {
+      ...item,
+      title: 'Next title',
+      bio: 'Next biography',
+      college: ['Next unit'],
+    })
+    assert.equal(imported.targetId, id)
+    assert.equal((await patch(manual.version, { title: null })).statusCode, 409)
+    const synced = await read()
+    assert.deepEqual(synced.unitIds, [departmentId])
+    assert.equal(synced.title, updates.title)
+    assert.equal(synced.bio, 'Next biography')
+    assert.deepEqual(synced.research, updates.research)
+    await prisma.institution_people.create({
+      data: {
+        institutionId: foreign.id,
+        key: 'shared',
+        internalId: 'shared',
+        normalizedInternalId: 'shared',
+        name: item.name,
+        scholarId: id,
+      },
+    })
+    const [other] = await prisma.$queryRaw<
+      Array<{ title: string }>
+    >`SELECT title FROM institution_scholar_public_basics WHERE "scholarId"=${id}::uuid AND "institutionId"=${foreign.id}::uuid`
+    assert.equal(other.title, 'Next title')
+    const restored = await patch(synced.version, { title: null, bio: '' })
+    assert.equal(restored.statusCode, 200, restored.body)
+    assert.equal(restored.json().data.title, 'Next title')
+    assert.equal(restored.json().data.bio, '')
+    assert.deepEqual(restored.json().data.manual.sort(), ['bio', 'research', 'units'])
+  })
+
+  test('adapter reports: scoped read access, isolated credentials, and no false import claims', async () => {
+    const slug = 'directory-example'
+    const api = '/v1/institutions/' + slug
+    const credentials = '/institutions/' + slug + '/api-credentials'
+    const foreign = await prisma.institutions.findUniqueOrThrow({
+      where: { slug: 'directory-other' },
+    })
+    const account = async (
+      name: string,
+      role: string,
+      scope = institutionId,
+      platform = 'member',
+    ): Promise<string> => {
+      const { id } = await prisma.users.create({
+        data: { name, username: name, email: name + '@example.invalid', platform_role: platform },
+      })
+      await prisma.institution_memberships.create({
+        data: { institutionId: scope, userId: id, role },
+      })
+      return id
+    }
+    const owner = await account('connector-owner', 'owner')
+    const admin = await account('connector-admin', 'admin')
+    const reader = await account('connector-member', 'member')
+    const external = await account('connector-outside', 'owner', foreign.id)
+    const platform = await account('connector-platform', 'member', institutionId, 'platform_admin')
+    const headers = (id: string) => ({
+      authorization: 'Bearer ' + app.jwt.sign({ userId: id, token_type: 'access' }),
+    })
+    const create = (
+      user: string,
+      scopes: string[],
+      reporting?: { expectedHours: number; directoryCredentialId?: string },
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: credentials,
+        headers: headers(user),
+        payload: { name: 'Example adapter', scopes, reporting },
+      })
+    const noMixed = await create(owner, ['integrations:report', 'papers:import'], {
+      expectedHours: 2,
+    })
+    assert.equal(noMixed.statusCode, 400, noMixed.body)
+    assert.equal((await create(owner, ['theses:import'])).statusCode, 400)
+    assert.equal(
+      (await create(admin, ['integrations:report'], { expectedHours: 2 })).statusCode,
+      403,
+    )
+    const source = await prisma.institution_directory_sources.findFirstOrThrow({
+      where: { institutionId },
+    })
+    const dir = await app.inject({
+      method: 'POST',
+      url: credentials,
+      headers: headers(owner),
+      payload: {
+        name: 'Directory fixture',
+        scopes: ['directory:sync'],
+        directorySourceId: source.id,
+      },
+    })
+    assert.equal(dir.statusCode, 200, dir.body)
+    const created = await create(owner, ['integrations:report'], {
+      expectedHours: 2,
+      directoryCredentialId: dir.json().data.credential.id,
+    })
+    assert.equal(created.statusCode, 200, created.body)
+    const { credential, clientSecret } = created.json().data
+    const list = (user: string, target = api) =>
+      app.inject({ url: target + '/connectors', headers: headers(user) })
+    assert.equal((await list(reader)).statusCode, 403)
+    assert.equal((await list(external)).statusCode, 403)
+    assert.equal((await list(admin, api.replace(slug, 'directory-other'))).statusCode, 404)
+    assert.equal((await app.inject(api + '/connectors')).statusCode, 401)
+    for (const viewer of [owner, admin, platform]) {
+      const r = await list(viewer)
+      assert.equal(r.statusCode, 200, r.body)
+      assert.equal(r.json().data.items[0].checkedAt, null)
+    }
+    for (const method of ['POST', 'DELETE'] as const) {
+      const r = await app.inject({
+        method,
+        url: credentials + '/' + credential.id + (method === 'POST' ? '/rotate' : ''),
+        headers: headers(admin),
+        ...(method === 'POST' ? { payload: {} } : {}),
+      })
+      assert.equal(r.statusCode, 403, r.body)
+    }
+    const reporter = {
+      authorization:
+        'Bearer ' +
+        app.jwt.sign({
+          userId: owner,
+          token_type: 'integration',
+          institutionId,
+          credentialId: credential.id,
+          credentialVersion: 1,
+          scopes: ['integrations:report'],
+        }),
+    }
+    const endpoint = api + '/connectors/' + credential.clientId + '/report'
+    const payload = {
+      schemaVersion: 1,
+      adapterVersion: '1.0.0',
+      checkedAt: new Date().toISOString(),
+      items: [
+        { key: 'directory', name: 'Directory', kind: 'directory', result: 'auth_failed' },
+        { key: 'theses', name: 'Theses', kind: 'theses', result: 'readable' },
+      ],
+    }
+    const report = (url: string, data: typeof payload, h = reporter) =>
+      app.inject({ method: 'PUT', url, headers: h, payload: data })
+    assert.equal((await report(endpoint, payload, headers(admin))).statusCode, 403)
+    assert.equal(
+      (await report(endpoint.replace(credential.clientId, 'unknown'), payload)).statusCode,
+      403,
+    )
+    const accepted = await report(endpoint, payload)
+    assert.equal(accepted.statusCode, 200, accepted.body)
+    assert.equal((await report(endpoint, payload)).statusCode, 200)
+    assert.equal(
+      (
+        await report(endpoint, {
+          ...payload,
+          checkedAt: new Date(Date.parse(payload.checkedAt) - 1000).toISOString(),
+        })
+      ).statusCode,
+      409,
+    )
+    assert.equal(
+      (
+        await app.inject({
+          method: 'POST',
+          url: api + '/directory/sources/' + source.id + '/runs',
+          headers: reporter,
+          payload: {},
+        })
+      ).statusCode,
+      403,
+    )
+    assert.equal(
+      (await app.inject({ url: api + '/connectors', headers: reporter })).statusCode,
+      403,
+    )
+    const listed = await list(admin)
+    const row = listed.json().data.items[0]
+    assert.deepEqual(row.items, payload.items)
+    assert.equal(row.theses, null)
+    assert.deepEqual(row.directory, { latest: null, preview: null, applied: null })
+    assert.equal(listed.body.includes(clientSecret), false)
+    assert.equal(listed.body.includes(credential.clientId), false)
+    assert.equal(listed.body.includes('secretHash'), false)
+    const count = await prisma.institution_directory_runs.count({ where: { institutionId } })
+    assert.equal(count, 0)
+    const revoke = await app.inject({
+      method: 'DELETE',
+      url: credentials + '/' + credential.id,
+      headers: headers(owner),
+    })
+    assert.equal(revoke.statusCode, 200, revoke.body)
+    assert.equal((await report(endpoint, payload)).statusCode, 401)
+    assert.equal((await list(admin)).json().data.items[0].credentialStatus, 'revoked')
   })
 })

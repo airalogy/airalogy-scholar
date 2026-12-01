@@ -5,6 +5,8 @@
         <img :src="iconBack" alt="" class="scholar-back-icon" />
         <span>{{ $t('common.back') }}</span>
       </button>
+      <ScholarBasicProfileEditor v-if="scholar && isLoggedIn && (adminAccess?.manage_platform || adminAccess?.manage_institutions)" :key="scholar.id + token"
+        :scholar-id="scholar.id" :name="scholar.name" @saved="onProfileSaved" />
     </div>
 
     <div v-if="isLoading" class="scholar-loading">{{ $t('common.loading') }}</div>
@@ -256,8 +258,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import { IconDown } from '@arco-design/web-vue/es/icon'
@@ -268,6 +270,7 @@ import {
   type ScholarResponse,
   type TimelineGeneration,
 } from '@/api/scholars'
+import ScholarBasicProfileEditor from '@/components/scholars/ScholarBasicProfileEditor.vue'
 import ScholarTimelineGeneration from '@/components/scholars/ScholarTimelineGeneration.vue'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
@@ -285,8 +288,9 @@ import iconPhone from '@/assets/scholars/icon-phone.svg?url'
 import iconBack from '@/assets/scholars/icon-back.svg?url'
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
-const { isLoggedIn, canAccessAdmin } = useAuth()
+const { isLoggedIn, canAccessAdmin, adminAccess, token } = useAuth()
 const { scholarTimeline } = usePublicConfig()
 const isLoading = ref(true)
 const scholar = ref<ScholarResponse | null>(null)
@@ -427,15 +431,31 @@ watch(scholar, () => {
   expandedTimelinePeriods.value = []
 })
 
-onMounted(async () => {
+const refreshKey = ref(0)
+watch([() => route.params.id, refreshKey], async ([id], _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  clearTimelinePolling()
+  timelineGeneration.value = null
+  scholar.value = null
+  if (typeof id !== 'string') return
+  isLoading.value = true
   try {
-    scholar.value = await getScholar(route.params.id as string)
+    const result = await getScholar(id)
+    if (active) scholar.value = result
   } catch {
-    scholar.value = null
+    if (active) scholar.value = null
   } finally {
-    isLoading.value = false
+    if (active) isLoading.value = false
   }
-})
+}, { immediate: true })
+
+const onProfileSaved = (): void => {
+  Message.success(t('basicProfile.saved'))
+  const back = router.options.history.state.back
+  if (typeof back === 'string' && /^\/scholars(?:[?#]|$)/u.test(back)) router.back()
+  else refreshKey.value++
+}
 
 onBeforeUnmount(() => {
   clearTimelinePolling()
@@ -448,6 +468,9 @@ onBeforeUnmount(() => {
   min-height: calc(100vh - var(--scholar-navbar-height))
 
 .scholar-banner
+  display: flex
+  justify-content: space-between
+  align-items: flex-start
   height: 200px
   background: var(--scholar-primary)
   position: relative
@@ -961,6 +984,10 @@ onBeforeUnmount(() => {
   background: #f18b1c
 
 @media (max-width: 700px)
+  .scholar-banner
+    padding: 16px
+    gap: 8px
+
   .scholar-generation-head
     flex-direction: column
 

@@ -47,8 +47,12 @@
           />
         </a-form-item>
       </div>
-      <label>{{ $t('governance.credentialPurpose') }}<select v-model="credentialMode" @change="loadSources"><option value="imports">{{ $t('governance.contentImport') }}</option><option value="directory">{{ $t('governance.directorySync') }}</option></select></label>
+      <label>{{ $t('governance.credentialPurpose') }}<select v-model="credentialMode" @change="loadSources"><option value="imports">{{ $t('governance.contentImport') }}</option><option value="directory">{{ $t('governance.directorySync') }}</option><option value="report">{{ $t('connectors.purpose') }}</option></select></label>
       <label v-if="credentialMode === 'directory'">{{ $t('governance.source') }}<select v-model="directorySourceId"><option v-for="source in directorySources" :key="source.id" :value="source.id">{{ source.name }}</option></select></label>
+      <div v-else-if="credentialMode === 'report'">
+        <label>{{ $t('connectors.hours') }}<input v-model.number="expectedHours" type="number" min="1" max="720"></label>
+        <label>{{ $t('connectors.dirLink') }}<select v-model="linkedDirectory"><option value="">{{ $t('connectors.none') }}</option><option v-for="c in directoryChoices" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+      </div>
       <a-form-item v-else field="scopes" :label="$t('adminInstitutionContent.credentialScopesLabel')">
         <a-checkbox-group v-model="form.scopes" class="scope-list">
           <a-checkbox v-for="scope in scopes" :key="scope" :value="scope">
@@ -63,7 +67,7 @@
       <a-button
         type="primary"
         :loading="isCreating"
-        :disabled="!form.name.trim() || (credentialMode === 'directory' ? !directorySourceId : form.scopes.length === 0)"
+        :disabled="!canCreate"
         @click="createCredential"
       >
         {{ $t('adminInstitutionContent.createCredential') }}
@@ -138,7 +142,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import { loadDirectory, type DirectorySource } from '@/api/governance'
@@ -157,7 +161,7 @@ const props = defineProps<{
 }>()
 
 const { t, locale } = useI18n()
-const credentialMode = ref<'imports' | 'directory'>('imports')
+const credentialMode = ref<'imports' | 'directory' | 'report'>('imports')
 const directorySourceId = ref('')
 const directorySources = ref<DirectorySource[]>([])
 const loadSources = async (): Promise<void> => {
@@ -176,6 +180,11 @@ const form = reactive({
   scopes: [...scopes] as InstitutionApiCredentialScope[],
 })
 const credentials = ref<InstitutionApiCredential[]>([])
+const linkedDirectory = ref('')
+const expectedHours = ref(24)
+const choices = (scope: InstitutionApiCredentialScope): InstitutionApiCredential[] => credentials.value.filter(c => c.status === 'active' && c.scopes.includes(scope))
+const directoryChoices = computed(() => choices('directory:sync'))
+const canCreate = computed(() => Boolean(form.name.trim()) && (credentialMode.value === 'report' ? Number.isInteger(expectedHours.value) && expectedHours.value >= 1 && expectedHours.value <= 720 : credentialMode.value === 'directory' ? Boolean(directorySourceId.value) : form.scopes.length > 0))
 const isLoading = ref(false)
 const isCreating = ref(false)
 const actionId = ref('')
@@ -209,7 +218,7 @@ const loadCredentials = async (): Promise<void> => {
 }
 
 const createCredential = async (): Promise<void> => {
-  if (!form.name.trim() || (credentialMode.value === 'directory' ? !directorySourceId.value : form.scopes.length === 0)) {
+  if (!canCreate.value) {
     return
   }
 
@@ -217,7 +226,8 @@ const createCredential = async (): Promise<void> => {
   try {
     const result = await createInstitutionApiCredential(props.institution.slug, {
       name: form.name.trim(),
-      scopes: credentialMode.value === 'directory' ? ['directory:sync'] : form.scopes,
+      reporting: credentialMode.value === 'report' ? { expectedHours: expectedHours.value, directoryCredentialId: linkedDirectory.value || undefined } : undefined,
+      scopes: credentialMode.value === 'report' ? ['integrations:report'] : credentialMode.value === 'directory' ? ['directory:sync'] : form.scopes,
       directorySourceId: credentialMode.value === 'directory' ? directorySourceId.value : undefined,
       expiresInDays: form.expiresInDays,
     })
@@ -304,6 +314,7 @@ const getStatusLabel = (status: InstitutionApiCredential['status']): string => {
 }
 
 const getScopeDescription = (scope: InstitutionApiCredentialScope): string => {
+  if (scope === 'integrations:report') return t('connectors.purpose')
   if (scope === 'directory:sync') return t('governance.directorySync')
   const key = {
     'papers:import': 'papersImport',
@@ -316,6 +327,7 @@ const getScopeDescription = (scope: InstitutionApiCredentialScope): string => {
 watch(
   () => props.institution.slug,
   () => {
+    linkedDirectory.value = ''
     credentials.value = []
     revealedSecret.value = null
     void loadCredentials()

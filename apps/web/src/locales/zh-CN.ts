@@ -1,11 +1,38 @@
+import connectors from './connectors-zh-CN'
 import personnel from './personnel-zh-CN'
 import reviewProgress from './review-progress-zh-CN'
 import administrators from './administrators-zh-CN'
 
 const zhCN = {
+  connectors,
   ...personnel,
   ...reviewProgress,
   ...administrators,
+  basicProfile: {
+    edit: '编辑基本信息',
+    heading: '编辑{name}的基本信息',
+    hint: '只修改本机构展示的学者资料，不改变人事任职或账号权限。仅改动的字段会保留人工修订，其他字段继续跟随导入。',
+    title: '职称',
+    units: '院系 / 单位',
+    research: '研究方向',
+    bio: '个人简介',
+    official: '人事系统当前任职单位（只读）：',
+    current: '当前公开展示：',
+    choose: '选择本机构单位，可多选',
+    unmatched: '部分原单位无法对应到选项。修改单位会替换原来的展示；只改其他字段则保留原单位。',
+    clear: '清空展示单位',
+    topic: '方向名称',
+    description: '方向说明（选填）',
+    remove: '移除方向',
+    add: '添加研究方向',
+    follow: '撤销此项人工修订，恢复跟随数据源',
+    save: '保存修改',
+    reload: '重新载入最新资料',
+    conflict: '资料已更新。为避免覆盖他人的修改，请重新载入后再编辑。',
+    failed: '操作未完成，请检查权限和网络后重试。',
+    required: '请填写研究方向名称。',
+    saved: '学者基本信息已保存。',
+  },
   governance: {
     searchUnit: '查找单位（最多显示 1,000 个匹配项）',
     previousPage: '上一页',

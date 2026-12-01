@@ -4,6 +4,22 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-01
+
+### Added
+
+- The new Data connections tab shows the latest per-feed adapter checks and separately identifies attributable directory import records. Institution administrators can view their own institution; dedicated reporting credentials cannot import data, and credential management remains restricted.
+- Institution administrators can edit a scholar’s title, departments, research directions and biography from one entry on the scholar’s profile. Saving returns administrators to their original directory filters when they started there.
+- Manual revisions are recorded per institution and field. Imports keep updating untouched fields; an administrator can restore an edited field to its source value. Concurrent edits cannot silently overwrite each other.
+
+### Security
+
+- Updated the transitive dependencies `cross-spawn` to 7.1.0 and `effect` to 3.22.1 to address GHSA-ghv9-86vm-4v8m and GHSA-7589-6fvf-x4pw.
+
+### Database and Deployment
+
+- Upgrading from 5.2.2 requires database migrations for adapter status reports, profile revision history and a view for publicly displayed fields. It does not rewrite imported profiles, HR appointments, account bindings or permissions.
+
 ## [5.2.2] - 2026-11-18
 
 ### Changed

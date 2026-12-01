@@ -50,21 +50,21 @@ export const getScholarDirectory = async (
         AS n(id text, name text, kind text, parent_id text, ancestors jsonb, matchable boolean)
     ),
     scoped AS MATERIALIZED (
-      SELECT s.id, s.name, s.avatar, s.title, s.college, s.bio, s.research_directions,
+      SELECT s.id, s.name, s.avatar, b.title, b.college, b.bio, b.research_directions, b."unitKeys",
         CASE WHEN upper(trim(s.letter_index)) ~ '^[A-Z]$' THEN upper(trim(s.letter_index))
           WHEN upper(left(trim(s.name), 1)) ~ '^[A-Z]$' THEN upper(left(trim(s.name), 1))
           ELSE '#' END AS letter
       FROM scholars s
-      WHERE EXISTS (SELECT 1 FROM institution_people p
-        WHERE p."scholarId" = s.id AND p."institutionId" = ${institutionId}::uuid)
+      JOIN institution_scholar_public_basics b ON b."scholarId"=s.id AND b."institutionId"=${institutionId}::uuid
     ),
     affiliations AS MATERIALIZED (
       SELECT DISTINCT s.id AS scholar_id,
         coalesce(n.id, 'legacy:' || trim(label)) AS id,
         trim(label) AS name, coalesce(n.kind, 'unit') AS kind, n.parent_id,
         coalesce(n.ancestors, jsonb_build_array('legacy:' || trim(label))) AS ancestors
-      FROM scoped s CROSS JOIN LATERAL unnest(s.college) label
-      LEFT JOIN catalog n ON n.name = trim(label) AND n.matchable
+      FROM scoped s CROSS JOIN LATERAL unnest(s.college) WITH ORDINALITY AS c(label,ord)
+      LEFT JOIN catalog n ON (s."unitKeys" IS NULL AND n.name = trim(label) AND n.matchable)
+        OR (s."unitKeys" IS NOT NULL AND n.id=s."unitKeys"[c.ord::integer])
       WHERE trim(label) <> ''
       UNION ALL
       SELECT s.id, 'unassigned', '', 'unit', NULL, '["unassigned"]'::jsonb

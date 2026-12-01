@@ -85,7 +85,7 @@ export const buildDirectoryUnits = (
 }
 
 export const loadDirectoryUnits = async (
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'institution_org_nodes' | 'institution_org_edges'>,
   institutionId: string,
 ): Promise<DirectoryUnit[]> => {
   const [nodes, edges] = await Promise.all([

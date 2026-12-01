@@ -6,6 +6,7 @@ import type {
   RotateInstitutionApiCredentialBody,
 } from './schema'
 import { getInstitutionAccessById, type InstitutionAccess } from '../../utils/permissions'
+import { getConfiguredInstitution } from '../../utils/institution-scope'
 import { INTEGRATION_SCOPES, type IntegrationScope } from '../../utils/integration-auth'
 import { lockMutationScope } from '../../utils/advisory-lock'
 import { assertPermissionManager, permissionContext } from '../../administrators/access'
@@ -146,6 +147,14 @@ export const createInstitutionApiCredential = async (
   await assertCanManageCredentials(fastify, currentUserId, institution.id)
 
   const scopes = normalizeScopes(body.scopes)
+  if (body.reporting && (await getConfiguredInstitution(fastify)).id !== institution.id)
+    throw fastify.httpErrors.notFound('Institution not found')
+  if (
+    scopes.includes('integrations:report')
+      ? scopes.length !== 1 || !body.reporting
+      : !!body.reporting
+  )
+    throw fastify.httpErrors.badRequest('Reporting requires its own credential and configuration')
   if (scopes.includes('directory:sync')) {
     if (scopes.length !== 1 || !body.directorySourceId)
       throw fastify.httpErrors.badRequest(
@@ -189,6 +198,33 @@ export const createInstitutionApiCredential = async (
       )
     }
 
+    const reporting = body.reporting
+    if (reporting?.directoryCredentialId) {
+      const linked = await tx.institution_api_credentials.findFirst({
+        where: {
+          id: reporting.directoryCredentialId,
+          institutionId: institution.id,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          scopes: { equals: ['directory:sync'] },
+        },
+        select: {
+          connectorDirectory: {
+            select: { credentialId: true, reporter: { select: { revokedAt: true } } },
+          },
+        },
+      })
+      if (!linked) throw fastify.httpErrors.badRequest('Directory credential is not eligible')
+      const previous = linked.connectorDirectory
+      if (previous) {
+        if (!previous.reporter.revokedAt)
+          throw fastify.httpErrors.conflict('Directory credential already linked to an adapter')
+        await tx.institution_connector_reports.update({
+          where: { credentialId: previous.credentialId },
+          data: { directoryCredentialId: null },
+        })
+      }
+    }
     return tx.institution_api_credentials.create({
       data: {
         institutionId: institution.id,
@@ -197,6 +233,18 @@ export const createInstitutionApiCredential = async (
         secretHash,
         scopes,
         directorySourceId: body.directorySourceId ?? null,
+        ...(reporting
+          ? {
+              connectorReport: {
+                create: {
+                  expectedHours: reporting.expectedHours,
+                  ...(reporting.directoryCredentialId
+                    ? { directory: { connect: { id: reporting.directoryCredentialId } } }
+                    : {}),
+                },
+              },
+            }
+          : {}),
         expiresAt: buildExpiry(body.expiresInDays),
         createdBy: currentUserId,
         createdAt: now,

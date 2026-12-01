@@ -4,6 +4,7 @@ import { assertCanImportInstitutionData } from './permissions'
 export const INTEGRATION_TOKEN_TYPE = 'integration'
 
 export const INTEGRATION_SCOPES = [
+  'integrations:report',
   'papers:import',
   'scholars:import',
   'imports:read',

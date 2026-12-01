@@ -310,7 +310,18 @@ export async function getScholar(fastify: FastifyInstance, id: string) {
     loadScholarSubjectSummaries(fastify.prisma, [id]),
   ])
   if (!p) throw fastify.httpErrors.notFound('Scholar not found')
-  return formatScholar(fastify, p, researchTimelines.get(id) ?? [], subjectSummaries.get(id) ?? [])
+  const [local] = await fastify.prisma.$queryRaw<
+    Pick<ScholarRecord, 'title' | 'college' | 'bio' | 'research_directions'>[]
+  >`
+    SELECT b.title, b.college, b.bio, b.research_directions FROM institution_scholar_public_basics b
+    JOIN institutions i ON i.id=b."institutionId"
+    WHERE i.slug=${fastify.deployment.institution.slug} AND b."scholarId"=${id}::uuid AND b.revision>0`
+  return formatScholar(
+    fastify,
+    { ...p, ...local },
+    researchTimelines.get(id) ?? [],
+    subjectSummaries.get(id) ?? [],
+  )
 }
 
 export async function createScholar(
