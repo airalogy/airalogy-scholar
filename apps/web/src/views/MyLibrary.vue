@@ -28,7 +28,7 @@
               <span v-for="kw in item.keywords.slice(0, 4)" :key="kw" class="library-kw-tag">{{ kw }}</span>
             </div>
           </router-link>
-          <button class="library-remove-btn" type="button" @click="removeItem(item.paperId)">
+          <button class="library-remove-btn" type="button" :aria-label="$t('paperDetail.removeBookmarkAria')" @click="removeItem(item.paperId)">
             <IconBookmark />
           </button>
         </div>

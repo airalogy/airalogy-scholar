@@ -39,6 +39,7 @@ import '@arco-design/web-vue/es/timeline/style/css.js'
 import '@arco-design/web-vue/es/tooltip/style/css.js'
 import '@arco-design/web-vue/es/upload/style/css.js'
 import './theme/design-tokens.sass'
+import './theme/native-forms.css'
 import './theme/arco-overrides.sass'
 import './style.sass'
 

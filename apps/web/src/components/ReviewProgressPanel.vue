@@ -97,9 +97,10 @@ const refresh = (): void => { selectedId.value = ''; void load(data.value?.round
 <style scoped>
 .progress-panel { min-width: 0; color: var(--color-text-1); }
 .progress-heading, .round-toolbar { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 20px 0; }
-h1 { font-size: 24px; margin: 0; overflow-wrap: anywhere; flex: 1; min-width: 200px; }
+h1 { font-size: 24px; margin: 0; overflow-wrap: anywhere; flex: 1; min-width: min(200px, 100%); }
 h2 { font-size: 18px; }
-select { margin-left: 12px; padding: 8px 12px; border: 1px solid var(--color-border-3); border-radius: 6px; background: var(--color-bg-2); color: inherit; max-width: 100%; }
+.round-toolbar label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+select { padding: 8px 12px; border: 1px solid var(--color-border-3); border-radius: 6px; background: var(--color-bg-2); color: inherit; max-width: 100%; }
 .round-summary, .task-summary { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 16px; line-height: 1.6; }
 dt { color: var(--color-text-3); } dd { margin: 0; overflow-wrap: anywhere; }
 .version-id { font-family: monospace; font-size: 12px; }

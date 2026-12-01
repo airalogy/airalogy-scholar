@@ -1,0 +1,34 @@
+/* Opt in on native-only forms; embedded Arco widgets keep their own geometry. */
+.scholar-form {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.scholar-form form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-block: 12px;
+}
+.scholar-form label { display: grid; min-width: 0; gap: 6px; font-weight: 550; }
+.scholar-form label:has(> input[type='checkbox']) {
+  display: flex; align-items: center; gap: 9px; font-weight: 400;
+}
+.scholar-form :is(select, textarea, input:not([type='checkbox'])) {
+  width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px;
+  border: 1px solid var(--scholar-border-input); border-radius: 8px;
+  background: var(--scholar-bg-white); color: var(--scholar-text-1); font: inherit;
+}
+.scholar-form textarea { resize: vertical; }
+.scholar-form input[type='checkbox'] { accent-color: var(--scholar-primary); flex: none; }
+.scholar-form button {
+  justify-self: start; max-width: 100%; min-height: 36px; padding: 6px 13px;
+  border: 1px solid var(--scholar-border-input); border-radius: 8px; background: white;
+  color: var(--scholar-primary); cursor: pointer; font: inherit; font-weight: 550;
+}
+.scholar-form button:not(:disabled):hover { border-color: var(--scholar-primary); }
+.scholar-form button.primary-action { background: var(--scholar-primary); color: white; border-color: var(--scholar-primary); }
+.scholar-form button:disabled { opacity: .55; cursor: not-allowed; }
+.scholar-form :is(input, textarea, select, summary, button, a):focus-visible {
+  outline: 2px solid var(--scholar-primary); outline-offset: 2px;
+}

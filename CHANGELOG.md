@@ -4,6 +4,17 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [5.3.2] - 2026-12-01
+
+### Changed
+
+- Institution credentials now start with a choice of purpose. Status reporting is clearly separated from imports, with tailored name examples and explanations of credential expiry and report freshness.
+- Review details, change requests and administrator handoff forms use consistent controls. Mobile layouts now fit scholar profiles, uploads, institution imports, thesis review workflows and credential dialogs; upload controls and icon buttons are more accessible by keyboard and screen reader.
+
+### Database and Deployment
+
+- No new database migrations since 5.3.1. Existing credentials remain valid under their original terms; upgrading does not change permissions or enable data synchronization.
+
 ## [5.3.1] - 2026-12-01
 
 ### Changed

@@ -88,6 +88,7 @@
 
           <InstitutionCredentialsPanel
             v-if="canManageCredentials"
+            :key="institution.id"
             :institution="institution"
           />
 

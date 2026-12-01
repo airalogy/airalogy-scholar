@@ -71,6 +71,10 @@
 .arco-modal
   border-radius: var(--scholar-radius-xl)
 
+.arco-modal:not(.arco-modal-fullscreen)
+  max-width: calc(100% - 24px)
+  overflow-wrap: anywhere
+
 .arco-modal-header
   border-bottom-color: var(--scholar-border-light)
 

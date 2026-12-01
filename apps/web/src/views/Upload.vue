@@ -9,7 +9,7 @@
         <IconCheckCircle />
         <span>{{ $t('upload.success') }}</span>
         <router-link :to="`/papers/${uploadedPaper.id}`" class="success-link">{{ $t('common.viewPaper') }}</router-link>
-        <button class="success-close" type="button" @click="uploadedPaper = null">×</button>
+        <button class="success-close" type="button" :aria-label="$t('common.close')" @click="uploadedPaper = null">×</button>
       </div>
 
       <div class="upload-body">
@@ -17,6 +17,10 @@
           <div
             class="drop-zone"
             :class="{ 'drop-zone--over': isDragOver, 'drop-zone--has-file': selectedFile }"
+            :role="selectedFile ? undefined : 'button'"
+            :tabindex="selectedFile ? undefined : 0"
+            @keydown.enter.self.prevent="triggerFilePicker"
+            @keydown.space.self.prevent="triggerFilePicker"
             @dragover.prevent="isDragOver = true"
             @dragleave.prevent="isDragOver = false"
             @drop.prevent="onDrop"
@@ -27,6 +31,7 @@
               type="file"
               accept=".pdf,application/pdf"
               style="display:none"
+              @click.stop
               @change="onFileChange"
             />
             <template v-if="!selectedFile">
@@ -46,37 +51,37 @@
         <div class="upload-right">
           <form class="meta-form" @submit.prevent="handleSubmit">
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.titleLabel') }} <span class="required">*</span></label>
-              <input v-model="form.title" class="form-input" type="text" :placeholder="$t('upload.titlePlaceholder')" />
+              <label class="form-label" for="upload-title">{{ $t('upload.titleLabel') }} <span class="required">*</span></label>
+              <input id="upload-title" v-model="form.title" class="form-input" type="text" :placeholder="$t('upload.titlePlaceholder')" />
             </div>
 
             <div class="form-row">
-              <label class="form-label">DOI <span class="required">*</span></label>
-              <input v-model="form.doi" class="form-input" type="text" :placeholder="$t('upload.doiExample')" />
+              <label class="form-label" for="upload-doi">DOI <span class="required">*</span></label>
+              <input id="upload-doi" v-model="form.doi" class="form-input" type="text" :placeholder="$t('upload.doiExample')" />
             </div>
 
             <div class="form-row-2col">
               <div class="form-row">
-                <label class="form-label">{{ $t('upload.publishYear') }} <span class="required">*</span></label>
-                <input v-model.number="form.publish_year" class="form-input" type="number" :placeholder="$t('upload.publishYearExample')" min="1900" max="2100" />
+                <label class="form-label" for="upload-publish-year">{{ $t('upload.publishYear') }} <span class="required">*</span></label>
+                <input id="upload-publish-year" v-model.number="form.publish_year" class="form-input" type="number" :placeholder="$t('upload.publishYearExample')" min="1900" max="2100" />
               </div>
               <div class="form-row">
-                <label class="form-label">{{ $t('upload.languageLabel') }} <span class="required">*</span></label>
-                <select v-model.number="form.language" class="form-select">
+                <label class="form-label" for="upload-language">{{ $t('upload.languageLabel') }} <span class="required">*</span></label>
+                <select id="upload-language" v-model.number="form.language" class="form-select">
                   <option v-for="(label, val) in LANG_MAP" :key="val" :value="Number(val)">{{ label }}</option>
                 </select>
               </div>
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.paperTypeLabel') }} <span class="required">*</span></label>
-              <select v-model.number="form.paper_type" class="form-select">
+              <label class="form-label" for="upload-paper-type">{{ $t('upload.paperTypeLabel') }} <span class="required">*</span></label>
+              <select id="upload-paper-type" v-model.number="form.paper_type" class="form-select">
                 <option v-for="(label, val) in PAPER_TYPE_MAP" :key="val" :value="Number(val)">{{ label }}</option>
               </select>
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.institutionLabel') }} <span class="required">*</span></label>
+              <span class="form-label">{{ $t('upload.institutionLabel') }} <span class="required">*</span></span>
               <div v-if="selectedInstitutionMembership" class="form-static-value">
                 {{ selectedInstitutionMembership.name }}
               </div>
@@ -86,8 +91,8 @@
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.labLabel') }}</label>
-              <select v-model="form.lab_id" class="form-select" :disabled="!form.institution_id || isScopeLoading">
+              <label class="form-label" for="upload-lab-id">{{ $t('upload.labLabel') }}</label>
+              <select id="upload-lab-id" v-model="form.lab_id" class="form-select" :disabled="!form.institution_id || isScopeLoading">
                 <option value="">{{ $t('upload.noLab') }}</option>
                 <option v-for="lab in allowedLabOptions" :key="lab.id" :value="lab.id">
                   {{ lab.name }}
@@ -98,36 +103,37 @@
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.journalLabel') }}</label>
-              <input v-model="form.journal_name" class="form-input" type="text" :placeholder="$t('upload.optional')" />
+              <label class="form-label" for="upload-journal-name">{{ $t('upload.journalLabel') }}</label>
+              <input id="upload-journal-name" v-model="form.journal_name" class="form-input" type="text" :placeholder="$t('upload.optional')" />
             </div>
 
             <div class="form-row-2col">
               <div class="form-row">
-                <label class="form-label">{{ $t('upload.citationCount') }}</label>
-                <input v-model.number="form.citation_count" class="form-input" type="number" :placeholder="$t('upload.optional')" min="0" />
+                <label class="form-label" for="upload-citation-count">{{ $t('upload.citationCount') }}</label>
+                <input id="upload-citation-count" v-model.number="form.citation_count" class="form-input" type="number" :placeholder="$t('upload.optional')" min="0" />
               </div>
               <div class="form-row">
-                <label class="form-label">{{ $t('upload.pages') }}</label>
-                <input v-model="form.pages" class="form-input" type="text" :placeholder="$t('upload.pagesExample')" />
+                <label class="form-label" for="upload-pages">{{ $t('upload.pages') }}</label>
+                <input id="upload-pages" v-model="form.pages" class="form-input" type="text" :placeholder="$t('upload.pagesExample')" />
               </div>
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.abstract') }}</label>
-              <textarea v-model="form.abstract" class="form-textarea" :placeholder="$t('upload.optional')" rows="4" />
+              <label class="form-label" for="upload-abstract">{{ $t('upload.abstract') }}</label>
+              <textarea id="upload-abstract" v-model="form.abstract" class="form-textarea" :placeholder="$t('upload.optional')" rows="4" />
             </div>
 
             <div class="form-row">
-              <label class="form-label">{{ $t('upload.keywords') }}</label>
+              <label class="form-label" for="upload-keywords">{{ $t('upload.keywords') }}</label>
               <div class="keywords-input-area">
                 <div class="keywords-tags">
                   <span v-for="(kw, i) in keywords" :key="i" class="kw-tag">
                     {{ kw }}
-                    <button class="kw-remove" type="button" @click="removeKeyword(i)">×</button>
+                    <button class="kw-remove" type="button" :aria-label="$t('upload.removeKeyword', { keyword: kw })" @click="removeKeyword(i)">×</button>
                   </span>
                 </div>
                 <input
+                  id="upload-keywords"
                   v-model="keywordInput"
                   class="keywords-input"
                   type="text"
@@ -560,6 +566,10 @@ onMounted(() => {
   min-height: 220px
   background: #fafbfc
 
+.drop-zone:focus-visible
+  outline: 2px solid var(--scholar-primary)
+  outline-offset: 3px
+
 .drop-zone:hover
   border-color: var(--scholar-primary)
   background: rgba(0, 73, 143, 0.02)
@@ -637,7 +647,7 @@ onMounted(() => {
 
 .form-row-2col
   display: grid
-  grid-template-columns: 1fr 1fr
+  grid-template-columns: repeat(2, minmax(0, 1fr))
   gap: 16px
 
 .form-label
@@ -778,4 +788,26 @@ onMounted(() => {
 .submit-btn:disabled
   opacity: 0.45
   cursor: not-allowed
+@media (max-width: 850px)
+  .upload-body
+    flex-direction: column
+    align-items: stretch
+    gap: 18px
+
+  .upload-left
+    width: 100%
+
+  .drop-zone
+    min-height: 140px
+
+@media (max-width: 540px)
+  .upload-container
+    padding-inline: 16px
+
+  .form-row-2col
+    grid-template-columns: minmax(0, 1fr)
+
+  .keywords-input
+    min-width: 0
+    max-width: 100%
 </style>

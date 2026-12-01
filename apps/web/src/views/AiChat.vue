@@ -47,7 +47,7 @@
                           :ok-button-props="{ status: 'danger' }"
                           @ok="deleteHistoryItem(item.id)"
                         >
-                          <button class="history-option-delete" type="button" @click.stop>
+                          <button class="history-option-delete" type="button" :aria-label="$t('common.delete')" @click.stop>
                             <IconClose />
                           </button>
                         </Popconfirm>

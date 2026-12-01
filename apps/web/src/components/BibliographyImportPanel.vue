@@ -258,4 +258,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflo
 .history-list { list-style: none; margin: 12px 0; padding: 0; } .history-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: start; margin-bottom: 6px; }
 .pagination { justify-content: center; margin-top: 12px; }
 @media (max-width: 640px) { .bibliography-panel { padding: 12px; } .field-change { grid-template-columns: 1fr; } .history-list button { flex-direction: column; } }
+.file-actions label, .mapping-tools label { min-width: 0; max-width: 100%; }
+.file-actions input[type='file'], .mapping-tools input[type='file'] { min-width: 0; max-width: 100%; }
+.review-notes { min-width: min(220px, 100%); }
 </style>

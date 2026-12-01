@@ -47,6 +47,29 @@ beforeEach(async () => {
 afterEach(() => { app?.unmount(); app = undefined; document.body.replaceChildren() })
 
 describe('paper upload', () => {
+  it('associates each metadata control with its visible label', () => {
+    const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('.meta-form input, .meta-form select, .meta-form textarea')
+    expect(fields.length).toBeGreaterThan(0)
+    for (const field of fields) {
+      expect(field.labels?.[0]?.textContent?.trim(), field.id).toBeTruthy()
+    }
+  })
+
+  it('opens the empty drop zone with a keyboard without submitting the form', async () => {
+    const zone = document.querySelector<HTMLElement>('.drop-zone')!
+    expect(zone.hasAttribute('role')).toBe(false)
+    document.querySelector<HTMLButtonElement>('.remove-file-btn')!.click()
+    await settle()
+    expect(zone.getAttribute('role')).toBe('button')
+    expect(zone.tabIndex).toBe(0)
+    const click = vi.spyOn(document.querySelector<HTMLInputElement>('input[type=file]')!, 'click').mockImplementation(() => {})
+    for (const key of ['Enter', ' ']) {
+      zone.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    expect(click).toHaveBeenCalledTimes(2)
+    expect(uploadPaper).not.toHaveBeenCalled()
+  })
+
   it('rejects an arXiv ID in the DOI field before transferring any file', async () => {
     setInput(1, '2609.05072v1')
     await submit()

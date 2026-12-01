@@ -1,5 +1,5 @@
 <template>
-  <details v-if="context && (context.canPropose || context.canClaim)" class="change-request">
+  <details v-if="context && (context.canPropose || context.canClaim)" class="change-request scholar-form">
     <summary>{{ $t('governance.proposeChange') }}</summary>
     <p>{{ $t('governance.proposalNotice') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -22,7 +22,7 @@
       <label v-if="kind === 'access'"><input v-model="restricted" type="checkbox">{{ $t('governance.restrictFullText') }}</label>
       <label v-if="kind === 'institutional_withdrawal'"><input v-model="withdrawn" type="checkbox">{{ $t('governance.withdrawInstitution') }}</label>
       <label>{{ $t('governance.reason') }}<textarea v-model="notes" required maxlength="2000" rows="3" /></label>
-      <button :disabled="busy">{{ $t('governance.submitProposal') }}</button>
+      <button class="primary-action" :disabled="busy">{{ $t('governance.submitProposal') }}</button>
     </form>
   </details>
 </template>
@@ -74,7 +74,7 @@ onUnmounted(() => controller?.abort())
 </script>
 <style scoped>
 .change-request { margin: 24px 0; padding: 16px; border: 1px solid var(--color-border-2, #ddd); border-radius: 8px; }
-summary { cursor: pointer; } form { display: grid; gap: 14px; } label { display: grid; gap: 8px; }
-input:not([type='checkbox']), textarea, select { width: 100%; box-sizing: border-box; padding: 8px; }
-button { width: fit-content; padding: 8px 16px; }
+summary { cursor: pointer; color: var(--scholar-primary); font-weight: 600; }
+.change-request[open] > p { margin-top: 10px; color: var(--scholar-text-2); }
+.change-request[open] > [role='alert'] { color: #98382e; }
 </style>

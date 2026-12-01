@@ -119,7 +119,7 @@
             <option value="reviewers">{{ $t('degreeTheses.reviewerExplicit') }}</option>
             <option value="all">{{ $t('degreeTheses.reviewerAll') }}</option>
           </select>
-          <button v-if="workflowSteps.length > 1" type="button" class="remove-btn" @click="removeStep(index)">×</button>
+          <button v-if="workflowSteps.length > 1" type="button" class="remove-btn" :aria-label="`${t('governance.removeStage')} ${index + 1}`" @click="removeStep(index)">×</button>
         </div>
       </div>
       <div class="workflow-actions">
@@ -408,6 +408,13 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .workflow-step { display: grid; grid-template-columns: 34px minmax(220px, 1fr) 220px 36px; gap: 10px; align-items: center; }
 .step-number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--scholar-primary-light); color: var(--scholar-primary); }
 .remove-btn { border: 0; background: transparent; color: #b42318; font-size: 22px; cursor: pointer; }
-@media (max-width: 900px) { .admin-grid { grid-template-columns: 1fr; } .workflow-step { grid-template-columns: 34px 1fr; } .workflow-step select { grid-column: 2; } }
+.workflow-step > :is(input, select), .institution-bar select { min-width: 0; max-width: 100%; }
+.review-actions, .workflow-actions, .institution-bar label { flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .workflow-step { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .workflow-step select { grid-column: 2; }
+  .workflow-step .remove-btn { grid-column: 3; grid-row: 1 / 3; }
+}
 @media (max-width: 650px) { .admin-page { padding: 28px 16px 60px; } .admin-header { align-items: flex-start; flex-direction: column; } }
 </style>

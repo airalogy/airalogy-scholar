@@ -1,462 +1,239 @@
 <template>
-  <section class="admin-panel">
-    <div class="panel-head">
+  <section class="admin-panel credential-panel" :aria-labelledby="uid + '-title'">
+    <header class="section-head">
       <div>
-        <h2 class="panel-title">{{ $t('adminInstitutionContent.credentialsTitle') }}</h2>
-        <p class="panel-subtitle">{{ $t('adminInstitutionContent.credentialsSubtitle') }}</p>
+        <h2 :id="uid + '-title'">{{ $t('adminInstitutionContent.credentialsTitle') }}</h2>
+        <p>{{ $t('adminInstitutionContent.credentialsSubtitle') }}</p>
       </div>
-    </div>
+      <span v-if="ready" class="quota">{{ ui('activeCount', { count: activeCount }) }}</span>
+    </header>
 
-    <div v-if="revealedSecret" class="secret-panel">
-      <div class="secret-warning">{{ $t('adminInstitutionContent.secretOneTimeWarning') }}</div>
+    <section v-if="secret" ref="secretPanel" tabindex="-1" class="secret-panel" :aria-labelledby="uid + '-secret'">
+      <h3 :id="uid + '-secret'">{{ ui('secretTitle', { name: secret.credential.name }) }}</h3>
+      <p>{{ $t('adminInstitutionContent.secretOneTimeWarning') }} {{ ui('secretHelp') }}</p>
       <div class="secret-row">
-        <span class="secret-label">client_id</span>
-        <code>{{ revealedSecret.clientId }}</code>
-        <a-button type="text" size="small" @click="copyText(revealedSecret.clientId)">
-          {{ $t('common.copy') }}
-        </a-button>
+        <span>client_id</span><code>{{ secret.credential.clientId }}</code>
+        <a-button size="small" :aria-label="ui('copyId')" @click="copyText(secret.credential.clientId)">{{ $t('common.copy') }}</a-button>
       </div>
       <div class="secret-row">
-        <span class="secret-label">client_secret</span>
-        <code>{{ revealedSecret.clientSecret }}</code>
-        <a-button type="text" size="small" @click="copyText(revealedSecret.clientSecret)">
-          {{ $t('common.copy') }}
-        </a-button>
-      </div>
-      <a-button size="small" @click="revealedSecret = null">
-        {{ $t('adminInstitutionContent.secretSaved') }}
-      </a-button>
-    </div>
-
-    <a-form layout="vertical" :model="form" class="credential-form">
-      <div class="credential-form-grid">
-        <a-form-item field="name" :label="$t('adminInstitutionContent.credentialNameLabel')">
-          <a-input
-            v-model="form.name"
-            :placeholder="$t('adminInstitutionContent.credentialNamePlaceholder')"
-            :max-length="100"
-          />
-        </a-form-item>
-        <a-form-item field="expiresInDays" :label="$t('adminInstitutionContent.credentialExpiryLabel')">
-          <a-input-number
-            v-model="form.expiresInDays"
-            :min="1"
-            :max="365"
-            :step="1"
-            mode="button"
-          />
-        </a-form-item>
-      </div>
-      <label>{{ $t('governance.credentialPurpose') }}<select v-model="credentialMode" @change="loadSources"><option value="imports">{{ $t('governance.contentImport') }}</option><option value="directory">{{ $t('governance.directorySync') }}</option><option value="report">{{ $t('connectors.purpose') }}</option></select></label>
-      <label v-if="credentialMode === 'directory'">{{ $t('governance.source') }}<select v-model="directorySourceId"><option v-for="source in directorySources" :key="source.id" :value="source.id">{{ source.name }}</option></select></label>
-      <div v-else-if="credentialMode === 'report'">
-        <label>{{ $t('connectors.hours') }}<input v-model.number="expectedHours" type="number" min="1" max="720"></label>
-        <label>{{ $t('connectors.dirLink') }}<select v-model="linkedDirectory"><option value="">{{ $t('connectors.none') }}</option><option v-for="c in directoryChoices" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
-      </div>
-      <a-form-item v-else field="scopes" :label="$t('adminInstitutionContent.credentialScopesLabel')">
-        <a-checkbox-group v-model="form.scopes" class="scope-list">
-          <a-checkbox v-for="scope in scopes" :key="scope" :value="scope">
-            <code>{{ scope }}</code>
-            <span>{{ getScopeDescription(scope) }}</span>
-          </a-checkbox>
-        </a-checkbox-group>
-      </a-form-item>
-    </a-form>
-
-    <div class="credential-actions">
-      <a-button
-        type="primary"
-        :loading="isCreating"
-        :disabled="!canCreate"
-        @click="createCredential"
-      >
-        {{ $t('adminInstitutionContent.createCredential') }}
-      </a-button>
-      <span class="credential-hint">{{ $t('adminInstitutionContent.credentialLimitHint') }}</span>
-    </div>
-
-    <div v-if="isLoading" class="credential-state">{{ $t('common.loading') }}</div>
-    <div v-else-if="credentials.length" class="credential-list">
-      <article v-for="credential in credentials" :key="credential.id" class="credential-card">
-        <div class="credential-main">
-          <div class="credential-title-row">
-            <strong>{{ credential.name }}</strong>
-            <span class="status-badge" :class="`status-badge--${credential.status}`">
-              {{ getStatusLabel(credential.status) }}
-            </span>
-          </div>
-          <div class="credential-id">
-            <code>{{ credential.clientId }}</code>
-            <a-button type="text" size="mini" @click="copyText(credential.clientId)">
-              {{ $t('common.copy') }}
-            </a-button>
-          </div>
-          <div class="credential-meta">{{ credential.scopes.join(' · ') }}</div>
-          <div class="credential-meta">
-            {{ $t('adminInstitutionContent.credentialExpiresAt', {
-              date: formatDateTime(credential.expiresAt),
-            }) }}
-          </div>
-          <div class="credential-meta">
-            {{ credential.lastUsedAt
-              ? $t('adminInstitutionContent.credentialLastUsed', {
-                date: formatDateTime(credential.lastUsedAt),
-                ip: credential.lastUsedIp || '-',
-              })
-              : $t('adminInstitutionContent.credentialNeverUsed') }}
-          </div>
+        <span>client_secret</span><code>{{ visible ? secret.clientSecret : '••••••••••••' }}</code>
+        <div class="inline-actions">
+          <a-button size="small" :aria-pressed="visible" @click="visible = !visible">{{ ui(visible ? 'hide' : 'show') }}</a-button>
+          <a-button size="small" :aria-label="ui('copySecret')" @click="copyText(secret.clientSecret)">{{ $t('common.copy') }}</a-button>
         </div>
-        <div class="credential-card-actions">
-          <a-popconfirm
-            v-if="credential.status !== 'revoked'"
-            :content="$t('adminInstitutionContent.rotateCredentialConfirm')"
-            @ok="rotateCredential(credential.id)"
-          >
-            <a-button
-              type="outline"
-              size="small"
-              :loading="actionId === credential.id && actionKind === 'rotate'"
-            >
+      </div>
+      <a-button @click="dismissSecret">{{ $t('adminInstitutionContent.secretSaved') }}</a-button>
+    </section>
+
+    <InstitutionCredentialForm v-if="ready" ref="createForm" :institution="institution" :credentials="credentials"
+      :creating="busy === 'create'" :locked="Boolean(secret)" :limited="activeCount >= 10"
+      :reset="reset" @submit="createCredential" />
+
+    <section class="existing" :aria-labelledby="uid + '-existing'">
+      <h3 :id="uid + '-existing'">{{ ui('listTitle') }}</h3>
+      <p v-if="loading" role="status" class="state">{{ $t('common.loading') }}</p>
+      <div v-else-if="failed" class="state" role="alert">
+        {{ ui('loadFailed') }} <a-button size="small" @click="loadCredentials">{{ ui('retry') }}</a-button>
+      </div>
+      <ul v-else-if="credentials.length" class="credential-list">
+        <li v-for="credential in credentials" :key="credential.id" class="credential-card">
+          <div class="credential-main">
+            <div class="title-row">
+              <strong>{{ credential.name }}</strong>
+              <span class="status-badge" :class="'status-' + credential.status">{{ $t('adminInstitutionContent.credentialStatuses.' + credential.status) }}</span>
+            </div>
+            <p class="scopes">{{ credential.scopes.map(scopeLabel).join(' · ') }}</p>
+            <div class="id-row">
+              <span>client_id</span><code>{{ credential.clientId }}</code>
+              <a-button type="text" size="mini" :aria-label="ui('copyId')" @click="copyText(credential.clientId)">{{ $t('common.copy') }}</a-button>
+            </div>
+            <p>{{ $t('adminInstitutionContent.credentialExpiresAt', { date: date(credential.expiresAt) }) }}</p>
+            <p>{{ credential.lastUsedAt ? $t('adminInstitutionContent.credentialLastUsed', {
+              date: date(credential.lastUsedAt), ip: credential.lastUsedIp || '—',
+            }) : $t('adminInstitutionContent.credentialNeverUsed') }}</p>
+          </div>
+          <div v-if="credential.status !== 'revoked'" class="inline-actions">
+            <a-button type="outline" size="small" :disabled="Boolean(busy || secret)" @click="openRotation(credential)">
               {{ $t('adminInstitutionContent.rotateCredential') }}
             </a-button>
-          </a-popconfirm>
-          <a-popconfirm
-            v-if="credential.status !== 'revoked'"
-            :content="$t('adminInstitutionContent.revokeCredentialConfirm')"
-            @ok="revokeCredential(credential.id)"
-          >
-            <a-button
-              status="danger"
-              type="outline"
-              size="small"
-              :loading="actionId === credential.id && actionKind === 'revoke'"
-            >
-              {{ $t('adminInstitutionContent.revokeCredential') }}
-            </a-button>
-          </a-popconfirm>
-        </div>
-      </article>
-    </div>
-    <div v-else class="credential-state">{{ $t('adminInstitutionContent.noCredentials') }}</div>
+            <a-popconfirm :content="$t('adminInstitutionContent.revokeCredentialConfirm')" @ok="revokeCredential(credential)">
+              <a-button status="danger" type="text" size="small" :disabled="Boolean(busy || secret)">
+                {{ $t('adminInstitutionContent.revokeCredential') }}
+              </a-button>
+            </a-popconfirm>
+          </div>
+        </li>
+      </ul>
+      <div v-else class="state empty">
+        <strong>{{ $t('adminInstitutionContent.noCredentials') }}</strong>
+        <p>{{ ui('emptyHelp') }}</p>
+      </div>
+    </section>
+
+    <a-modal v-if="rotation" :visible="true" :title="ui('rotateTitle', { name: rotation.name })"
+      :ok-text="$t('adminInstitutionContent.rotateCredential')" :ok-loading="busy === 'rotate'"
+      :ok-button-props="{ disabled: !validRotationDays }" :on-before-ok="rotateCredential"
+      :mask-closable="!busy" :esc-to-close="!busy" :closable="!busy" :cancel-button-props="{ disabled: Boolean(busy) }"
+      @cancel="rotation = null">
+      <p>{{ $t('adminInstitutionContent.rotateCredentialConfirm') }}</p>
+      <label class="rotate-label" :for="uid + '-rotation'">{{ ui('rotateDays') }}</label>
+      <a-input-number v-model="rotationDays" model-event="input" :input-attrs="{ id: uid + '-rotation' }" :min="1" :max="365" />
+    </a-modal>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
-import { loadDirectory, type DirectorySource } from '@/api/governance'
+import InstitutionCredentialForm from './InstitutionCredentialForm.vue'
 import {
-  createInstitutionApiCredential,
-  listInstitutionApiCredentials,
-  revokeInstitutionApiCredential,
-  rotateInstitutionApiCredential,
-  type InstitutionApiCredential,
-  type InstitutionApiCredentialScope,
+  createInstitutionApiCredential, listInstitutionApiCredentials, revokeInstitutionApiCredential,
+  rotateInstitutionApiCredential, type InstitutionApiCredential, type InstitutionApiCredentialScope,
   type InstitutionDetailResponse,
 } from '@/api/institutions'
 
-const props = defineProps<{
-  institution: InstitutionDetailResponse
-}>()
-
+type Issued = Awaited<ReturnType<typeof createInstitutionApiCredential>>
+const props = defineProps<{ institution: InstitutionDetailResponse }>()
+const uid = useId()
 const { t, locale } = useI18n()
-const credentialMode = ref<'imports' | 'directory' | 'report'>('imports')
-const directorySourceId = ref('')
-const directorySources = ref<DirectorySource[]>([])
-const loadSources = async (): Promise<void> => {
-  if (credentialMode.value !== 'directory') return
-  try { directorySources.value = (await loadDirectory(props.institution.slug)).sources; directorySourceId.value = directorySources.value[0]?.id ?? '' } catch { Message.error(t('governance.failed')) }
-}
-const scopes: InstitutionApiCredentialScope[] = [
-  'papers:import',
-  'scholars:import',
-  'imports:read',
-]
-
-const form = reactive({
-  name: '',
-  expiresInDays: 90,
-  scopes: [...scopes] as InstitutionApiCredentialScope[],
-})
+const ui = (key: string, args: Record<string, string | number> = {}): string => t('adminInstitutionContent.credentialSetup.' + key, args)
 const credentials = ref<InstitutionApiCredential[]>([])
-const linkedDirectory = ref('')
-const expectedHours = ref(24)
-const choices = (scope: InstitutionApiCredentialScope): InstitutionApiCredential[] => credentials.value.filter(c => c.status === 'active' && c.scopes.includes(scope))
-const directoryChoices = computed(() => choices('directory:sync'))
-const canCreate = computed(() => Boolean(form.name.trim()) && (credentialMode.value === 'report' ? Number.isInteger(expectedHours.value) && expectedHours.value >= 1 && expectedHours.value <= 720 : credentialMode.value === 'directory' ? Boolean(directorySourceId.value) : form.scopes.length > 0))
-const isLoading = ref(false)
-const isCreating = ref(false)
-const actionId = ref('')
-const actionKind = ref<'rotate' | 'revoke' | ''>('')
-const revealedSecret = ref<{
-  clientId: string
-  clientSecret: string
-} | null>(null)
-
-const getErrorMessage = (error: unknown, fallback: string): string => {
-  if (typeof error === 'object' && error !== null && 'response' in error) {
-    const response = (error as {
-      response?: { data?: { message?: string } }
-    }).response
-    if (response?.data?.message) {
-      return response.data.message
-    }
-  }
-  return error instanceof Error ? error.message : fallback
+const activeCount = computed(() => credentials.value.filter(c => c.status === 'active').length)
+const loading = ref(true)
+const failed = ref(false)
+const ready = computed(() => !loading.value && !failed.value)
+const secret = ref<Issued | null>(null)
+const secretPanel = ref<HTMLElement | null>(null)
+const createForm = ref<InstanceType<typeof InstitutionCredentialForm> | null>(null)
+const visible = ref(false)
+const reset = ref(0)
+const busy = ref<'' | 'create' | 'rotate' | 'revoke'>('')
+const rotation = ref<InstitutionApiCredential | null>(null)
+const rotationDays = ref(90)
+const validRotationDays = computed(() => Number.isInteger(rotationDays.value) && rotationDays.value >= 1 && rotationDays.value <= 365)
+const date = (value: string): string => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+const scopeKeys: Record<InstitutionApiCredentialScope, string> = {
+  'directory:sync': 'governance.directorySync',
+  'integrations:report': 'connectors.purpose',
+  'papers:import': 'adminInstitutionContent.credentialScopeDescriptions.papersImport',
+  'scholars:import': 'adminInstitutionContent.credentialScopeDescriptions.scholarsImport',
+  'imports:read': 'adminInstitutionContent.credentialScopeDescriptions.importsRead',
 }
-
+const scopeLabel = (scope: InstitutionApiCredentialScope): string => scopeKeys[scope] ? t(scopeKeys[scope]) : scope
 const loadCredentials = async (): Promise<void> => {
-  isLoading.value = true
+  loading.value = true
+  failed.value = false
   try {
     credentials.value = await listInstitutionApiCredentials(props.institution.slug)
-  } catch (error) {
-    Message.error(getErrorMessage(error, t('adminInstitutionContent.credentialsLoadFailed')))
+  } catch {
+    failed.value = true
   } finally {
-    isLoading.value = false
+    loading.value = false
   }
 }
+onMounted(loadCredentials)
 
-const createCredential = async (): Promise<void> => {
-  if (!canCreate.value) {
-    return
-  }
-
-  isCreating.value = true
+const present = async (result: Issued): Promise<void> => {
+  visible.value = false
+  secret.value = result
+  await nextTick()
+  secretPanel.value?.focus()
+}
+const dismissSecret = async (): Promise<void> => {
+  secret.value = null
+  visible.value = false
+  await nextTick()
+  createForm.value?.focusName()
+}
+const createCredential = async (payload: Parameters<typeof createInstitutionApiCredential>[1]): Promise<void> => {
+  if (busy.value || secret.value) return
+  busy.value = 'create'
   try {
-    const result = await createInstitutionApiCredential(props.institution.slug, {
-      name: form.name.trim(),
-      reporting: credentialMode.value === 'report' ? { expectedHours: expectedHours.value, directoryCredentialId: linkedDirectory.value || undefined } : undefined,
-      scopes: credentialMode.value === 'report' ? ['integrations:report'] : credentialMode.value === 'directory' ? ['directory:sync'] : form.scopes,
-      directorySourceId: credentialMode.value === 'directory' ? directorySourceId.value : undefined,
-      expiresInDays: form.expiresInDays,
-    })
-    revealedSecret.value = {
-      clientId: result.credential.clientId,
-      clientSecret: result.clientSecret,
-    }
-    form.name = ''
-    credentials.value = await listInstitutionApiCredentials(props.institution.slug)
+    const result = await createInstitutionApiCredential(props.institution.slug, payload)
+    credentials.value = [result.credential, ...credentials.value]
+    reset.value++
+    await present(result)
     Message.success(t('adminInstitutionContent.credentialCreated'))
-  } catch (error) {
-    Message.error(getErrorMessage(error, t('adminInstitutionContent.credentialCreateFailed')))
+  } catch {
+    Message.error(t('adminInstitutionContent.credentialCreateFailed'))
   } finally {
-    isCreating.value = false
+    busy.value = ''
   }
 }
-
-const rotateCredential = async (credentialId: string): Promise<void> => {
-  actionId.value = credentialId
-  actionKind.value = 'rotate'
+const openRotation = (credential: InstitutionApiCredential): void => {
+  rotation.value = credential
+  rotationDays.value = 90
+}
+const rotateCredential = async (): Promise<boolean> => {
+  if (!rotation.value || !validRotationDays.value || busy.value || secret.value) return false
+  busy.value = 'rotate'
   try {
-    const result = await rotateInstitutionApiCredential(
-      props.institution.slug,
-      credentialId,
-      form.expiresInDays,
-    )
-    revealedSecret.value = {
-      clientId: result.credential.clientId,
-      clientSecret: result.clientSecret,
-    }
-    credentials.value = await listInstitutionApiCredentials(props.institution.slug)
+    const result = await rotateInstitutionApiCredential(props.institution.slug, rotation.value.id, rotationDays.value)
+    credentials.value = credentials.value.map(c => c.id === result.credential.id ? result.credential : c)
+    rotation.value = null
+    await present(result)
     Message.success(t('adminInstitutionContent.credentialRotated'))
-  } catch (error) {
-    Message.error(getErrorMessage(error, t('adminInstitutionContent.credentialRotateFailed')))
+    return true
+  } catch {
+    Message.error(t('adminInstitutionContent.credentialRotateFailed'))
+    return false
   } finally {
-    actionId.value = ''
-    actionKind.value = ''
+    busy.value = ''
   }
 }
-
-const revokeCredential = async (credentialId: string): Promise<void> => {
-  actionId.value = credentialId
-  actionKind.value = 'revoke'
+const revokeCredential = async (credential: InstitutionApiCredential): Promise<void> => {
+  if (busy.value || secret.value) return
+  busy.value = 'revoke'
   try {
-    credentials.value = await revokeInstitutionApiCredential(
-      props.institution.slug,
-      credentialId,
-    )
-    if (revealedSecret.value?.clientId === credentials.value.find(
-      (credential) => credential.id === credentialId,
-    )?.clientId) {
-      revealedSecret.value = null
-    }
+    credentials.value = await revokeInstitutionApiCredential(props.institution.slug, credential.id)
     Message.success(t('adminInstitutionContent.credentialRevoked'))
-  } catch (error) {
-    Message.error(getErrorMessage(error, t('adminInstitutionContent.credentialRevokeFailed')))
+  } catch {
+    Message.error(t('adminInstitutionContent.credentialRevokeFailed'))
   } finally {
-    actionId.value = ''
-    actionKind.value = ''
+    busy.value = ''
   }
 }
-
 const copyText = async (value: string): Promise<void> => {
   try {
     await navigator.clipboard.writeText(value)
     Message.success(t('adminInstitutionContent.copied'))
-  } catch (error) {
-    Message.error(getErrorMessage(error, t('adminInstitutionContent.copyFailed')))
+  } catch {
+    Message.error(t('adminInstitutionContent.copyFailed'))
   }
 }
-
-const formatDateTime = (value: string): string => {
-  return new Intl.DateTimeFormat(locale.value, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
-}
-
-const getStatusLabel = (status: InstitutionApiCredential['status']): string => {
-  return t(`adminInstitutionContent.credentialStatuses.${status}`)
-}
-
-const getScopeDescription = (scope: InstitutionApiCredentialScope): string => {
-  if (scope === 'integrations:report') return t('connectors.purpose')
-  if (scope === 'directory:sync') return t('governance.directorySync')
-  const key = {
-    'papers:import': 'papersImport',
-    'scholars:import': 'scholarsImport',
-    'imports:read': 'importsRead',
-  }[scope]
-  return t(`adminInstitutionContent.credentialScopeDescriptions.${key}`)
-}
-
-watch(
-  () => props.institution.slug,
-  () => {
-    linkedDirectory.value = ''
-    credentials.value = []
-    revealedSecret.value = null
-    void loadCredentials()
-  },
-  { immediate: true },
-)
 </script>
 
-<style lang="sass" scoped>
-.panel-title
-  margin: 0
-  font-size: 20px
-  color: #1f2937
-
-.panel-subtitle
-  margin: 8px 0 0
-  font-size: 14px
-  color: #667085
-
-.secret-panel
-  margin-top: 18px
-  padding: 16px
-  border-radius: 14px
-  border: 1px solid rgba(178, 93, 15, 0.2)
-  background: #fff8eb
-
-.secret-warning
-  margin-bottom: 10px
-  color: #8a4b10
-  font-weight: 700
-
-.secret-row
-  display: grid
-  grid-template-columns: 100px minmax(0, 1fr) auto
-  align-items: center
-  gap: 10px
-  margin-bottom: 10px
-
-.secret-label
-  color: #667085
-
-.secret-row code
-  overflow-wrap: anywhere
-
-.credential-form
-  margin-top: 18px
-
-.credential-form-grid
-  display: grid
-  grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr)
-  gap: 16px
-
-.scope-list
-  display: flex
-  flex-wrap: wrap
-  gap: 14px
-
-.scope-list :deep(.arco-checkbox)
-  display: flex
-  align-items: center
-  gap: 6px
-
-.credential-actions, .credential-title-row, .credential-id, .credential-card-actions
-  display: flex
-  align-items: center
-  gap: 10px
-
-.credential-hint, .credential-meta, .credential-state
-  color: #667085
-  font-size: 13px
-
-.credential-list
-  display: flex
-  flex-direction: column
-  gap: 10px
-  margin-top: 18px
-
-.credential-card
-  display: flex
-  justify-content: space-between
-  gap: 16px
-  padding: 16px
-  border: 1px solid rgba(15, 47, 87, 0.08)
-  border-radius: 14px
-  background: #f8fafc
-
-.credential-main
-  min-width: 0
-
-.credential-title-row
-  flex-wrap: wrap
-
-.credential-id
-  margin-top: 8px
-
-.credential-id code
-  overflow-wrap: anywhere
-
-.credential-meta
-  margin-top: 6px
-
-.credential-state
-  padding: 20px 0
-
-.status-badge
-  padding: 4px 9px
-  border-radius: 999px
-  font-size: 12px
-  font-weight: 700
-
-.status-badge--active
-  background: #edf7ee
-  color: #137333
-
-.status-badge--expired
-  background: #fff8eb
-  color: #8a4b10
-
-.status-badge--revoked
-  background: #fff1f0
-  color: #b42318
-
-@media (max-width: 768px)
-  .credential-form-grid
-    grid-template-columns: 1fr
-
-  .credential-card
-    flex-direction: column
-
-  .secret-row
-    grid-template-columns: 1fr
+<style scoped>
+.credential-panel { container: credentials / inline-size; color: var(--scholar-text-1); line-height: 1.55; overflow-wrap: anywhere; }
+.section-head, .credential-card { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+h2 { font-size: 20px; }
+h3 { font-size: 16px; }
+.section-head p, .credential-card p, .empty p { margin-top: 4px; color: var(--scholar-text-2); font-size: 14px; }
+.quota, .status-badge { flex: none; padding: 3px 9px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.quota { color: var(--scholar-text-2); background: var(--scholar-bg-sidebar); border: 1px solid var(--scholar-divider); }
+.secret-panel, .state, .credential-card { padding: 14px 16px; border-radius: 12px; }
+.secret-panel { margin-top: 16px; border: 1px solid #e1c89e; background: #fffaef; }
+.secret-panel:focus-visible { outline: 2px solid var(--scholar-primary); }
+.secret-panel p { color: #794b14; font-size: 14px; }
+.secret-row { margin-block: 10px; display: grid; grid-template-columns: 95px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.secret-row span, .id-row > span { color: var(--scholar-text-2); font-size: 13px; }
+.existing { border-top: 1px solid var(--scholar-divider); margin-top: 22px; padding-top: 18px; }
+.credential-list { list-style: none; display: grid; gap: 10px; margin-top: 10px; }
+.credential-card, .state { border: 1px solid var(--scholar-divider); background: var(--scholar-bg-sidebar); }
+.credential-main { min-width: 0; }
+.credential-card p { font-size: 13px; }
+.credential-card .scopes { color: var(--scholar-primary); }
+.title-row, .id-row, .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.id-row { margin-top: 8px; }
+.status-active { background: #e6f4ea; color: #176139; }
+.status-expired { background: #fff1d5; color: #744a11; }
+.status-revoked { background: #fce9e7; color: #932c26; }
+.state { margin-top: 10px; font-size: 14px; }
+.rotate-label { display: block; margin: 16px 0 6px; font-weight: 600; }
+@container credentials (max-width: 610px) {
+  .section-head, .credential-card { flex-direction: column; gap: 8px; }
+  .secret-row { grid-template-columns: minmax(0, 1fr); }
+  .secret-row > button { justify-self: start; }
+}
 </style>

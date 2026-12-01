@@ -9,7 +9,7 @@
     @cancel="closeModal"
   >
     <div class="login-content">
-      <button class="close-btn" @click="closeModal">
+      <button class="close-btn" type="button" :aria-label="$t('common.close')" @click="closeModal">
         <IconClose />
       </button>
 

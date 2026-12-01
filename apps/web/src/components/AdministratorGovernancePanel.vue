@@ -1,5 +1,5 @@
 <template>
-  <section class="administrator-panel">
+  <section class="administrator-panel scholar-form">
     <h2>{{ t('administrators.title') }}</h2>
     <p>{{ t('administrators.identityRule') }}</p>
     <p v-if="audit && audit.activeOwners < 2" role="status" class="warning">{{ t('administrators.ownerWarning', { count: audit.activeOwners }) }}</p>
@@ -18,7 +18,7 @@
           <option v-for="member in successors" :key="member.userId" :value="member.userId">{{ member.name }} · {{ member.internalId || member.userId }}</option>
         </select>
       </label>
-      <button :disabled="busy || !pair.fromUserId || !pair.toUserId">{{ t('administrators.preview') }}</button>
+      <button class="primary-action" :disabled="busy || !pair.fromUserId || !pair.toUserId">{{ t('administrators.preview') }}</button>
     </form>
     <div v-if="preview" class="handoff-preview">
       <h3>{{ preview.from.user.name }} → {{ preview.to.user.name }}</h3>
@@ -132,7 +132,12 @@ watch(() => props.slug, () => {
 .administrator-panel { margin: 24px 0; padding: 24px; border: 1px solid var(--color-border-2); border-radius: 12px; background: var(--color-bg-2); }
 .handoff-form, .handoff-preview form { display: grid; gap: 12px; margin: 16px 0; }
 label { display: grid; gap: 6px; }
-select, textarea, button { font: inherit; padding: 8px; }
+h2 { font-size: 18px; } h3 { font-size: 16px; }
+.administrator-panel > p, .audit-list { margin-block: 8px; }
+.handoff-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); align-items: end; }
+.handoff-form > button { grid-column: 1 / -1; }
+@media (max-width: 600px) { .administrator-panel { padding: 16px; } }
+nav { flex-wrap: wrap; }
 textarea { min-height: 72px; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.5; }

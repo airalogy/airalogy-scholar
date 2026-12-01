@@ -988,6 +988,18 @@ onBeforeUnmount(() => {
     padding: 16px
     gap: 8px
 
+  .scholar-detail-body
+    flex-direction: column
+    gap: 16px
+    margin-top: -80px
+    padding: 0 16px 32px
+
+  .scholar-sidebar-card, .scholar-main-content
+    width: 100%
+    box-sizing: border-box
+    padding: 24px 18px
+    overflow-wrap: anywhere
+
   .scholar-generation-head
     flex-direction: column
 
