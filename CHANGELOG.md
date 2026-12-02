@@ -4,6 +4,25 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-02
+
+### Added
+
+- Institution owners can designate one official personnel source and optionally one automation credential. Other sources can preview; changing writers fences old batches without rebuilding the roster.
+- Unit delegates can prepare scoped paper submissions for independent review. Governance shows the actual review mode per material type; compatible adapters can offer opt-in health checks separately from imports.
+
+### Fixed
+
+- The scholar directory now responds to the space left by navigation. On narrow screens, filters collapse, the alphabet becomes a selector, and cards keep readable names rather than forcing multiple narrow columns.
+
+### Breaking Changes
+
+- Multiple personnel sources can no longer apply concurrently. Re-stage outstanding batches under the designated writer. Once the official roster is in use, scholar-profile imports cannot create personnel or reactivate departed people.
+
+### Database and Deployment
+
+- Three migrations since 5.3.2 add unit submission grants, optional connector health scheduling, and writer selection. Only an unambiguous previously used writer is retained. Upgrading does not start sync jobs or grant review roles. Back up and rehearse restoration before upgrading; an image downgrade alone does not restore the previous database.
+
 ## [5.3.2] - 2026-12-01
 
 ### Changed

@@ -1,5 +1,5 @@
 <template>
-  <details class="directory-filters" :open="filtersExpanded" @toggle="syncExpanded">
+  <details class="directory-filters" :class="{ compact }" :open="filtersExpanded" @toggle="syncExpanded">
     <summary>{{ t('scholars.filters') }} <span aria-hidden="true">⌄</span></summary>
     <div class="filters-body">
       <section
@@ -82,7 +82,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ScholarDirectoryUnit, ScholarSubjectFacet } from '@/api/scholars'
 
@@ -109,6 +109,7 @@ const normalizeOptions = (options: Option[]): Option[] => {
   return [...byId.values()]
 }
 const props = defineProps<{
+  compact: boolean
   units: ScholarDirectoryUnit[]
   subjects: ScholarSubjectFacet[]
   unit: string
@@ -116,21 +117,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [key: GroupKey, value: string] }>()
 const { t, locale } = useI18n()
-const filtersExpanded = ref(true)
-let compactViewport: MediaQueryList | undefined
-const applyViewport = (): void => {
-  filtersExpanded.value = !compactViewport?.matches
-}
+const filtersExpanded = ref(!props.compact)
+watch(() => props.compact, value => { filtersExpanded.value = !value })
 const syncExpanded = (event: Event): void => {
   filtersExpanded.value = (event.target as HTMLDetailsElement).open
 }
-onMounted(() => {
-  if (typeof window.matchMedia !== 'function') return
-  compactViewport = window.matchMedia('(max-width: 760px)')
-  applyViewport()
-  compactViewport.addEventListener('change', applyViewport)
-})
-onBeforeUnmount(() => compactViewport?.removeEventListener('change', applyViewport))
 const queries = reactive({ unit: '', subject: '' })
 const expanded = reactive({ unit: false, subject: false })
 watch(
@@ -335,13 +326,12 @@ input:focus-visible {
   outline: 2px solid var(--scholar-primary);
   outline-offset: 2px;
 }
-@media (max-width: 760px) {
-  summary {
-    min-height: 24px;
-    padding: 14px 18px;
-  }
-  .filter-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.compact summary {
+  min-height: 44px;
+  align-items: center;
+  padding: 12px 16px;
+}
+.compact .filter-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
 }
 </style>

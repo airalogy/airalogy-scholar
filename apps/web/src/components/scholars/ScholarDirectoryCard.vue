@@ -56,7 +56,7 @@ const profilePath = computed(() => `/scholars/${encodeURIComponent(props.scholar
 <style scoped>
 .directory-card {
   min-width: 0;
-  padding: 24px;
+  padding: clamp(15px, 1.5vw, 22px);
   border: 1px solid var(--scholar-border-light);
   border-radius: 16px;
   background: var(--scholar-bg-white);
@@ -74,15 +74,15 @@ const profilePath = computed(() => `/scholars/${encodeURIComponent(props.scholar
 .profile-link {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   color: inherit;
   text-decoration: none;
   border-radius: 6px;
 }
 .scholar-avatar {
-  width: 56px;
-  height: 56px;
-  flex: 0 0 56px;
+  width: clamp(40px, 4vw, 52px);
+  aspect-ratio: 1;
+  flex: 0 0 auto;
   border-radius: 50%;
   object-fit: cover;
 }
@@ -96,6 +96,7 @@ const profilePath = computed(() => `/scholars/${encodeURIComponent(props.scholar
 }
 .profile-heading {
   min-width: 0;
+  flex: 1;
 }
 h2 {
   margin: 0;

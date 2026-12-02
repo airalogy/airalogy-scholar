@@ -19,9 +19,10 @@
       </form>
     </header>
 
-    <div class="directory-layout">
+    <div ref="layout" class="directory-layout" :class="{ 'directory-compact': compact }">
       <aside :aria-label="t('scholars.filters')">
         <ScholarDirectoryFilters
+          :compact="compact"
           :units="data?.facets.units ?? []"
           :subjects="data?.facets.subjects ?? []"
           :unit="state.unit"
@@ -30,7 +31,16 @@
         />
       </aside>
       <section class="directory-results" :aria-label="t('scholars.results')" :aria-busy="loading">
-        <nav class="alphabet-nav" :aria-label="t('scholars.letterFilter')">
+        <label v-if="compact" class="compact-letter">
+          <span>{{ t('scholars.letterFilter') }}</span>
+          <select :value="state.letter" @change="changeLetter">
+            <option value="">{{ t('common.all') }}</option>
+            <option v-for="letter in alphabet" :key="letter" :value="letter">
+              {{ letter === '#' ? t('scholars.otherLetters') : letter }}
+            </option>
+          </select>
+        </label>
+        <nav v-else class="alphabet-nav" :aria-label="t('scholars.letterFilter')">
           <span class="alphabet-label">{{ t('scholars.letterFilter') }}</span>
           <div class="alphabet-options">
             <button
@@ -159,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import RagChatFloat from '@/components/RagChatFloat.vue'
 import ScholarDirectoryCard from '@/components/scholars/ScholarDirectoryCard.vue'
@@ -189,6 +199,23 @@ const {
   reset,
 } = useScholarDirectory(institutionSlug)
 const alphabet = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
+// Measure the space left after the application sidebar, not the browser viewport.
+const layout = ref<HTMLElement | null>(null)
+const compact = ref(false)
+const measure = (): void => {
+  const width = layout.value?.clientWidth
+  if (width) compact.value = width < 832
+}
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  measure()
+  if (layout.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measure)
+    observer.observe(layout.value)
+  } else window.addEventListener('resize', measure)
+})
+onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('resize', measure) })
+const changeLetter = (event: Event): void => { void update({ letter: (event.target as HTMLSelectElement).value }) }
 const resultsToolbar = ref<HTMLElement | null>(null)
 const letterCounts = computed(
   () => new Map(data.value?.facets.letters.map((item) => [item.letter, item.count]) ?? []),
@@ -244,7 +271,7 @@ const changePage = async (page: number): Promise<void> => {
 .scholars-page {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 42px 32px 64px;
+  padding: clamp(22px, 3vw, 42px) clamp(14px, 2.5vw, 32px) 80px;
   color: var(--scholar-text-1);
 }
 .directory-header {
@@ -311,9 +338,9 @@ h1 {
 }
 .directory-layout {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: clamp(200px, 20%, 248px) minmax(0, 1fr);
   align-items: start;
-  gap: 28px;
+  gap: clamp(16px, 2vw, 28px);
 }
 .directory-results {
   min-width: 0;
@@ -419,7 +446,7 @@ h1 {
 }
 .scholars-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
   gap: 16px;
 }
 .directory-state {
@@ -507,14 +534,37 @@ select:focus-visible {
   white-space: nowrap;
   border: 0;
 }
-@media (max-width: 1150px) {
-  .scholars-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .directory-layout {
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 20px;
-  }
+.directory-layout.directory-compact {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.compact-letter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border: 1px solid var(--scholar-border-light);
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--scholar-bg-white);
+}
+.compact-letter select {
+  max-width: 60%;
+  min-height: 36px;
+  padding: 4px 12px;
+  background: var(--scholar-bg-white);
+  border: 1px solid var(--scholar-border-input);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--scholar-text-1);
+}
+.directory-compact .results-toolbar { margin: 12px 0; }
+.directory-compact .scholars-grid { gap: 12px; }
+@media (max-width: 900px) {
+  .directory-header { margin-bottom: 18px; }
+  .directory-intro { margin: 8px 0 16px; }
 }
 @media (max-width: 760px) {
   .scholars-page {
@@ -522,10 +572,6 @@ select:focus-visible {
   }
   h1 {
     font-size: 27px;
-  }
-  .directory-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
   }
   .directory-header {
     margin-bottom: 22px;
@@ -539,9 +585,6 @@ select:focus-visible {
   }
 }
 @media (max-width: 480px) {
-  .scholars-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .alphabet-nav {
     padding: 14px;
   }

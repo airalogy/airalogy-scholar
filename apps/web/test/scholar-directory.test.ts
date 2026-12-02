@@ -317,37 +317,36 @@ describe('scholar directory feedback and request lifecycle', () => {
 })
 
 describe('scholar directory navigation and presentation', () => {
-  it('collapses filters on small screens, allows manual expansion and cleans up viewport changes', async () => {
-    let updateViewport: (() => void) | undefined
-    const media = {
-      matches: true,
-      addEventListener: vi.fn((_type: string, listener: () => void): void => {
-        updateViewport = listener
-      }),
-      removeEventListener: vi.fn(),
-    }
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn(() => media),
-    )
-    await mount()
+  it('responds to directory width, preserves manual expansion within a breakpoint and shares letter URL state', async () => {
+    let resize!: () => void
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor (cb: () => void) { resize = cb }
+      observe (): void {}
+      disconnect = disconnect
+    })
+    await mount('/scholars?letter=A')
+    const layout = document.querySelector<HTMLElement>('.directory-layout')!
+    let available = 565
+    Object.defineProperty(layout, 'clientWidth', { get: () => available })
+    resize(); await settle()
     const filters = document.querySelector<HTMLDetailsElement>('details')!
     expect(filters.open).toBe(false)
+    const selector = document.querySelector<HTMLSelectElement>('.compact-letter select')!
+    expect(selector.value).toBe('A')
+    selector.value = '#'; selector.dispatchEvent(new Event('change')); await settle()
+    expect(router.currentRoute.value.query.letter).toBe('#')
     filters.querySelector('summary')!.click()
-    await vi.advanceTimersByTimeAsync(0)
-    await settle()
+    await vi.advanceTimersByTimeAsync(0); await settle()
+    available = 600; resize(); await settle()
     expect(filters.open).toBe(true)
-    media.matches = false
-    updateViewport!()
-    await settle()
-    expect(filters.open).toBe(true)
-    media.matches = true
-    updateViewport!()
-    await settle()
+    available = 1000; resize(); await settle()
+    expect(document.querySelector('.compact-letter')).toBeNull()
+    expect(document.querySelector('.alphabet-options .active')?.textContent).toContain('其他')
+    available = 565; resize(); await settle()
     expect(filters.open).toBe(false)
-    app!.unmount()
-    app = undefined
-    expect(media.removeEventListener).toHaveBeenCalledWith('change', updateViewport)
+    app!.unmount(); app = undefined
+    expect(disconnect).toHaveBeenCalledOnce()
   })
   it('navigates college and department hierarchy separately from academic subjects', async () => {
     await mount()
