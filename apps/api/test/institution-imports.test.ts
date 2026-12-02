@@ -291,6 +291,9 @@ const buildImportPrismaMock = (state: ImportTestState) => {
         }).length
       },
     },
+    // Standalone scholar import fixture: no official personnel directory has been configured.
+    institution_directory_writers: { findUnique: async () => null },
+    institution_directory_sources: { findFirst: async () => null },
     institution_people: {
       findUnique: async ({
         where,

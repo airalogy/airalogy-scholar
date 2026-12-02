@@ -449,6 +449,7 @@ model institutions {
   org_edge_history           institution_org_edge_history[]
   appointment_history        institution_appointment_history[]
   directory_policy           institution_directory_policies?
+  directory_writer           institution_directory_writers?
   directory_sources          institution_directory_sources[]
   reviewer_grants            institution_reviewer_grants[]
   bibliography_metadata      institution_paper_metadata[]
@@ -520,6 +521,8 @@ model institution_directory_policies {
 }
 
 model institution_directory_sources {
+  writerFor              institution_directory_writers[]     @relation("directory_writer_source")
+  factsFor               institution_directory_writers[]     @relation("directory_fact_source")
   identities             institution_person_roles[]
   relationships          institution_person_relations[]
   corrections            institution_directory_corrections[]
@@ -565,6 +568,7 @@ model institution_directory_people {
 }
 
 model institution_directory_runs {
+  writerRevision         Int?
   schemaVersion          Int                           @default(1)
   id                     String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   institutionId          String                        @db.Uuid
@@ -591,8 +595,8 @@ model institution_directory_runs {
   pages                  institution_directory_pages[]
   rows                   institution_directory_rows[]
 
-  @@unique([sourceId, idempotencyKey])
-  @@unique([sourceId, sequence])
+  // Partial uniqueness for producer retries and eligible sequences is installed by migration.
+  @@index([sourceId, sequence])
   @@index([institutionId, createdAt])
 }
 
@@ -707,6 +711,7 @@ model institution_connector_reports {
 }
 
 model institution_api_credentials {
+  directoryWriters   institution_directory_writers[]
   connectorReport    institution_connector_reports?      @relation("connector_reporter")
   connectorDirectory institution_connector_reports?      @relation("connector_directory")
   connectorThesis    institution_connector_reports?      @relation("connector_thesis")
@@ -731,10 +736,24 @@ model institution_api_credentials {
   imports            institution_data_imports[]
   decisions          institution_data_import_decisions[]
 
+  @@unique([id, directorySourceId, institutionId], map: "directory_credential_binding")
   @@index([institutionId])
   @@index([createdBy])
   @@index([expiresAt])
   @@index([revokedAt])
+}
+
+model institution_directory_writers {
+  institutionId String                         @id @db.Uuid
+  sourceId      String?                        @db.Uuid
+  credentialId  String?                        @db.Uuid
+  factSourceId  String?                        @db.Uuid
+  factSequence  Int                            @default(0)
+  revision      Int                            @default(0)
+  institution   institutions                   @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  source        institution_directory_sources? @relation("directory_writer_source", fields: [sourceId, institutionId], references: [id, institutionId], onDelete: NoAction, onUpdate: NoAction)
+  facts         institution_directory_sources? @relation("directory_fact_source", fields: [factSourceId, institutionId], references: [id, institutionId], onDelete: NoAction, onUpdate: NoAction)
+  credential    institution_api_credentials?   @relation(fields: [credentialId, sourceId, institutionId], references: [id, directorySourceId, institutionId], onDelete: NoAction, onUpdate: NoAction, map: "directory_writer_credential_fk")
 }
 
 model institution_data_imports {

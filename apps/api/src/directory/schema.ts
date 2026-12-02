@@ -110,6 +110,7 @@ export const DirectoryPageSchema = Type.Object(
 )
 export const DirectoryRunSchema = Type.Object(
   {
+    expectedWriterRevision: Type.Optional(Type.Integer({ minimum: 1, maximum: 2147483647 })),
     schemaVersion: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
     sequence: Type.Integer({ minimum: 1, maximum: 2147483647 }),
     mode: Type.Union([Type.Literal('full'), Type.Literal('incremental')]),

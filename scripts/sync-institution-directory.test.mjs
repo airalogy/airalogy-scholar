@@ -40,3 +40,16 @@ test('scheduled sync cancels promptly, never overlaps runs, and requires a safe 
   assert.equal(calls, 1)
   await assert.rejects(watchDirectory(async () => {}, { signal: controller.signal, intervalSeconds: 1 }), /60/)
 })
+test('preview and handover pin never apply an ineligible batch or silently use an old server', async () => {
+  for (const revision of [null, 3]) {
+    const calls = []
+    const request = async (url, options) => {
+      calls.push({ url, options })
+      return Response.json(url.endsWith('/integration-token') ? { access_token: 'fixture' } : { data: { id: 'fixture', writerRevision: revision, status: url.endsWith('/validate') ? 'validated' : 'staging' } })
+    }
+    await synchronizeDirectory({ ...input, previewOnly: revision !== null, writerRevision: revision ?? undefined }, request)
+    assert.equal(calls.some(c => c.url.endsWith('/apply')), false)
+    if (revision) assert.equal(calls[1].options.headers['Idempotency-Key'], 'directory-sync:1:writer:3')
+    await assert.rejects(synchronizeDirectory({ ...input, writerRevision: 5 }, request), /expected personnel writer/)
+  }
+})

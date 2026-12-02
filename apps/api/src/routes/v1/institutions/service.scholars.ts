@@ -135,6 +135,20 @@ export const applyScholarImportItem = async (
       : undefined
 
     if (!person?.scholarId) {
+      // Profile ingestion is not a second personnel feed, even while the designated writer is paused.
+      const governed =
+        !!(await tx.institution_directory_writers.findUnique({
+          where: { institutionId },
+          select: { institutionId: true },
+        })) ||
+        !!(await tx.institution_directory_sources.findFirst({
+          where: { institutionId, lastAppliedAt: { not: null } },
+          select: { id: true },
+        }))
+      if (governed && !person)
+        throw new Error(
+          'Person not found in the institution roster; submit through the designated personnel directory first',
+        )
       const scholar = await tx.scholars.create({
         data: {
           name: item.name.trim(),
@@ -167,15 +181,33 @@ export const applyScholarImportItem = async (
         })
       }
 
-      await upsertInstitutionPerson(tx, {
-        institutionId,
-        internalId: externalId,
-        name: scholar.name,
-        email: scholar.email,
-        scholarId: scholar.id,
-        source: 'institution_import',
-        actorUserId: actorId,
-      })
+      if (governed && person) {
+        await tx.institution_people.update({
+          where: { id: person.id },
+          data: { scholarId: scholar.id, scholarLinkedAt: now, updatedAt: now },
+        })
+        await tx.institution_person_events.create({
+          data: {
+            institutionId,
+            personId: person.id,
+            actorUserId: actorId,
+            event_type: 'scholar_linked',
+            source: 'institution_import',
+            previousUserId: person.userId,
+            nextUserId: person.userId,
+            createdAt: now,
+          },
+        })
+      } else
+        await upsertInstitutionPerson(tx, {
+          institutionId,
+          internalId: externalId,
+          name: scholar.name,
+          email: scholar.email,
+          scholarId: scholar.id,
+          source: 'institution_import',
+          actorUserId: actorId,
+        })
 
       if (linkedPaperIds && linkedPaperIds.length > 0) {
         await tx.scholar_papers.createMany({

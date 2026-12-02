@@ -11,6 +11,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../prisma/generated/client'
 import jwtPlugin from '../src/plugins/global/jwt'
 import { directoryRoutes } from '../src/routes/v1/institutions/routes.directory'
+import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
 import { reviewGovernanceRoutes } from '../src/routes/v1/institutions/routes.review-governance'
 import reviewRoutes from '../src/routes/v1/reviews'
 import { submitReviewCase, decideReviewCase } from '../src/review/service'
@@ -158,6 +159,20 @@ const fixture = async (t: TestContext) => {
   const created = await post(`${base}/directory/sources`, settings)
   assert.equal(created.statusCode, 200, created.body)
   const source = created.json().data as { id: string }
+  const writer = (
+    sourceId: string | null,
+    credentialId: string | null,
+    expectedRevision: number,
+    actor = owner.id,
+  ) =>
+    app.inject({
+      method: 'PUT',
+      url: base + '/directory/writer',
+      headers: { authorization: 'Bearer ' + token(actor) },
+      payload: { sourceId, credentialId, expectedRevision, notes: 'Fixture writer handover' },
+    })
+  const initialWriter = await writer(source.id, null, 0)
+  assert.equal(initialWriter.statusCode, 200, initialWriter.body)
   let sequence = 0
   const stage = async (rows: object[], mode = 'incremental', schemaVersion = 1) => {
     const result = await post(
@@ -201,6 +216,7 @@ const fixture = async (t: TestContext) => {
     post,
     source,
     settings,
+    writer,
     stage,
     sync,
   }
@@ -230,8 +246,29 @@ describe(
         .filter((item) => item.isDirectory())
         .map((item) => item.name)
         .sort()
+      const legacyWriterFixtures = `
+        INSERT INTO users (name,email,username) VALUES ('Fixture','writer@example.invalid','writer-migration');
+        INSERT INTO institutions (name,slug)
+          SELECT k,k FROM unnest(ARRAY['upgrade-active','upgrade-multiple','upgrade-unused','upgrade-ambiguous-key','upgrade-manual']) AS k;
+        INSERT INTO institution_directory_sources ("institutionId",key,name,"lastSequence","lastAppliedAt")
+          SELECT id,'a','Directory',CASE WHEN slug='upgrade-unused' THEN 0 ELSE 5 END,
+          CASE WHEN slug='upgrade-unused' THEN NULL ELSE now() END FROM institutions WHERE slug LIKE 'upgrade-%';
+        INSERT INTO institution_directory_sources ("institutionId",key,name)
+          SELECT id,'b','Candidate' FROM institutions WHERE slug='upgrade-multiple';
+        INSERT INTO institution_api_credentials ("institutionId","directorySourceId",name,"clientId","secretHash",scopes,"expiresAt","createdBy")
+          SELECT i.id,s.id,'Fixture',i.slug||n,'not-a-secret',ARRAY['directory:sync'],now()+interval '2 days',u.id
+          FROM institutions i JOIN institution_directory_sources s ON s."institutionId"=i.id CROSS JOIN users u
+          CROSS JOIN generate_series(1,2) AS n WHERE u.username='writer-migration' AND s.key='a' AND i.slug LIKE 'upgrade-%'
+          AND (n=1 OR i.slug='upgrade-ambiguous-key');
+        INSERT INTO institution_directory_runs ("institutionId","sourceId","credentialId","idempotencyKey",sequence,mode,status,"expectedPages","expectedRows")
+          SELECT i.id,s.id,CASE WHEN i.slug='upgrade-manual' THEN NULL ELSE c.id END,'applied',5,'full','applied',1,0 FROM institutions i
+          JOIN institution_directory_sources s ON s."institutionId"=i.id JOIN institution_api_credentials c ON c."clientId"=i.slug||'1'
+          WHERE i.slug LIKE 'upgrade-%' AND s."lastAppliedAt" IS NOT NULL;
+        INSERT INTO institution_directory_runs ("institutionId","sourceId","idempotencyKey",sequence,mode,status,"expectedPages","expectedRows")
+          SELECT i.id,s.id,'pending',6,'full','validated',1,0 FROM institutions i JOIN institution_directory_sources s ON s."institutionId"=i.id WHERE i.slug='upgrade-active';
+      `
       sql(
-        `CREATE SCHEMA "${schemaName}"; SET search_path TO "${schemaName}", public;\n${migrations.map((name) => readFileSync(path.join(directory, name, 'migration.sql'), 'utf8')).join('\n')}`,
+        `CREATE SCHEMA "${schemaName}"; SET search_path TO "${schemaName}", public;\n${migrations.map((name) => (name === '20261202020000_single_directory_writer' ? legacyWriterFixtures : '') + readFileSync(path.join(directory, name, 'migration.sql'), 'utf8')).join('\n')}`,
       )
       // Connection-string options override pool options, including the raw SQL search path.
       const isolatedDatabaseUrl = new URL(databaseUrl)
@@ -252,6 +289,37 @@ describe(
       await prisma?.$disconnect()
       if (databaseUrl && /^scholar_governance_test_[0-9a-f]{16}$/.test(schemaName))
         sql(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
+    })
+
+    test('upgrade adopts only unambiguous historical writers and never elevates pending batches or an unused credential', async () => {
+      const rows = await prisma.institutions.findMany({
+        where: { slug: { startsWith: 'upgrade-' } },
+        include: { directory_writer: true, directory_sources: true },
+      })
+      assert.equal(rows.length, 5)
+      for (const row of rows) {
+        const writer = row.directory_writer
+        if (row.slug === 'upgrade-unused') {
+          assert.equal(writer, null)
+          continue
+        }
+        assert.equal(writer?.factSequence, 5)
+        assert.equal(writer?.factSourceId, row.directory_sources.find((s) => s.key === 'a')?.id)
+        if (row.slug === 'upgrade-active' || row.slug === 'upgrade-manual')
+          assert.equal(writer?.sourceId, writer?.factSourceId)
+        else assert.equal(writer?.sourceId, null)
+        assert.equal(!!writer?.credentialId, row.slug === 'upgrade-active')
+      }
+      const pending = await prisma.institution_directory_runs.findFirstOrThrow({
+        where: { idempotencyKey: 'pending' },
+      })
+      assert.equal(pending.writerRevision, null)
+      await assert.rejects(
+        prisma.institution_directory_runs.update({
+          where: { id: pending.id },
+          data: { status: 'applied' },
+        }),
+      )
     })
 
     test('administrator grants enforce hierarchy, immutable account identity, reasons and current target status', async (t) => {
@@ -1709,6 +1777,163 @@ describe(
       )
     })
 
+    test('single writer isolates previews and credentials, fences ABA, and preserves personnel on handover', async (t) => {
+      const f = await fixture(t)
+      await f.sync([personRow('EXAMPLE')])
+      const person = await prisma.institution_people.findFirstOrThrow({
+        where: { institutionId: f.institution.id },
+      })
+      const old = await f.stage([personRow('EXAMPLE')])
+      await f.post(old.url + '/validate', {})
+      const b = (
+        await f.post(f.base + '/directory/sources', { ...f.settings, key: 'candidate' })
+      ).json().data.id as string
+      const client = async (name: string) => {
+        const c = await prisma.institution_api_credentials.create({
+          data: {
+            institutionId: f.institution.id,
+            directorySourceId: b,
+            name,
+            clientId: randomUUID(),
+            secretHash: 'fixture',
+            scopes: ['directory:sync'],
+            expiresAt: new Date(Date.now() + 3600000),
+            createdBy: f.owner.id,
+          },
+        })
+        return {
+          id: c.id,
+          auth:
+            'Bearer ' +
+            f.app.jwt.sign({
+              token_type: 'integration',
+              credentialId: c.id,
+              credentialVersion: 1,
+              userId: f.owner.id,
+              institutionId: f.institution.id,
+              scopes: ['directory:sync'],
+            }),
+        }
+      }
+      const one = await client('official'),
+        two = await client('preview')
+      const req = (method: 'POST' | 'PUT', url: string, auth: string, payload: object, key = '') =>
+        f.app.inject({
+          method,
+          url,
+          headers: { authorization: auth, 'idempotency-key': key },
+          payload,
+        })
+      const run = async (auth: string, sequence: number, key: string) => {
+        const root = f.base + '/directory/sources/' + b + '/runs'
+        const start = await req(
+          'POST',
+          root,
+          auth,
+          { mode: 'incremental', sequence, expectedRows: 1, expectedPages: 1 },
+          key,
+        )
+        assert.equal(start.statusCode, 200, start.body)
+        const url = root + '/' + start.json().data.id
+        const staged = await req('PUT', url + '/pages/1', auth, {
+          rows: [{ ...personRow('EXAMPLE'), name: 'Replacement' }],
+        })
+        assert.equal(staged.statusCode, 200, staged.body)
+        const result = await req('POST', url + '/validate', auth, {})
+        assert.equal(result.statusCode, 200, result.body)
+        assert.equal(result.json().data.updatedCount, 1)
+        return url
+      }
+      const preview = await run(one.auth, 1, 'pre-handover')
+      assert.equal((await f.post(preview + '/apply', {})).statusCode, 409)
+      assert.equal((await f.writer(b, one.id, 1, f.member.id)).statusCode, 403)
+      assert.equal((await f.writer(f.source.id, one.id, 1)).statusCode, 409)
+      const competing = await Promise.all([f.writer(b, one.id, 1), f.writer(b, one.id, 1)])
+      assert.deepEqual(competing.map((r) => r.statusCode).sort(), [200, 409])
+      assert.equal((await f.post(preview + '/apply', {})).statusCode, 409)
+      const other = await run(two.auth, 1, 'same-key')
+      const official = await run(one.auth, 1, 'same-key')
+      assert.notEqual(other, official)
+      assert.equal((await req('POST', official + '/apply', two.auth, {})).statusCode, 404)
+      assert.equal(
+        (await f.app.inject({ url: official, headers: { authorization: two.auth } })).statusCode,
+        404,
+      )
+      assert.equal((await f.post(other + '/apply', {})).statusCode, 409)
+      await assert.rejects(
+        prisma.institution_directory_runs.update({
+          where: { id: other.split('/').at(-1)! },
+          data: { status: 'applied' },
+        }),
+      )
+      const applied = await req('POST', official + '/apply', one.auth, {})
+      assert.equal(applied.statusCode, 200, applied.body)
+      assert.equal(
+        (await prisma.institution_people.findUniqueOrThrow({ where: { id: person.id } })).name,
+        'Replacement',
+      )
+      assert.equal(
+        await prisma.institution_people.count({ where: { institutionId: f.institution.id } }),
+        1,
+      )
+      const pending = await run(one.auth, 2, 'before-revoke')
+      await prisma.institution_api_credentials.update({
+        where: { id: one.id },
+        data: { revokedAt: new Date() },
+      })
+      assert.equal((await f.post(pending + '/apply', {})).statusCode, 403)
+      assert.equal((await f.writer(f.source.id, null, 2)).statusCode, 200)
+      assert.equal((await f.post(old.url + '/apply', {})).statusCode, 409)
+      assert.equal(
+        (await f.post(f.base + '/directory/sources', { ...f.settings, enabled: false })).statusCode,
+        200,
+      )
+      assert.equal((await f.post(f.base + '/directory/sources', f.settings)).statusCode, 200)
+      const overview = await f.app.inject({
+        url: f.base + '/directory',
+        headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+      })
+      assert.equal(overview.json().data.writer.sourceId, null)
+      assert.equal(overview.json().data.writer.revision, 4)
+      assert.ok(!overview.body.includes('secretHash'))
+    })
+
+    test('profile import can attach a profile but cannot create or reactivate personnel, even when the writer is paused', async (t) => {
+      const f = await fixture(t)
+      await f.sync([personRow('DIRECTORY-1')])
+      await f.writer(null, null, 1)
+      await assert.rejects(
+        applyScholarImportItem(f.app, f.institution.id, {
+          external_id: 'UNKNOWN',
+          name: 'New profile',
+        }),
+        /institution roster/,
+      )
+      const linked = await applyScholarImportItem(f.app, f.institution.id, {
+        external_id: 'DIRECTORY-1',
+        name: 'Public display name',
+        email: 'public@example.invalid',
+      })
+      const person = await prisma.institution_people.findFirstOrThrow({
+        where: { institutionId: f.institution.id },
+      })
+      assert.equal(person.name, 'Same Name')
+      assert.equal(person.email, null)
+      assert.equal(person.scholarId, linked.targetId)
+      assert.equal((await f.writer(f.source.id, null, 2)).statusCode, 200)
+      await f.sync([personRow('DIRECTORY-1', 'departed')])
+      await assert.rejects(
+        applyScholarImportItem(f.app, f.institution.id, {
+          external_id: 'DIRECTORY-1',
+          name: 'Must stay departed',
+        }),
+        /no longer active/,
+      )
+      assert.equal(
+        (await prisma.institution_people.findUniqueOrThrow({ where: { id: person.id } })).is_active,
+        false,
+      )
+    })
     test('incomplete snapshots, duplicate identities and stale sequences cannot change personnel', async (t) => {
       const f = await fixture(t)
       await f.sync([personRow('A')], 'full')
@@ -1937,6 +2162,22 @@ describe(
       })
       const headers = { authorization: `Bearer ${token}` }
       assert.equal((await f.app.inject({ url: '/v1/reviews/tasks', headers })).statusCode, 403)
+      assert.equal(
+        (
+          await f.app.inject({
+            method: 'PUT',
+            url: f.base + '/directory/writer',
+            headers,
+            payload: {
+              sourceId: f.source.id,
+              credentialId: credential.id,
+              expectedRevision: 1,
+              notes: 'invalid',
+            },
+          })
+        ).statusCode,
+        403,
+      )
       for (const suffix of ['progress', 'history', `stages/${randomUUID()}/tasks`])
         assert.equal(
           (await f.app.inject({ url: `/v1/reviews/cases/${randomUUID()}/${suffix}`, headers }))
@@ -2524,6 +2765,9 @@ describe(
         upsertInstitutionOrgStructure(f.app, f.institution.id, f.owner.id, body),
         /Directory-managed/,
       )
+      await prisma.institution_directory_writers.delete({
+        where: { institutionId: f.institution.id },
+      })
       await prisma.institution_directory_sources.delete({ where: { id: f.source.id } })
       await upsertInstitutionOrgStructure(f.app, f.institution.id, f.owner.id, body)
       const person = await prisma.institution_people.findUniqueOrThrow({

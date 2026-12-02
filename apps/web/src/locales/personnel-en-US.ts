@@ -1,5 +1,22 @@
 export default {
   personnel: {
+    writerTitle: 'Official personnel source',
+    writerOff: 'Official writes are off',
+    writerHint: 'Each institution can designate one official source. Its adapter combines upstream feeds; other sources can preview without changing personnel. Health checks are independent.',
+    writerClient: 'Credential allowed to apply changes',
+    writerRevision: 'Writer revision: {revision}. Use this revision to stage a fresh preview during handover.',
+    manualOnly: 'Administrator uploads only',
+    automaticAllowed: 'Automatic writes allowed',
+    automaticStopped: 'Automatic writes stopped',
+    inactiveCredential: 'Previous credential inactive',
+    replaceCredential: 'The previous credential can no longer update this roster. Select a valid replacement to allow automatic writes, or switch to administrator uploads only.',
+    writerRefreshHint: 'Reload and review the current settings before continuing. Reloading does not submit changes.',
+    writerSaved: 'Writer settings saved.',
+    changeWriter: 'Configure official writes',
+    writerChangeHint: 'Switching or stopping leaves existing personnel intact. Unapplied batches cannot carry over; stage and preview a fresh batch after activation.',
+    saveWriter: 'Save writer settings',
+    previewOnly: 'Preview only',
+    restage: 'This batch cannot be applied. Stage and preview a fresh batch under the current writer.',
     endedFacts:
       'This run ends {identities} identities and {relationships} responsible-person relationships. Verify these changes as well as personnel departures.',
     title: 'People and corrections',

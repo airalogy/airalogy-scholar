@@ -92,8 +92,58 @@ it('anonymous pages do not request or expose proposal controls', async () => {
   expect(document.querySelector('details')).toBeNull()
 })
 
+it('candidate and superseded runs cannot be applied; changing writer requires an explicit reason and current revision', async () => {
+  vi.mocked(governance.loadDirectory).mockResolvedValue({
+    policy: { admissionMode: 'sso', requireAppointment: false }, writer: { sourceId: 'source', credentialId: null, revision: 3 },
+    credentials: [{ id: 'candidate-client', name: 'Second connector', directorySourceId: 'candidate' }],
+    sources: ['source', 'candidate'].map(id => ({ id, key: id, name: id, enabled: true, authoritative: false, deactivateMissing: false, maxDeactivationPercent: 10, expectedIntervalHours: 24, lastSequence: 0, lastAppliedAt: null, overdue: false })),
+    runs: ['source','candidate'].map(id => ({ id, sourceId: id, writerRevision: id === 'source' ? 1 : null, credentialId: null, sequence: 2, status: 'validated', mode: 'incremental', expectedRows: 1, createdCount: 0, updatedCount: 1, deactivatedCount: 0, error: null, createdAt: '' })),
+  })
+  await mount(DirectorySyncPanel, { slug: 'example' })
+  expect(document.querySelector('tbody')?.textContent).not.toContain('Apply validated changes')
+  const form = document.querySelector<HTMLFormElement>('details form')!
+  const [source, client] = form.querySelectorAll('select')
+  source!.value = 'candidate'; source!.dispatchEvent(new Event('change')); await settle()
+  client!.value = 'candidate-client'; client!.dispatchEvent(new Event('change')); await settle()
+  expect(form.querySelector('button')!.disabled).toBe(true)
+  const reason = form.querySelector('input')!
+  reason.value = 'Reviewed fictional feed'; reason.dispatchEvent(new Event('input')); await settle()
+  form.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
+  expect(governance.governancePut).toHaveBeenCalledWith('/v1/institutions/example/directory/writer', { sourceId: 'candidate', credentialId: 'candidate-client', expectedRevision: 3, notes: reason.value }, expect.any(AbortSignal))
+})
+it('shows an expired selection and recovers an uncertain save by reading, never replaying it', async () => {
+  const state: governance.DirectoryState = {
+    policy: { admissionMode: 'sso', requireAppointment: false },
+    writer: { sourceId: 'official', credentialId: 'retired', revision: 5 },
+    credentials: [{ id: 'new', name: 'Replacement', directorySourceId: 'official' }],
+    sources: [{ id: 'official', key: 'primary', name: 'Unified roster', enabled: true, authoritative: true,
+      deactivateMissing: false, maxDeactivationPercent: 10, expectedIntervalHours: 24, lastSequence: 0, lastAppliedAt: null, overdue: false }],
+    runs: [],
+  }
+  vi.mocked(governance.loadDirectory).mockResolvedValueOnce(state).mockResolvedValue({
+    ...state, writer: { sourceId: 'official', credentialId: 'new', revision: 6 },
+  })
+  vi.mocked(governance.governancePut).mockRejectedValueOnce(new Error('Response lost'))
+  await mount(DirectorySyncPanel, { slug: 'example' })
+  const form = document.querySelector<HTMLFormElement>('.writer-card form')!
+  const client = form.querySelectorAll('select')[1]!
+  expect(client.selectedOptions[0]?.textContent).toBe('Previous credential inactive')
+  expect(client.selectedOptions[0]?.disabled).toBe(true)
+  expect(document.querySelector('.writer-badge')?.textContent).toBe('Automatic writes stopped')
+  client.value = 'new'; client.dispatchEvent(new Event('change'))
+  const reason = form.querySelector('input')!
+  reason.value = 'Verified replacement'; reason.dispatchEvent(new Event('input')); await settle()
+  form.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
+  expect(form.querySelector('button')!.disabled).toBe(true)
+  form.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
+  document.querySelector<HTMLButtonElement>('.writer-feedback button')!.click(); await settle()
+  expect(governance.governancePut).toHaveBeenCalledTimes(1)
+  expect(governance.loadDirectory).toHaveBeenCalledTimes(2)
+  expect(document.querySelector('.writer-badge')?.textContent).toBe('Automatic writes allowed')
+  expect(document.querySelector('.writer-feedback')).toBeNull()
+})
 it('directory application requires explicit confirmation and unmount cancels administration requests', async () => {
-  vi.mocked(governance.loadDirectory).mockResolvedValue({ policy: { admissionMode: 'sso', requireAppointment: false }, sources: [], runs: [{ id: 'run', sourceId: 'source', sequence: 1, mode: 'full', status: 'needs_confirmation', expectedRows: 0, createdCount: 0, updatedCount: 0, deactivatedCount: 5, error: null, createdAt: '2026-10-17T00:00:00Z' }] })
+  vi.mocked(governance.loadDirectory).mockResolvedValue({ policy: { admissionMode: 'sso', requireAppointment: false }, writer: { sourceId: 'source', credentialId: null, revision: 3 }, credentials: [], sources: [{ id: 'source', key: 'source', name: 'Directory', enabled: true, authoritative: false, deactivateMissing: false, maxDeactivationPercent: 10, expectedIntervalHours: 24, lastSequence: 0, lastAppliedAt: null, overdue: false }], runs: [{ id: 'run', writerRevision: 3, credentialId: null, sourceId: 'source', sequence: 1, mode: 'full', status: 'needs_confirmation', expectedRows: 0, createdCount: 0, updatedCount: 0, deactivatedCount: 5, error: null, createdAt: '2026-10-17T00:00:00Z' }] })
   await mount(DirectorySyncPanel, { slug: 'example' })
   button('Apply validated changes').click(); await settle()
   const form = document.querySelector<HTMLFormElement>('.confirmation')!

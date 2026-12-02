@@ -4,9 +4,13 @@
       <h2>{{ $t('governance.directory') }}</h2>
       <p>{{ $t('governance.directoryNotice') }}</p>
     </header>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <div v-if="error" role="alert">{{ error }}
+      <button v-if="!state" type="button" :disabled="busy" @click="refreshState">{{ $t('adminHome.retry') }}</button>
+    </div>
     <p v-if="loading" role="status">{{ $t('common.loading') }}</p>
     <template v-if="state">
+      <DirectoryWriterPanel ref="writerPanel" :key="state.writer.revision" :state="state" :busy="busy"
+        :saved="writerSaved" :needs-refresh="writerNeedsRefresh" @change="saveWriter" @refresh="refreshState" />
       <section class="ws-card">
         <div class="ws-row">
           <h3>{{ $t('governance.admission') }}</h3>
@@ -106,13 +110,8 @@
         <ul v-if="state.sources.length" class="source-list">
           <li v-for="item in state.sources" :key="item.id">
             <strong>{{ item.name }}</strong> —
-            {{
-              !item.enabled
-                ? $t('routing.disabled')
-                : item.overdue
-                  ? $t('governance.overdue')
-                  : $t('governance.current')
-            }}
+            <span>{{ item.id === state.writer.sourceId ? $t('personnel.writerTitle') : $t('personnel.previewOnly') }}</span> ·
+            {{ sourceStatus(item) }}
             <button @click="editSource(item)">{{ $t('governance.edit') }}</button>
           </li>
         </ul>
@@ -123,7 +122,7 @@
           <label
             >{{ $t('governance.sourceName')
             }}<select v-model="selectedSource" required>
-              <option v-for="item in state.sources" :key="item.id" :value="item.id">
+                <option v-for="item in state.sources" :key="item.id" :value="item.id" :disabled="!item.enabled">
                 {{ item.name }}
               </option>
             </select></label
@@ -160,9 +159,10 @@
             </thead>
             <tbody>
               <tr v-for="run in state.runs" :key="run.id">
-                <td>{{ run.sequence }} / {{ run.expectedRows }}</td>
+                <td>{{ run.sequence }} / {{ run.expectedRows }}<p class="ws-note">{{ sourceName(run.sourceId) }}</p></td>
                 <td>
                   {{ statusLabel(run.status) }}
+                  <p v-if="['validated', 'needs_confirmation'].includes(run.status) && !canApply(run)" class="ws-note">{{ $t('personnel.restage') }}</p>
                   <p v-if="run.error">{{ run.error }}</p>
                 </td>
                 <td>
@@ -254,7 +254,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   governanceBase,
@@ -267,6 +267,7 @@ import {
   type DirectoryRun,
 } from '@/api/governance'
 import IdentityPersonPicker from '@/components/IdentityPersonPicker.vue'
+import DirectoryWriterPanel from '@/components/DirectoryWriterPanel.vue'
 import type { IdentityPerson } from '@/api/identity'
 import { apiClient } from '@/api/client'
 const props = defineProps<{ slug: string }>()
@@ -276,6 +277,9 @@ const error = ref('')
 const busy = ref(false)
 const loading = ref(false)
 const controller = new AbortController()
+const writerPanel = ref<InstanceType<typeof DirectoryWriterPanel> | null>(null)
+const writerSaved = ref(false)
+const writerNeedsRefresh = ref(false)
 const sourceEditor = ref<HTMLDetailsElement | null>(null)
 const suspendPerson = ref<IdentityPerson | null>(null)
 const suspendNotes = ref('')
@@ -315,18 +319,30 @@ const applyNotes = ref('')
 const confirmed = ref(false)
 const statusLabel = (status: string): string =>
   te(`governance.status.${status}`) ? t(`governance.status.${status}`) : status
+const sourceName = (id: string): string => state.value?.sources.find(item => item.id === id)?.name ?? ''
+const sourceStatus = (item: DirectorySource): string => {
+  if (!item.enabled) return t('routing.disabled')
+  if (item.id !== state.value?.writer.sourceId) return t('governance.enabled')
+  return t(item.overdue ? 'governance.overdue' : 'governance.current')
+}
 const canApply = (run: DirectoryRun): boolean =>
-  ['validated', 'needs_confirmation'].includes(run.status)
+  !!state.value && ['validated', 'needs_confirmation'].includes(run.status) &&
+  run.sourceId === state.value.writer.sourceId && run.writerRevision === state.value.writer.revision &&
+  (!run.credentialId || state.value.credentials.some(item => item.id === run.credentialId && item.id === state.value?.writer.credentialId)) &&
+  state.value.sources.some(item => item.enabled && item.id === run.sourceId && item.lastSequence < run.sequence)
 const reload = async (): Promise<void> => {
   state.value = await loadDirectory(props.slug, controller.signal)
+  writerNeedsRefresh.value = false
+  writerSaved.value = false
   Object.assign(policy, state.value.policy)
+  if (applying.value && !canApply(applying.value)) applying.value = null
 }
-const perform = async (operation: () => Promise<unknown>): Promise<void> => {
+const perform = async (operation?: () => Promise<unknown>): Promise<void> => {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    await operation()
+    await operation?.()
     await reload()
   } catch (cause) {
     if (!controller.signal.aborted)
@@ -339,6 +355,33 @@ const savePolicy = async (): Promise<void> =>
   perform(() =>
     governancePut(`${governanceBase(props.slug)}/directory/policy`, policy, controller.signal),
   )
+const saveWriter = async (input: { sourceId: string | null; credentialId: string | null; expectedRevision: number; notes: string }): Promise<void> => {
+  if (busy.value || writerNeedsRefresh.value) return
+  busy.value = true
+  writerSaved.value = false
+  error.value = ''
+  try {
+    await governancePut(`${governanceBase(props.slug)}/directory/writer`, input, controller.signal)
+    await reload()
+    writerSaved.value = state.value?.writer.sourceId === input.sourceId && state.value?.writer.credentialId === input.credentialId
+    if (!writerSaved.value) writerNeedsRefresh.value = true
+    await nextTick()
+    writerPanel.value?.focusSettings()
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      // Never replay a write whose response was lost or whose revision has changed.
+      writerNeedsRefresh.value = true
+      error.value = cause instanceof Error ? cause.message : t('governance.failed')
+    }
+  } finally {
+    busy.value = false
+  }
+}
+const refreshState = async (): Promise<void> => {
+  if (busy.value) return
+  writerSaved.value = false
+  await perform()
+}
 const saveSource = async (): Promise<void> =>
   perform(() =>
     governancePost(
@@ -399,7 +442,7 @@ const selectApply = (run: DirectoryRun): void => {
 }
 const apply = async (): Promise<void> =>
   perform(async () => {
-    if (!applying.value || !confirmed.value || !applyNotes.value.trim()) return
+    if (!applying.value || !canApply(applying.value) || !confirmed.value || !applyNotes.value.trim()) return
     await governancePost(
       `${governanceBase(props.slug)}/directory/sources/${applying.value.sourceId}/runs/${applying.value.id}/apply`,
       { confirmDeactivation: true, notes: applyNotes.value },

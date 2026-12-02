@@ -69,6 +69,7 @@ beforeEach(() => {
   i18n.global.locale.value = 'en-US'
   vi.mocked(getMyProfile).mockResolvedValue(fixture('owner'))
   vi.mocked(loadDirectory).mockResolvedValue({
+    writer: { sourceId: null, credentialId: null, revision: 0 }, credentials: [],
     policy: { admissionMode: 'sso', requireAppointment: false },
     sources: [],
     runs: [],

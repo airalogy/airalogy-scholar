@@ -88,6 +88,7 @@ it('starts with status-only access, explains freshness, and keeps its secret mas
 })
 it('switches to directory with only enabled sources and submits only its bound permission', async () => {
   vi.mocked(loadDirectory).mockResolvedValue({
+    writer: { sourceId: null, credentialId: null, revision: 0 }, credentials: [],
     sources: [directorySource('disabled', false), directorySource('faculty', true)], runs: [],
     policy: { admissionMode: 'sso', requireAppointment: false },
   })
@@ -101,7 +102,7 @@ it('switches to directory with only enabled sources and submits only its bound p
   expect(createInstitutionApiCredential).toHaveBeenCalledWith('demo', { name: 'HR', expiresInDays: 90, scopes: ['directory:sync'], directorySourceId: 'faculty' })
 })
 it('separates a failed or empty source list from content permissions and never sends report fields for imports', async () => {
-  vi.mocked(loadDirectory).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ sources: [], runs: [], policy: { admissionMode: 'sso', requireAppointment: false } })
+  vi.mocked(loadDirectory).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ writer: { sourceId: null, credentialId: null, revision: 0 }, credentials: [], sources: [], runs: [], policy: { admissionMode: 'sso', requireAppointment: false } })
   await mount()
   await pick('directory')
   expect(host.querySelector('[role="alert"]')).not.toBeNull()

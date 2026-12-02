@@ -1216,7 +1216,7 @@ const zhCN = {
       directory: '同步人员目录',
       imports: '导入学术内容',
       reportDesc: '只报告接口是否可读，不导入人员或论文。',
-      directoryDesc: '允许外部系统同步一个指定来源的人员目录。',
+      directoryDesc: '允许为一个人员来源提交预览。只有在「人员目录 → 正式人员目录来源」中选中的来源和凭证才能正式写入。',
       importsDesc: '按所选权限导入论文、学者或读取导入结果。',
       reportExample: '例如：{institution}数据中台 · 接口状态监测',
       directoryExample: '例如：{institution}人事系统 · 教职工目录',

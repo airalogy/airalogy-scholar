@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import { permissionContext } from '../administrators/access'
+import { assertPermissionManager, permissionContext } from '../administrators/access'
 import type {
   Prisma,
   institution_directory_runs,
@@ -19,6 +19,7 @@ import { exceedsDeactivationLimit } from './policy'
 import { directoryRecordBefore } from './preview'
 import { retireMissingRelationships } from './relationships'
 import { reconcilePersonCorrections } from './corrections'
+import { directoryCredentialFilter, directoryWriter, factSource, writerRevision } from './writer'
 
 export interface DirectoryActor {
   userId: string
@@ -45,11 +46,21 @@ export const beginDirectoryRun = async (
       where: { id: sourceId },
     })
     if (!source.enabled) throw fastify.httpErrors.conflict('Directory source is suspended')
-    const existing = await tx.institution_directory_runs.findUnique({
-      where: { sourceId_idempotencyKey: { sourceId, idempotencyKey: key } },
+    const revision = writerRevision(
+      await directoryWriter(tx, source.institutionId),
+      source.id,
+      actor.credentialId,
+    )
+    const { expectedWriterRevision, ...declaration } = input
+    if (expectedWriterRevision !== undefined && expectedWriterRevision !== revision)
+      throw fastify.httpErrors.conflict('Configured personnel writer revision is no longer current')
+    const existing = await tx.institution_directory_runs.findFirst({
+      where: { sourceId, credentialId: actor.credentialId, idempotencyKey: key },
     })
     if (existing) {
       if (
+        (expectedWriterRevision !== undefined &&
+          existing.writerRevision !== expectedWriterRevision) ||
         existing.sequence !== input.sequence ||
         existing.schemaVersion !== (input.schemaVersion ?? 1) ||
         existing.mode !== input.mode ||
@@ -61,14 +72,24 @@ export const beginDirectoryRun = async (
     }
     if (input.sequence <= source.lastSequence)
       throw fastify.httpErrors.conflict('Stale directory sequence')
+    if (
+      revision !== null &&
+      (await tx.institution_directory_runs.count({
+        where: { sourceId, writerRevision: revision, sequence: input.sequence },
+      }))
+    )
+      throw fastify.httpErrors.conflict(
+        'Sequence already staged; use the original retry key or a new sequence',
+      )
     return tx.institution_directory_runs.create({
       data: {
-        ...input,
+        ...declaration,
         sourceId,
         institutionId: source.institutionId,
         idempotencyKey: key,
         actorUserId: actor.credentialId ? null : actor.userId,
         credentialId: actor.credentialId,
+        writerRevision: revision,
       },
     })
   })
@@ -79,6 +100,7 @@ export const stageDirectoryPage = async (
   runId: string,
   page: number,
   rows: DirectoryRow[],
+  actor: DirectoryActor,
 ): Promise<void> => {
   await fastify.prisma.$transaction(
     async (tx) => {
@@ -89,7 +111,9 @@ export const stageDirectoryPage = async (
       const source = await tx.institution_directory_sources.findUniqueOrThrow({
         where: { id: sourceId },
       })
-      const run = await tx.institution_directory_runs.findFirst({ where: { id: runId, sourceId } })
+      const run = await tx.institution_directory_runs.findFirst({
+        where: { id: runId, sourceId, credentialId: actor.credentialId },
+      })
       if (!run) throw fastify.httpErrors.notFound('Directory run not found')
       if (!source.enabled || run.status !== 'staging')
         throw fastify.httpErrors.conflict('Run is not accepting pages')
@@ -126,13 +150,14 @@ export const stageDirectoryPage = async (
       )
         throw fastify.httpErrors.conflict('Duplicate source record in this snapshot')
       const staged = []
+      const facts = factSource(source, await directoryWriter(tx, source.institutionId))
       for (const row of rows)
         staged.push({
           runId,
           kind: row.kind,
           externalId: row.externalId,
           payload: row as Prisma.InputJsonValue,
-          previousSnapshot: await directoryRecordBefore(tx, source, row),
+          previousSnapshot: await directoryRecordBefore(tx, facts, row),
         })
       await tx.institution_directory_rows.createMany({
         data: staged,
@@ -384,10 +409,39 @@ export const finishDirectoryRun = async (
           where: { id: sourceId },
         })
         const run = await tx.institution_directory_runs.findFirst({
-          where: { id: runId, sourceId },
+          where: {
+            id: runId,
+            sourceId,
+            ...(options.actor.credentialId ? { credentialId: options.actor.credentialId } : {}),
+          },
         })
         if (!run) throw fastify.httpErrors.notFound('Directory run not found')
         if (run.status === 'applied') return run
+        const writer = await directoryWriter(tx, source.institutionId)
+        if (!options.preview) {
+          if (!options.actor.credentialId)
+            await assertPermissionManager(fastify, tx, source.institutionId, options.actor.userId)
+          if (
+            run.writerRevision === null ||
+            run.writerRevision !== writerRevision(writer, sourceId, run.credentialId)
+          )
+            throw fastify.httpErrors.conflict(
+              'Preview-only or superseded writer: start a fresh batch under the current personnel writer',
+            )
+          if (
+            run.credentialId &&
+            !(await tx.institution_api_credentials.count({
+              where: {
+                ...directoryCredentialFilter(source.institutionId),
+                id: run.credentialId,
+                directorySourceId: sourceId,
+              },
+            }))
+          )
+            throw fastify.httpErrors.forbidden(
+              'The directory credential for this batch is no longer active',
+            )
+        }
         if (!source.enabled || run.sequence <= source.lastSequence)
           throw fastify.httpErrors.conflict(
             'Directory source is suspended or this snapshot is stale',
@@ -400,7 +454,10 @@ export const finishDirectoryRun = async (
         ])
         if (pages !== run.expectedPages || rows !== run.expectedRows)
           throw fastify.httpErrors.conflict('Incomplete directory snapshot; no records changed')
-        const changes = await applyRows(tx, source, run)
+        // Incoming sequences belong to the producer; fact revisions belong to the permanent directory.
+        const facts = factSource(source, writer)
+        const factSequence = (writer?.factSequence ?? source.lastSequence) + 1
+        const changes = await applyRows(tx, facts, { ...run, sequence: factSequence })
         if (options.preview) throw new PreviewRollback(changes)
         if (
           changes.confirmationRequired &&
@@ -410,6 +467,10 @@ export const finishDirectoryRun = async (
             'Large deactivation requires administrator confirmation with a reason',
           )
         const now = new Date()
+        await tx.institution_directory_writers.update({
+          where: { institutionId: source.institutionId },
+          data: { factSourceId: facts.id, factSequence },
+        })
         await tx.institution_directory_sources.update({
           where: { id: sourceId },
           data: { lastSequence: run.sequence, lastAppliedAt: now, updatedAt: now },
@@ -423,6 +484,8 @@ export const finishDirectoryRun = async (
               runId,
               sourceId,
               sequence: run.sequence,
+              factSequence,
+              factSourceId: facts.id,
               credentialId: options.actor.credentialId,
               changes,
               reason: options.notes?.trim() ?? null,

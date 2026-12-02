@@ -5,14 +5,18 @@ export interface DirectorySource {
   id: string; key: string; name: string; enabled: boolean; authoritative: boolean
   deactivateMissing: boolean; maxDeactivationPercent: number; expectedIntervalHours: number
   lastSequence: number; lastAppliedAt: string | null; overdue: boolean
+  nextSequence?: number
 }
 export interface DirectoryRun {
   id: string; sourceId: string; sequence: number; mode: string; status: string
   expectedRows: number; createdCount: number; updatedCount: number; deactivatedCount: number
   endedIdentityCount?: number; endedRelationshipCount?: number
+  writerRevision: number | null; credentialId: string | null
   error: string | null; createdAt: string
 }
 export interface DirectoryState {
+  writer: { revision: number; sourceId: string | null; credentialId: string | null }
+  credentials: Array<{ id: string; name: string; directorySourceId: string | null }>
   policy: { admissionMode: 'sso' | 'directory'; requireAppointment: boolean }
   sources: DirectorySource[]; runs: DirectoryRun[]
 }
@@ -58,7 +62,7 @@ export const loadReviewTask = async (id: string, signal?: AbortSignal): Promise<
 export const stageDirectorySnapshot = async (slug: string, source: DirectorySource, rows: unknown[], mode: 'full' | 'incremental', signal?: AbortSignal): Promise<DirectoryRun> => {
   const base = `${governanceBase(slug)}/directory/sources/${source.id}/runs`
   const pageCount = Math.max(1, Math.ceil(rows.length / 500))
-  const run = (await apiClient.post<Result<DirectoryRun>>(base, { schemaVersion: rows.some(row => row && typeof row === 'object' && 'kind' in row && ['identity', 'relationship'].includes(String(row.kind))) ? 2 : 1, sequence: source.lastSequence + 1, mode, expectedPages: pageCount, expectedRows: rows.length }, { headers: { 'Idempotency-Key': crypto.randomUUID() }, signal })).data.data
+  const run = (await apiClient.post<Result<DirectoryRun>>(base, { schemaVersion: rows.some(row => row && typeof row === 'object' && 'kind' in row && ['identity', 'relationship'].includes(String(row.kind))) ? 2 : 1, sequence: source.nextSequence ?? source.lastSequence + 1, mode, expectedPages: pageCount, expectedRows: rows.length }, { headers: { 'Idempotency-Key': crypto.randomUUID() }, signal })).data.data
   for (let page = 1; page <= pageCount; page++) await apiClient.put(`${base}/${run.id}/pages/${page}`, { rows: rows.slice((page - 1) * 500, page * 500) }, { signal })
   return governancePost<DirectoryRun>(`${base}/${run.id}/validate`, {}, signal)
 }

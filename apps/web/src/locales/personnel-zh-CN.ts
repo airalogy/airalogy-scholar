@@ -1,5 +1,22 @@
 export default {
   personnel: {
+    writerTitle: '正式人员目录来源',
+    writerOff: '未启用正式写入',
+    writerHint: '每个机构最多启用一个正式来源。适配器先整合校内各系统；其他来源可预览，不能修改名册。接口健康检测不受影响。',
+    writerClient: '允许正式写入的系统凭证',
+    writerRevision: '当前写入授权版本：{revision}。交接适配器时用此版本重新预览。',
+    manualOnly: '仅管理员手工导入',
+    automaticAllowed: '允许自动写入',
+    automaticStopped: '自动写入已停止',
+    inactiveCredential: '原凭证已失效',
+    replaceCredential: '原凭证不能再更新名册。要恢复自动写入，请选择新的有效凭证；也可以改为仅手工导入。',
+    writerRefreshHint: '请先重新读取当前设置，核对后再操作。重新读取不会提交更改。',
+    writerSaved: '写入设置已保存。',
+    changeWriter: '配置正式写入',
+    writerChangeHint: '切换或停止不会改动已有人员。未应用的旧批次不能继续写入；启用后请用新批次先预览。',
+    saveWriter: '保存写入设置',
+    previewOnly: '仅预览',
+    restage: '此批次不可应用。请从当前正式来源重新提交并预览。',
     endedFacts: '本批次还将结束 {identities} 条身份和 {relationships} 条导师或负责人关系，请一并核对。',
     title: '人员与数据纠错',
     sourceNotice:

@@ -13,6 +13,12 @@ import {
   type DirectoryActor,
 } from '../../../directory/sync'
 import * as schema from '../../../directory/schema'
+import {
+  directoryWriter,
+  directoryCredentialFilter,
+  setDirectoryWriter,
+  writerRevision,
+} from '../../../directory/writer'
 import { suspendPersonPrivileges } from '../../../directory/records'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
 import { activeAppointmentWhere } from '../../../directory/policy'
@@ -60,34 +66,89 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   }
   fastify.get('/:slug/directory', { schema: { params, response } }, async (request) => {
     const admin = await requireIdentityAdmin(fastify, request.params.slug, request.user.userId)
-    const [policy, sources, runs] = await Promise.all([
-      fastify.prisma.institution_directory_policies.findUnique({
-        where: { institutionId: admin.institutionId },
-      }),
-      fastify.prisma.institution_directory_sources.findMany({
-        where: { institutionId: admin.institutionId },
-        orderBy: { createdAt: 'asc' },
-      }),
-      fastify.prisma.institution_directory_runs.findMany({
-        where: { institutionId: admin.institutionId },
-        take: 50,
-        orderBy: { createdAt: 'desc' },
-      }),
-    ])
-    return {
-      code: 0 as const,
-      data: {
-        policy: policy ?? { admissionMode: 'sso', requireAppointment: false },
-        sources: sources.map((source) => ({
-          ...source,
-          overdue:
-            !source.lastAppliedAt ||
-            Date.now() - source.lastAppliedAt.getTime() > source.expectedIntervalHours * 3600000,
-        })),
-        runs,
+    return fastify.prisma.$transaction(
+      async (tx) => {
+        const writer = await directoryWriter(tx, admin.institutionId)
+        const [policy, sources, runs, credentials, latest] = await Promise.all([
+          tx.institution_directory_policies.findUnique({
+            where: { institutionId: admin.institutionId },
+          }),
+          tx.institution_directory_sources.findMany({
+            where: { institutionId: admin.institutionId },
+            orderBy: { createdAt: 'asc' },
+          }),
+          tx.institution_directory_runs.findMany({
+            where: { institutionId: admin.institutionId },
+            take: 50,
+            orderBy: { createdAt: 'desc' },
+          }),
+          tx.institution_api_credentials.findMany({
+            where: directoryCredentialFilter(admin.institutionId),
+            select: { id: true, name: true, directorySourceId: true },
+            orderBy: { name: 'asc' },
+          }),
+          writer?.sourceId
+            ? tx.institution_directory_runs.findFirst({
+                where: { sourceId: writer.sourceId, writerRevision: writer.revision },
+                select: { sequence: true },
+                orderBy: { sequence: 'desc' },
+              })
+            : null,
+        ])
+        return {
+          code: 0 as const,
+          data: {
+            policy: policy ?? { admissionMode: 'sso', requireAppointment: false },
+            writer: {
+              revision: writer?.revision ?? 0,
+              sourceId: writer?.sourceId ?? null,
+              credentialId: writer?.credentialId ?? null,
+            },
+            credentials,
+            sources: sources.map((source) => ({
+              ...source,
+              nextSequence:
+                Math.max(
+                  source.lastSequence,
+                  source.id === writer?.sourceId ? (latest?.sequence ?? 0) : 0,
+                ) + 1,
+              overdue:
+                !source.lastAppliedAt ||
+                Date.now() - source.lastAppliedAt.getTime() >
+                  source.expectedIntervalHours * 3600000,
+            })),
+            runs,
+          },
+        }
       },
-    }
+      { isolationLevel: 'RepeatableRead' },
+    )
   })
+  fastify.put(
+    '/:slug/directory/writer',
+    {
+      schema: {
+        params,
+        response,
+        body: Type.Object(
+          {
+            sourceId: Type.Union([Type.Null(), Type.String({ format: 'uuid' })]),
+            credentialId: Type.Union([Type.Null(), Type.String({ format: 'uuid' })]),
+            expectedRevision: Type.Integer({ minimum: 0 }),
+            notes: Type.String({ minLength: 1, maxLength: 1000 }),
+          },
+          { additionalProperties: false },
+        ),
+      },
+    },
+    async (request) => {
+      const admin = await requireIdentityAdmin(fastify, request.params.slug, request.user.userId)
+      await fastify.prisma.$transaction(async (tx) =>
+        setDirectoryWriter(fastify, tx, admin.institutionId, admin.userId, request.body),
+      )
+      return { code: 0 as const, data: null }
+    },
+  )
   fastify.put(
     '/:slug/directory/policy',
     { schema: { params, body: schema.DirectoryPolicySchema, response } },
@@ -96,13 +157,26 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
       const data = await fastify.prisma.$transaction(async (tx) => {
         await lockMutationScope(tx, 'institution-identity', admin.institutionId)
         if (request.body.admissionMode === 'directory') {
+          const writer = await directoryWriter(tx, admin.institutionId)
           const ready = await tx.institution_directory_sources.count({
             where: {
+              id: { in: writer?.sourceId ? [writer.sourceId] : [] },
               institutionId: admin.institutionId,
               enabled: true,
               authoritative: true,
               lastAppliedAt: { not: null },
-              runs: { some: { mode: 'full', status: 'applied' } },
+              runs: {
+                some: {
+                  mode: 'full',
+                  status: 'applied',
+                  OR: [
+                    { writerRevision: writer?.revision ?? 0 },
+                    ...(writer?.revision === 1 && writer.factSourceId === writer.sourceId
+                      ? [{ writerRevision: null }]
+                      : []),
+                  ],
+                },
+              },
             },
           })
           if (!ready)
@@ -198,6 +272,16 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
           create: { ...request.body, institutionId: admin.institutionId },
           update: { ...request.body, updatedAt: new Date() },
         })
+        if (!result.enabled) {
+          const writer = await directoryWriter(tx, admin.institutionId)
+          if (writer?.sourceId === result.id)
+            await setDirectoryWriter(fastify, tx, admin.institutionId, admin.userId, {
+              sourceId: null,
+              credentialId: null,
+              expectedRevision: writer.revision,
+              notes: 'Designated source disabled',
+            })
+        }
         await tx.institution_identity_events.create({
           data: {
             institutionId: admin.institutionId,
@@ -267,6 +351,7 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
         request.params.runId,
         request.params.page,
         request.body.rows,
+        actor,
       )
       return { code: 0 as const, data: null }
     },
@@ -313,16 +398,29 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
       }
       await authorize(request.params.slug, request.params.sourceId, actor)
       const run = await fastify.prisma.institution_directory_runs.findFirst({
-        where: { id: request.params.runId, sourceId: request.params.sourceId },
+        where: {
+          id: request.params.runId,
+          sourceId: request.params.sourceId,
+          ...(actor.credentialId ? { credentialId: actor.credentialId } : {}),
+        },
       })
       if (!run) throw fastify.httpErrors.notFound('Directory run not found')
       const rows = await fastify.prisma.institution_directory_rows.findMany({
         where: { runId: run.id },
+        ...(actor.credentialId ? { omit: { previousSnapshot: true } } : {}),
         take: 100,
         skip: request.query.offset ?? 0,
         orderBy: { id: 'asc' },
       })
-      return { code: 0 as const, data: { run, rows } }
+      const writer = await directoryWriter(fastify.prisma, run.institutionId)
+      return {
+        code: 0 as const,
+        data: {
+          run,
+          rows,
+          currentWriterRevision: writerRevision(writer, run.sourceId, actor.credentialId),
+        },
+      }
     },
   )
   fastify.post(

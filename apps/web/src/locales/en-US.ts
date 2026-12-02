@@ -1216,7 +1216,7 @@ const enUS = {
       directory: 'Sync a personnel directory',
       imports: 'Import scholarly content',
       reportDesc: 'Reports whether feeds are readable. Cannot import people or papers.',
-      directoryDesc: 'Allows an external system to sync one personnel directory source.',
+      directoryDesc: 'Allows previews for one source. Only the source and credential selected under Personnel directory → Official personnel source can apply changes.',
       importsDesc: 'Allows the selected paper, scholar or import-history operations.',
       reportExample: 'e.g. {institution} data platform · connection monitoring',
       directoryExample: 'e.g. {institution} HR · staff directory',

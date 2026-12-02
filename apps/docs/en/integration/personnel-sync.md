@@ -17,6 +17,16 @@ Source settings: `enabled` allows new synchronization; `authoritative` declares 
 
 ## 2. Identifiers and ownership
 
+**One official roster per institution, not one upstream feed.** The adapter reconciles upstream systems, retains stable keys and simultaneous roles, and stops on unresolved identities. Scholar does not merge by name. Health reports and thesis feeds are independent. Creating a source or credential does not turn on writes.
+
+Under **Personnel directory → Official personnel source**, an owner selects one enabled source and, optionally, one current directory credential. No credential means administrator uploads only; no source means all official imports stop. Candidates may stage and preview without changing personnel. Machine clients can read only their own batches and cannot retrieve before-images.
+
+Administrators read `writer.revision` from `GET /v1/institutions/:slug/directory` and PUT `sourceId`, `credentialId` (both nullable), `expectedRevision` and `notes` to its `/writer` subpath. Refresh on 409. Do not give adapters an administrator session. An incomplete upstream census must not be sent as an authoritative full snapshot.
+
+During handover keep external personnel and organization keys stable. Switching sources, replacing the designated credential, or stopping and re-enabling writes invalidates outstanding batches. Re-stage with a fresh idempotency key and validate again. Creation accepts optional `expectedWriterRevision` to pin the grant; mismatches are rejected. The example client supports `SCHOLAR_DIRECTORY_WRITER_REVISION` and `--preview` after the manifest path. Within a revision retry the original key; do not delete checkpoints.
+
+Migration preserves personnel, privileges and schedules. Only an unambiguous enabled source with prior applied history and no other historical directory is retained. An automatic writer is retained only if exactly one eligible credential exists and it previously applied a batch. Ambiguity fails closed; old unfinished batches must be re-staged. If multiple historical directories exist, first explicitly select the historical directory to continue; other populations are not merged or deactivated.
+
 | Identifier | Issuer | Purpose |
 | --- | --- | --- |
 | `sourceId` | Scholar when creating a source | Boundaries for synchronization and credentials |
@@ -28,6 +38,8 @@ Source settings: `enabled` allows new synchronization; `authoritative` declares 
 Each person has one owning source record; other sources or source keys cannot take ownership. An authoritative source can adopt a person not yet source-owned through **consistent, conflict-free existing numbers**, never names or email. Resolve multiple upstream owners in the private adapter. Revoked numbers or numbers belonging to different people require verification; do not automatically merge, renumber or create replacement people to evade a conflict.
 
 ## 3. Versions, batches and limits
+
+Once an institution uses the official roster, including while paused, scholar-profile import may attach or update a public profile for an existing person. It cannot create personnel, overwrite their official name or reactivate a departed person. The public display name and the roster name are separate fields.
 
 `schemaVersion: 1` supports `person/unit/position/appointment`; version 2 additionally supports `identity/relationship`. Omission defaults to 1. The legacy `category` remains compatible but does not infer precise identities such as doctoral student or PI.
 
