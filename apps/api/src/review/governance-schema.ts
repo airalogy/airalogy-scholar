@@ -43,7 +43,7 @@ export const GovernedWorkflowSchema = Type.Object(
 export const ReviewerGrantSchema = Type.Object(
   {
     personId: Type.String({ format: 'uuid' }),
-    role: ReviewerRoleSchema,
+    role: Type.Union([ReviewerRoleSchema, Type.Literal('unit_submitter')]),
     nodeId: Type.Optional(Type.String({ format: 'uuid' })),
     startsAt: Type.String({ format: 'date-time' }),
     endsAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),

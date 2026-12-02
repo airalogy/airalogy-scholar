@@ -1,5 +1,15 @@
 # 鉴权与权限
 
+## 适配器状态报告
+
+状态上报凭证不能导入数据。第 1 版格式保持不变。第 2 版在同一上报接口使用 `schemaVersion: 2`，保留 `adapterVersion`、`checkedAt` 和 `items`，并要求顶层 `policy` 对象（可为空）。仅可读取的数据项可附非负整数 `sourceTotal`，表示检测时上游报告的记录总数，不是去重人数或已入库数；未知就省略。
+
+可选处理说明：`identityRule` 为 `verified_identifier` 或 `source_scoped`；`conflictRule` 为 `hold_for_review`；`absenceRule` 为 `retain_on_incremental`。`checkEveryMinutes` 是声明的检测间隔，不会更改定时器。只有与适配器实际行为吻合时才声明，不上传自由文本、连接信息、名单或脚本。
+
+适配器只有确知外部计划时才上报 `policy.nextCheckAt`（包含时区的时间），否则显示“未提供”。主动领取检测的适配器声明 `policy.managedHealthChecks: true`。机构负责人或平台管理员在「数据接入」单独授权后，方可申请立即检测、设置 5–10080 分钟的间隔和下一次计划时间；普通机构管理员只读。撤销能力或授权后，停止派发新检测，不撤回已领取的检测。
+
+控制接口是机构管理员会话的 `POST /v1/institutions/:slug/connectors/:credentialId/control`，接受 action 为 enable、disable、check，或 schedule 搭配 intervalMinutes 和 nextCheckAt。适配器用自己的上报凭证轮询 `POST /v1/institutions/:slug/connectors/:clientId/due`，只在返回 `data.check: true` 时运行预先实现的只读检测，再按原协议上报。队列会合并尚未领取的重复请求，临时检测不改变周期。刷新页面只读，不派发检测；领取不等于检测完成。这些接口不接受脚本、远程地址或同步操作。
+
 批量导入不是公开写接口。每次请求都必须同时满足“调用主体有导入权限”和“目标机构与授权范围一致”。
 
 ## 用户账号

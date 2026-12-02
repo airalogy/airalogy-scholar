@@ -7,7 +7,21 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="busy" role="status">{{ $t('common.loading') }}</p>
     <template v-if="state">
-      <section class="ws-card">
+      <section v-if="state.modes?.length" class="ws-card">
+        <h3>{{ t('delegate.activeMode') }}</h3>
+        <p class="ws-note">{{ t('delegate.modeHint') }}</p>
+        <div v-for="item in state.modes" :key="item.contentType" class="ws-row mode-row">
+          <div><strong>{{ t(item.contentType === 'paper' ? 'governance.paper' : 'governance.thesis') }}</strong>
+            <p>{{ t('delegate.' + item.mode) }} · {{ t('delegate.pending', { count: item.pending }) }}</p>
+          </div>
+          <router-link class="ws-tool" :to="item.mode === 'governed' ? '/reviews' : item.contentType === 'paper' ? '/admin/papers?status=pending_review' : '/admin/theses'">
+            {{ t(item.mode === 'governed' ? 'governance.tasks' : item.contentType === 'paper' ? 'delegate.queue' : 'governance.thesis') }}
+          </router-link>
+        </div>
+      </section>
+      <details class="ws-card mode-settings">
+        <summary>{{ t('delegate.configure') }}</summary>
+        <section class="ws-section">
         <h3>{{ $t('workspace.grants') }}</h3>
         <p v-if="!state.grants.length" class="ws-note">{{ $t('personnel.empty') }}</p>
         <ul v-if="state.grants.length" class="grant-list">
@@ -56,7 +70,7 @@
             >
             <label
               >{{ $t('governance.role')
-              }}<select v-model="grantForm.role">
+              }}<select v-model="grantForm.role" @change="grantForm.nodeId = ''">
                 <option v-for="role in roles" :key="role" :value="role">
                   {{ $t(`governance.roles.${role}`) }}
                 </option>
@@ -64,8 +78,8 @@
             >
             <label
               >{{ $t('governance.unit')
-              }}<select v-model="grantForm.nodeId">
-                <option value="">{{ $t('governance.institutionScope') }}</option>
+              }}<select v-model="grantForm.nodeId" :required="unitRequired" :disabled="institutionOnly">
+                <option value="" :disabled="unitRequired">{{ $t(unitRequired ? 'delegate.chooseUnit' : 'governance.institutionScope') }}</option>
                 <option v-for="node in state.nodes" :key="node.id" :value="node.id">
                   {{ node.name }}
                 </option>
@@ -79,11 +93,12 @@
               >{{ $t('governance.reason')
               }}<input v-model="grantForm.notes" required maxlength="2000"
             /></label>
-            <button :disabled="busy || !grantForm.personId">{{ $t('governance.grant') }}</button>
+            <p v-if="grantForm.role === 'unit_submitter'" class="ws-note">{{ t('delegate.grantHint') }}</p>
+            <button :disabled="busy || !grantForm.personId || (unitRequired && !grantForm.nodeId)">{{ $t('governance.grant') }}</button>
           </form>
         </details>
       </section>
-      <section class="ws-card">
+      <section class="ws-section">
         <h3>{{ $t('governance.workflow') }}</h3>
         <p>{{ $t('governance.workflowNotice') }}</p>
         <details class="ws-disclosure">
@@ -141,6 +156,7 @@
           </form>
         </details>
       </section>
+      </details>
       <section class="ws-card">
         <h3>{{ $t('governance.pendingTasks') }}</h3>
         <p v-if="!state.tasks.length" class="ws-note">{{ $t('workspace.noTasksAdmin') }}</p>
@@ -265,7 +281,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   loadReviewAdmin,
@@ -289,6 +305,7 @@ const busy = ref(false)
 const error = ref('')
 const controller = new AbortController()
 const roles = [
+  'unit_submitter',
   'library_intake',
   'department',
   'library_final',
@@ -305,6 +322,8 @@ const grantForm = reactive({
   notes: '',
 })
 const revoking = ref('')
+const unitRequired = computed(() => ['unit_submitter', 'department'].includes(grantForm.role))
+const institutionOnly = computed(() => ['supervisor', 'responsible'].includes(grantForm.role))
 const revokeNotes = ref('')
 const retryNotes = ref('')
 const contentType = ref<'paper' | 'degree_thesis'>('paper')
@@ -349,12 +368,12 @@ const searchPeople = async (): Promise<void> =>
     people.value = (await listIdentityPeople(props.slug, search.value, 0, controller.signal)).items
   })
 const grant = async (): Promise<void> =>
-  perform(() =>
+  !grantForm.personId || (unitRequired.value && !grantForm.nodeId) ? undefined : perform(() =>
     governancePost(
       `${base()}/grants`,
       {
         ...grantForm,
-        nodeId: grantForm.nodeId || undefined,
+        nodeId: institutionOnly.value ? undefined : grantForm.nodeId || undefined,
         startsAt: new Date().toISOString(),
         endsAt: grantForm.endsAt ? new Date(grantForm.endsAt).toISOString() : null,
       },
@@ -512,3 +531,7 @@ onMounted(async () => {
 })
 onUnmounted(() => controller.abort())
 </script>
+<style scoped>
+.mode-row { border-top: 1px solid var(--ws-line); padding-top: 12px; }
+.mode-row p { color: var(--ws-muted); }
+</style>

@@ -34,12 +34,23 @@
       <p v-if="!card.items.length" class="ws-note">{{ t('connectors.awaitManifest') }}</p>
       <ul v-else class="feed-list">
         <li v-for="item in card.items" :key="item.key">
-          <span>{{ item.name }}</span
+          <span>{{ item.name }}<small v-if="card.policy" class="feed-total">{{ item.sourceTotal == null ? t('connectors.noTotal') : t(item.kind === 'theses' ? 'connectors.thesisTotal' : item.kind === 'directory' ? 'connectors.directoryTotal' : 'connectors.sourceTotal', { count: item.sourceTotal.toLocaleString(locale) }) }}</small></span
           ><span class="ws-badge" :data-health="item.result">{{
             t('connectors.status.' + item.result)
           }}</span>
         </li>
       </ul>
+      <p v-if="card.policy && !card.control?.enabled" class="ws-note">
+        <span v-if="card.policy.checkEveryMinutes">{{ t('connectors.cadence', { minutes: card.policy.checkEveryMinutes }) }} </span>
+        {{ t('connectors.next') }}: {{ card.policy.nextCheckAt ? date(card.policy.nextCheckAt) : t('connectors.notReported') }}
+      </p>
+      <ConnectorHealthControls :card="card" :slug="slug" @changed="refresh" />
+      <section v-if="card.policy && (card.policy.identityRule || card.policy.conflictRule || card.policy.absenceRule)" class="ws-section">
+        <h4>{{ t('connectors.method') }}</h4>
+        <p v-if="card.policy.identityRule">{{ t('connectors.' + card.policy.identityRule) }}</p>
+        <p v-if="card.policy.conflictRule">{{ t('connectors.hold_for_review') }}</p>
+        <p v-if="card.policy.absenceRule">{{ t('connectors.retain_on_incremental') }}</p>
+      </section>
       <div class="ws-section">
         <h4>{{ t('connectors.evidence') }}</h4>
         <p v-if="!card.directory && !card.theses">{{ t('connectors.unlinked') }}</p>
@@ -72,6 +83,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { IconLink, IconRefresh } from '@arco-design/web-vue/es/icon'
 import WorkspaceState from './WorkspaceState.vue'
+import ConnectorHealthControls from './ConnectorHealthControls.vue'
 import { useI18n } from 'vue-i18n'
 import {
   connectorHealth,
@@ -138,6 +150,7 @@ onUnmounted(() => {
 })
 </script>
 <style scoped>
+.feed-total { display: block; margin-top: 4px; }
 .ws-card ul.feed-list {
   list-style: none;
   padding: 0;

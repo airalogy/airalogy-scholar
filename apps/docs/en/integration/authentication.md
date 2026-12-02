@@ -1,5 +1,15 @@
 # Authentication and Access
 
+## Adapter status reports
+
+A reporting credential cannot import data. Version 1 is unchanged. On the same report endpoint, version 2 uses `schemaVersion: 2`, keeps `adapterVersion`, `checkedAt` and `items`, and requires a top-level `policy` object (possibly empty). A readable item may include a nonnegative integer `sourceTotal`: upstream records at check time, not unique people or imported records. Omit unknown totals.
+
+Optional declarations: `identityRule` is `verified_identifier` or `source_scoped`; `conflictRule` is `hold_for_review`; `absenceRule` is `retain_on_incremental`. The declared `checkEveryMinutes` does not schedule jobs. Report only implemented policies, never freeform notes, endpoints, personal records or scripts.
+
+Report `policy.nextCheckAt` with a timezone only when the external scheduler is known. An adapter that polls for read-only health checks advertises `policy.managedHealthChecks: true`. An owner or platform administrator must separately enable central scheduling before requesting a check or setting a 5–10080 minute interval and the next check time. Other institution administrators can only view status. Removing support or disabling scheduling stops new dispatches, not already collected checks.
+
+The administrator session uses `POST /v1/institutions/:slug/connectors/:credentialId/control` with action enable, disable, check, or schedule with intervalMinutes and nextCheckAt. The adapter polls `POST /v1/institutions/:slug/connectors/:clientId/due` with its own report token. Only `data.check: true` requests the built-in read-only check, followed by an ordinary report. Pending requests coalesce, manual checks keep the periodic schedule, and page refresh never triggers a check. Pickup is not completion. No script, URL or business-sync action is accepted.
+
 Bulk import is not a public write API. Every request must prove both that the caller can import data and that the target institution matches the authorization scope.
 
 ## User accounts

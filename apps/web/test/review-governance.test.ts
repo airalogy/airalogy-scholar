@@ -121,6 +121,17 @@ it('review administration shows preprovisioned reviewers, saves the three-stage 
   expect(governance.loadReviewAdmin).toHaveBeenLastCalledWith('example', expect.any(AbortSignal), 100, '')
 })
 
+it('distinguishes the active paper mode from the thesis mode and prevents unscoped unit grants', async () => {
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue({nextOffset:null,grants:[],nodes:[{id:'u',name:'Example Institute'}],workflows:[],tasks:[],notifications:[],executionFailures:[],modes:[{contentType:'paper',mode:'simple',pending:1},{contentType:'degree_thesis',mode:'governed',pending:0}]})
+  await mount(ReviewGovernancePanel,{slug:'example'})
+  expect(document.body.textContent).toContain('Single-stage content review')
+  expect(document.querySelector('a[href*="status=pending_review"]')).not.toBeNull()
+  const role=[...document.querySelectorAll('select')].find(select=>[...select.options].some(o=>o.value==='unit_submitter'))!
+  role.value='unit_submitter';role.dispatchEvent(new Event('change'));await settle()
+  expect(role.closest('form')!.querySelector('select[required] option[value=""]:disabled')).not.toBeNull()
+  role.closest('form')!.dispatchEvent(new Event('submit',{cancelable:true}));await settle()
+  expect(governance.governancePost).not.toHaveBeenCalled()
+})
 it('distinguishes request failures from an empty review queue and retries the same read', async () => {
   vi.mocked(governance.loadReviewTasks).mockRejectedValueOnce(new Error('Temporary outage'))
   await mount(MyReviewTasks)

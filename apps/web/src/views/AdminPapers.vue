@@ -9,6 +9,12 @@
         </div>
       </div>
 
+      <section v-if="overview" class="active-review-summary scholar-form">
+        <h2>{{ t('delegate.activeMode') }} · {{ t('delegate.' + overview.mode) }}</h2>
+        <p>{{ t('governance.paper') }} · {{ t('delegate.pending',{count:overview.pending}) }}</p>
+        <router-link v-if="overview.mode==='governed'" to="/reviews">{{ t('governance.tasks') }}</router-link>
+        <button v-else type="button" @click="openPending">{{ t('delegate.queue') }}</button>
+      </section>
       <div class="admin-stats-grid">
         <button class="admin-stat-card" type="button" @click="setStatusFilter('draft')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.draft') }}</div>
@@ -161,7 +167,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { apiClient } from '@/api/client'
+import '@/theme/native-forms.css'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -186,7 +195,17 @@ const filterOptions: PaperReviewStatus[] = [
 const pageSize = 10
 
 const query = ref('')
-const reviewStatus = ref<PaperReviewStatus | ''>('')
+const route = useRoute()
+const overview = ref<{mode:'simple'|'bound'|'governed';pending:number}|null>(null)
+const life = new AbortController()
+onUnmounted(()=>life.abort())
+const reloadMode = async ():Promise<void> => {
+  try { overview.value=(await apiClient.get<{data:typeof overview.value}>('/v1/papers/review-mode',{signal:life.signal})).data.data }
+  catch { overview.value=null }
+}
+void reloadMode()
+const reviewStatus = ref<PaperReviewStatus | ''>(filterOptions.find(s => s === route.query.status) ?? '')
+watch(() => route.query.status, value => { reviewStatus.value = filterOptions.find(s => s === value) ?? '' })
 const page = ref(1)
 const total = ref(0)
 const papers = ref<PaperResponse[]>([])
@@ -240,6 +259,11 @@ const load = async (): Promise<void> => {
 const onSearch = (): void => {
   page.value = 1
   void load()
+}
+const openPending = ():void => {
+  query.value=''
+  if(reviewStatus.value==='pending_review') onSearch()
+  else setStatusFilter('pending_review')
 }
 
 const onPageChange = (next: number): void => {
@@ -295,6 +319,7 @@ const submitReview = async (): Promise<void> => {
         : t('adminPapers.rejectedSuccess'),
     )
     closeReviewModal()
+    void reloadMode()
     await load()
   } finally {
     isSubmitting.value = false
@@ -303,6 +328,17 @@ const submitReview = async (): Promise<void> => {
 </script>
 
 <style lang="sass" scoped>
+.active-review-summary
+  padding: 18px 22px
+  margin-bottom: 18px
+  border-left: 3px solid var(--scholar-primary)
+  background: var(--scholar-primary-light)
+  border-radius: 8px
+  h2
+    margin: 0
+    font-size: 18px
+  p
+    margin: 6px 0 12px
 .admin-page
   display: flex
   justify-content: center

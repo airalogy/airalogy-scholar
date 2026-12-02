@@ -5,6 +5,7 @@
         <h1 class="upload-title">{{ $t('upload.title') }}</h1>
       </div>
 
+      <DelegatedIntakePanel />
       <div v-if="uploadedPaper" class="success-banner">
         <IconCheckCircle />
         <span>{{ $t('upload.success') }}</span>
@@ -164,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import DelegatedIntakePanel from '@/components/DelegatedIntakePanel.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { IconCheckCircle, IconFile, IconUpload } from '@arco-design/web-vue/es/icon'
 import { useI18n } from 'vue-i18n'

@@ -39,7 +39,7 @@ export const grantReviewer = async (
       throw fastify.httpErrors.conflict(
         'A temporary login exception cannot receive reviewer authority',
       )
-    if (input.role === 'department' && !input.nodeId)
+    if (['department', 'unit_submitter'].includes(input.role) && !input.nodeId)
       throw fastify.httpErrors.badRequest('Department grants require a unit scope')
     if (['supervisor', 'responsible'].includes(input.role) && input.nodeId)
       throw fastify.httpErrors.badRequest(

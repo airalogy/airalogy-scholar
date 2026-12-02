@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
+import type { Prisma } from '../../../prisma/generated/client'
 import type { CreatePaperBody } from './schema'
 import { ensureReviewCase, submitReviewCase } from '../../review/service'
 import { requireNormalizedDoi } from '../../utils/doi'
@@ -11,9 +12,16 @@ import { ensureSubmittedPaper, legacyPaperMetadata } from '../../bibliography/le
 import { enqueuePaperIndex } from '../../bibliography/index-queue'
 import { hasGovernedReview } from '../../review/configuration'
 import { stableStringify } from '../../bibliography/normalize'
+import {
+  assertDelegatedClaimAvailable,
+  delegatedAuthors,
+  isDelegatedSnapshot,
+  type Delegation,
+} from '../../review/delegated-intake'
 
 const assertCanUseUploadedFile = async (
   fastify: FastifyInstance,
+  tx: Prisma.TransactionClient,
   userId: string,
   ossFileId: string | null | undefined,
   institutionId: string | null,
@@ -22,7 +30,7 @@ const assertCanUseUploadedFile = async (
     return
   }
 
-  const ossFile = await fastify.prisma.oss_files.findUnique({
+  const ossFile = await tx.oss_files.findUnique({
     where: { id: ossFileId },
     select: {
       id: true,
@@ -62,6 +70,7 @@ export async function createPaper(
   body: CreatePaperBody,
   userId: string,
   idempotencyKey?: string,
+  delegation?: Delegation,
 ) {
   const now = new Date()
   const normalizedDoi = requireNormalizedDoi(body.doi)
@@ -72,17 +81,23 @@ export async function createPaper(
     body.lab_id,
     body.review_node_id,
   )
-  await assertCanUseUploadedFile(fastify, userId, body.oss_file_id, scope.institutionId)
   if (!scope.institutionId) {
     throw fastify.httpErrors.badRequest('An institution is required for paper review')
   }
   const institutionId = scope.institutionId
   const requestDigest = createHash('sha256')
-    .update(stableStringify({ ...body, doi: normalizedDoi }))
+    .update(stableStringify({ ...body, doi: normalizedDoi, ...(delegation ? { delegation } : {}) }))
     .digest('hex')
   const result = await fastify.prisma.$transaction(async (tx) => {
-    if (idempotencyKey) {
+    if (idempotencyKey)
       await lockMutationScope(tx, 'paper-submission-request', `${userId}:${idempotencyKey}`)
+    await lockMutationScope(tx, 'paper-claim', `${institutionId}:${normalizedDoi}`)
+    if (delegation) await lockMutationScope(tx, 'institution-identity', institutionId)
+    const authors = delegation
+      ? await delegatedAuthors(fastify, tx, institutionId, userId, delegation)
+      : null
+    await assertCanUseUploadedFile(fastify, tx, userId, body.oss_file_id, institutionId)
+    if (idempotencyKey) {
       const previous = await tx.paper_submissions.findUnique({
         where: { userId_idempotencyKey: { userId, idempotencyKey } },
         include: { paper: true, claim: { include: { review_case: true } } },
@@ -95,7 +110,6 @@ export async function createPaper(
         return { paper: previous.paper, claim: toClaimRecord(previous.claim), submission: previous }
       }
     }
-    await lockMutationScope(tx, 'paper-claim', `${institutionId}:${normalizedDoi}`)
     const paper = await ensureSubmittedPaper(
       tx,
       legacyPaperMetadata({ ...body, doi: normalizedDoi }),
@@ -108,8 +122,13 @@ export async function createPaper(
 
     const existingClaim = await tx.paper_claims.findFirst({
       where: buildClaimScopeWhere(paper.id, scope),
-      include: { review_case: true },
+      include: { review_case: true, primary_submission: { select: { metadata_snapshot: true } } },
     })
+    if (delegation) assertDelegatedClaimAvailable(fastify, existingClaim, userId, delegation.unitId)
+    else if (isDelegatedSnapshot(existingClaim?.primary_submission?.metadata_snapshot))
+      throw fastify.httpErrors.conflict(
+        'Use unit submission for returned papers or a change request for approved papers',
+      )
     if (existingClaim && (await hasGovernedReview(tx, institutionId, 'paper'))) {
       if (['approved', 'archived'].includes(existingClaim.review_case.status))
         throw fastify.httpErrors.conflict(
@@ -130,7 +149,15 @@ export async function createPaper(
         institutionId,
         labId: scope.labId,
         oss_file_id: body.oss_file_id ?? null,
-        metadata_snapshot: buildSubmissionSnapshot({ ...body, doi: normalizedDoi }),
+        metadata_snapshot: {
+          ...buildSubmissionSnapshot({ ...body, doi: normalizedDoi }),
+          ...(authors
+            ? {
+                delegatedInstitutionAuthors: authors,
+                author_name: authors.map((p) => p.name).join('; '),
+              }
+            : {}),
+        },
         notes: null,
         createdAt: now,
         updatedAt: now,
@@ -169,6 +196,7 @@ export async function createPaper(
           labId: scope.labId,
           reviewNodeId: scope.reviewNodeId,
           reviewCaseId: reviewCase.id,
+          ...(delegation ? { fullTextRestricted: true } : {}),
           submittedBy: userId,
           submissionId: submission.id,
           createdAt: now,

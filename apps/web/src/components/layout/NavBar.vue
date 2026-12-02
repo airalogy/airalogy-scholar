@@ -123,9 +123,12 @@ const resolvedInstitutionLogoUrl = computed(() => {
 
   .navbar-brand
     min-width: 0
+    flex: 0 1 auto
 
   .brand-logo
-    max-width: 174px
+    max-width: min(174px, 100%)
+    min-width: 0
+    flex-shrink: 1
     height: 32px
     object-fit: contain
 
@@ -134,4 +137,9 @@ const resolvedInstitutionLogoUrl = computed(() => {
 
   .navbar-right
     margin-left: auto
+    flex-shrink: 0
+  .brand-text
+    overflow: hidden
+    white-space: nowrap
+    text-overflow: ellipsis
 </style>

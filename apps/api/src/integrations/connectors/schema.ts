@@ -19,7 +19,27 @@ const item = Type.Object(
   },
   options,
 )
-export const reportSchema = Type.Object(
+const richerItem = Type.Object(
+  {
+    ...item.properties,
+    sourceTotal: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  },
+  options,
+)
+const policy = Type.Object(
+  {
+    managedHealthChecks: Type.Optional(Type.Literal(true)),
+    nextCheckAt: Type.Optional(date),
+    checkEveryMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 525600 })),
+    identityRule: Type.Optional(
+      Type.Union([Type.Literal('verified_identifier'), Type.Literal('source_scoped')]),
+    ),
+    conflictRule: Type.Optional(Type.Literal('hold_for_review')),
+    absenceRule: Type.Optional(Type.Literal('retain_on_incremental')),
+  },
+  options,
+)
+const originalReport = Type.Object(
   {
     schemaVersion: Type.Literal(1),
     adapterVersion: Type.String({ pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$' }),
@@ -28,7 +48,37 @@ export const reportSchema = Type.Object(
   },
   options,
 )
+export const reportSchema = Type.Union([
+  originalReport,
+  Type.Object(
+    {
+      ...originalReport.properties,
+      schemaVersion: Type.Literal(2),
+      policy,
+      items: Type.Array(richerItem, { minItems: 1, maxItems: 32 }),
+    },
+    options,
+  ),
+])
 export type ConnectorReport = Static<typeof reportSchema>
+const interval = Type.Integer({ minimum: 5, maximum: 10080 })
+export const controlRequest = Type.Union([
+  Type.Object({ action: Type.Literal('enable') }, options),
+  Type.Object({ action: Type.Literal('disable') }, options),
+  Type.Object({ action: Type.Literal('check') }, options),
+  Type.Object(
+    { action: Type.Literal('schedule'), intervalMinutes: interval, nextCheckAt: date },
+    options,
+  ),
+])
+export const controlState = Type.Object({
+  canManage: Type.Boolean(),
+  enabled: Type.Boolean(),
+  intervalMinutes: interval,
+  nextCheckAt: nullable,
+  requestedAt: nullable,
+  dispatchedAt: nullable,
+})
 const run = Type.Object({
   id: Type.String(),
   at: date,
@@ -51,7 +101,9 @@ export const listSchema = Type.Object({
         checkedAt: nullable,
         staleAt: nullable,
         adapterVersion: Type.Union([Type.String(), Type.Null()]),
-        items: Type.Array(item),
+        items: Type.Array(richerItem),
+        policy: Type.Optional(policy),
+        control: Type.Optional(controlState),
         directory: Type.Union([
           Type.Null(),
           Type.Object({

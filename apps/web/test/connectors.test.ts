@@ -38,7 +38,8 @@ it('renders arbitrary manifests and distinguishes a readable feed from applied i
     {
       ...card,
       staleAt: '2099-01-01T00:00:00Z',
-      items: [{ ...card.items[0]!, kind: 'theses' }],
+      items: [{ ...card.items[0]!, kind: 'theses', sourceTotal: 0 }, { ...card.items[0]!, key: 'y', name: 'Second feed' }],
+      policy: { checkEveryMinutes: 15, conflictRule: 'hold_for_review' },
       directory: { latest: null, preview: null, applied: null },
       theses: null,
     },
@@ -51,6 +52,9 @@ it('renders arbitrary manifests and distinguishes a readable feed from applied i
     await Promise.resolve()
     await nextTick()
     expect(node.textContent).toContain('First feed')
+    expect(node.textContent).toMatch(/来源论文记录：0 篇|0 source thesis records/)
+    expect(node.textContent).toMatch(/来源总量未提供|Source total not reported/)
+    expect(node.textContent).toMatch(/15 分钟|15 minutes/)
     expect(node.textContent).toMatch(/最近人员目录导入（整批）：暂无记录|Latest directory import \(whole batch\).*No record/i)
     expect(node.textContent).toMatch(/暂无可核对的入库记录|no attributable import record/i)
     expect(node.querySelectorAll('button')).toHaveLength(1)

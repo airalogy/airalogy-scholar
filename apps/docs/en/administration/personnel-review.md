@@ -1,5 +1,15 @@
 # Personnel and review handbook
 
+## Unit submission and library final review
+
+A unit is an organization node, not a mandatory college stage. First open **Review permissions and workflows → Current review mode** to check each material type and the pending count. Example stages are not active settings.
+
+For a pilot, one final stage may suffice. An institution owner or platform administrator grants library final review to a librarian, saves a governed paper workflow ending in library final review, and grants **Unit submission delegate (no approval rights)** to a secretary or research assistant in a unit where they have an active appointment. This does not grant institution-wide import rights.
+
+In **Upload → Submit papers on behalf of your unit**, download the Excel template and fill one paper per row starting at row 8. Preserve leading zeros in identifiers and list only verified authors from the selected unit; this is not the complete byline. Submit the workbook alone without attachments. Otherwise put `papers.xlsx` at the root of a ZIP, with one matching file under `pdf/` for each PDF filename in the workbook. Limits: 100 papers per batch, 25 MB per PDF and 100 MB per package.
+
+Preview uploads no attachments and creates no tasks. Confirm the names, papers and attachment mapping before submission. Rows are submitted individually; a later failure does not roll back earlier receipts. The librarian opens **My reviews → My tasks**, and the submitter follows their applications. For a returned paper the original delegate can submit a revision for the same DOI in the same unit; author references and authority are rechecked. Delegated full text starts restricted and is not automatically opened to general readers on approval. The submitted version retains the verified internal author references, without claiming user accounts or rewriting the public byline. Refer cross-unit or unknown identifiers for manual review rather than substituting names.
+
 For library staff, institution administrators and reviewers. This handbook explains responsibilities, where to act and what to watch for; no knowledge of code or system internals is needed. Administrators open **People and review governance** from institution members to access synchronization, people and corrections, reviewer grants, and routing simulation.
 
 Authors and reviewers can start with the responsibilities below, [Tasks and handover](#tasks-and-handover) and [Reading review progress](#reading-review-progress). Administrators responsible for people and workflows can then follow the configuration steps.

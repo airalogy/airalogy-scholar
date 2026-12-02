@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { readEvidence } from './evidence'
 import { Check } from 'typebox/value'
+import { isDeepStrictEqual } from 'node:util'
 import { lockMutationScope } from '../../utils/advisory-lock'
 import { reportSchema, type ConnectorReport } from './schema'
 
@@ -15,16 +16,20 @@ export const saveReport = async (
   if (
     !Number.isFinite(+checkedAt) ||
     +checkedAt > Date.now() + 60000 ||
+    (report.schemaVersion === 2 &&
+      report.policy.nextCheckAt != null &&
+      !(Date.parse(report.policy.nextCheckAt) > +checkedAt)) ||
     new Set(report.items.map((i) => i.key)).size !== report.items.length ||
-    report.items.some((i) => !i.name.trim())
+    report.items.some((i) => !i.name.trim() || ('sourceTotal' in i && i.result !== 'readable'))
   )
     throw app.httpErrors.badRequest('Invalid check time or item identity')
   const snapshot = {
     schemaVersion: report.schemaVersion,
     adapterVersion: report.adapterVersion,
     checkedAt: checkedAt.toISOString(),
+    ...(report.schemaVersion === 2 ? { policy: report.policy } : {}),
     items: report.items
-      .map(({ key, name, kind, result }) => ({ key, name: name.trim(), kind, result }))
+      .map((i) => ({ ...i, name: i.name.trim() }))
       .sort((a, b) => a.key.localeCompare(b.key)),
   }
   await app.prisma.$transaction(async (tx) => {
@@ -48,26 +53,30 @@ export const saveReport = async (
       if (
         +binding.checkedAt === +checkedAt &&
         Check(reportSchema, old) &&
-        old.adapterVersion === snapshot.adapterVersion &&
-        old.items.length === snapshot.items.length &&
-        old.items.every((v, i) => {
-          const n = snapshot.items[i]
-          return (
-            n && v.key === n.key && v.kind === n.kind && v.result === n.result && v.name === n.name
-          )
-        })
+        isDeepStrictEqual(old, snapshot)
       )
         return
       throw app.httpErrors.conflict('A newer or conflicting report already exists')
     }
     await tx.institution_connector_reports.update({
       where: { credentialId },
-      data: { snapshot, checkedAt },
+      data: {
+        snapshot,
+        checkedAt,
+        ...(binding.controlEnabled &&
+        (report.schemaVersion !== 2 || !report.policy.managedHealthChecks)
+          ? { controlEnabled: false, requestedAt: null, nextCheckAt: null }
+          : {}),
+      },
     })
   })
 }
 
-export const listConnectors = async (app: FastifyInstance, institutionId: string) => {
+export const listConnectors = async (
+  app: FastifyInstance,
+  institutionId: string,
+  canManage = false,
+) => {
   const bindings = await app.prisma.institution_connector_reports.findMany({
     where: { reporter: { institutionId } },
     include: { reporter: { select: { name: true, revokedAt: true, expiresAt: true } } },
@@ -98,6 +107,21 @@ export const listConnectors = async (app: FastifyInstance, institutionId: string
         : null,
       adapterVersion: snapshot?.adapterVersion ?? null,
       items: snapshot?.items ?? [],
+      ...(snapshot?.schemaVersion === 2 ? { policy: snapshot.policy } : {}),
+      ...(((snapshot?.schemaVersion === 2 && snapshot.policy.managedHealthChecks) ||
+        b.controlEnabled) &&
+      credentialStatus === 'active'
+        ? {
+            control: {
+              canManage,
+              enabled: b.controlEnabled,
+              intervalMinutes: b.intervalMinutes,
+              nextCheckAt: b.nextCheckAt?.toISOString() ?? null,
+              requestedAt: b.requestedAt?.toISOString() ?? null,
+              dispatchedAt: b.dispatchedAt?.toISOString() ?? null,
+            },
+          }
+        : {}),
       directory: b.directoryCredentialId ? (directory.get(b.directoryCredentialId) ?? null) : null,
       theses: b.thesisCredentialId ? (theses.get(b.thesisCredentialId) ?? null) : null,
     }

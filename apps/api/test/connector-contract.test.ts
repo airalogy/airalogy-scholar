@@ -11,6 +11,21 @@ test('connector contract accepts bounded metadata, not import claims, credential
     items: [item],
   }
   assert.ok(Check(reportSchema, base))
+  const extended = {
+    ...base,
+    schemaVersion: 2,
+    policy: { checkEveryMinutes: 60, conflictRule: 'hold_for_review' },
+    items: [{ ...item, sourceTotal: 0 }],
+  }
+  assert.ok(Check(reportSchema, extended))
+  for (const invalid of [
+    { ...extended, policy: { script: 'do not run' } },
+    { ...extended, policy: { checkEveryMinutes: 0 } },
+    { ...extended, items: [{ ...item, sourceTotal: -1 }] },
+    { ...extended, items: [{ ...item, sourceTotal: 1.5 }] },
+    { ...base, items: extended.items },
+  ])
+    assert.equal(Check(reportSchema, invalid), false)
   for (const bad of [
     { ...base, schemaVersion: 2 },
     { ...base, imported: 10 },

@@ -16,6 +16,7 @@ import { participantCandidates, verifyReviewParticipants } from '../../../review
 import { enqueueInboxEvent } from '../../../review/tasks'
 import { personnelGovernanceRoutes } from './routes.personnel-governance'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
+import { reviewMode } from '../../../review/configuration'
 
 const params = Type.Object({ slug: Type.String() })
 const response = { 200: Type.Object({ code: Type.Literal(0), data: Type.Unknown() }) }
@@ -175,9 +176,22 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
           }),
         ],
       )
+      const modes = await Promise.all(
+        (['paper', 'degree_thesis'] as const).map(async (contentType) => {
+          const where = { institutionId: admin.institutionId }
+          const [mode, pending] = await Promise.all([
+            reviewMode(fastify.prisma, admin.institutionId, contentType),
+            fastify.prisma.content_review_cases.count({
+              where: { ...where, content_type: contentType, status: 'pending_review' },
+            }),
+          ])
+          return { contentType, mode, pending }
+        }),
+      )
       return {
         code: 0 as const,
         data: {
+          modes,
           nextOffset:
             Math.max(grants.length, tasks.length, executionFailures.length) === 100
               ? (request.query.offset ?? 0) + 100

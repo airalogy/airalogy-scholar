@@ -36,6 +36,7 @@ export interface ReviewGrant {
 export interface ReviewGroup { kind: 'role' | 'authors' | 'departments' | 'supervisors' | 'responsible'; role?: string; nodeId?: string }
 export interface ReviewStage { name: string; groups: ReviewGroup[]; deadlineHours: number; ccPersonIds?: string[] }
 export interface ReviewAdminState {
+  modes?: Array<{ contentType: 'paper' | 'degree_thesis'; mode: 'simple' | 'bound' | 'governed'; pending: number }>
   nextOffset: number | null
   executionFailures: Array<{ id: string; kind: string; error: string | null; caseId: string }>
   grants: ReviewGrant[]; nodes: Array<{ id: string; name: string }>

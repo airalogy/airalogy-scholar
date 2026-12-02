@@ -690,6 +690,11 @@ model institution_user_provisions {
 }
 
 model institution_connector_reports {
+  controlEnabled        Boolean                      @default(false)
+  intervalMinutes       Int                          @default(60)
+  nextCheckAt           DateTime?                    @db.Timestamptz(3)
+  requestedAt           DateTime?                    @db.Timestamptz(3)
+  dispatchedAt          DateTime?                    @db.Timestamptz(3)
   credentialId          String                       @id @db.Uuid
   directoryCredentialId String?                      @unique @db.Uuid
   thesisCredentialId    String?                      @unique @db.Uuid

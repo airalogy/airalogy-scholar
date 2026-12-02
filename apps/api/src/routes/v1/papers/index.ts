@@ -6,10 +6,49 @@ import {
 import { resolvePaperScope } from '../../papers/service.paper'
 import { requireNormalizedDoi } from '../../../utils/doi'
 import { assertFeatureEnabled } from '../../../utils/deployment'
-import { hasGovernedReview } from '../../../review/configuration'
+import { hasGovernedReview, reviewMode } from '../../../review/configuration'
+import { getConfiguredInstitution } from '../../../utils/institution-scope'
+import { getInstitutionAccessById } from '../../../utils/permissions'
+import { delegatedRoutes } from './delegated'
 
 const routes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.setValidatorCompiler(TypeBoxValidatorCompiler)
+  await fastify.register(delegatedRoutes)
+  fastify.get(
+    '/review-mode',
+    {
+      schema: {
+        response: {
+          200: Type.Object({
+            code: Type.Literal(0),
+            data: Type.Union([
+              Type.Null(),
+              Type.Object({
+                mode: Type.Union([
+                  Type.Literal('simple'),
+                  Type.Literal('bound'),
+                  Type.Literal('governed'),
+                ]),
+                pending: Type.Integer(),
+              }),
+            ]),
+          }),
+        },
+      },
+    },
+    async (req) => {
+      const inst = await getConfiguredInstitution(fastify)
+      const access = await getInstitutionAccessById(fastify, req.user.userId, inst.id)
+      if (!access.can_review_content) return { code: 0 as const, data: null }
+      const [mode, pending] = await Promise.all([
+        reviewMode(fastify.prisma, inst.id, 'paper'),
+        fastify.prisma.content_review_cases.count({
+          where: { institutionId: inst.id, content_type: 'paper', status: 'pending_review' },
+        }),
+      ])
+      return { code: 0 as const, data: { mode, pending } }
+    },
+  )
   fastify.post(
     '/submission-check',
     {

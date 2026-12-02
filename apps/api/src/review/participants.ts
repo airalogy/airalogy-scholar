@@ -32,7 +32,41 @@ export const participantCandidates = async (
       where: { paperId: claim.paperId, institutionId: reviewCase.institutionId },
       include: { person: { select: { id: true, name: true } } },
     })
-    return bindings.map((binding) => binding.person)
+    const people = new Map(bindings.map(({ person }) => [person.id, person]))
+    // A delegate identifies internal authors for this version only, not the public byline.
+    const version =
+      reviewCase.currentVersionId &&
+      (await tx.paper_submissions.findFirst({
+        where: {
+          id: reviewCase.currentVersionId,
+          claimId: claim.id,
+          institutionId: reviewCase.institutionId,
+        },
+        select: { metadata_snapshot: true },
+      }))
+    const snapshot = version && version.metadata_snapshot
+    const ids =
+      snapshot &&
+      typeof snapshot === 'object' &&
+      !Array.isArray(snapshot) &&
+      Array.isArray(snapshot.delegatedInstitutionAuthors)
+        ? snapshot.delegatedInstitutionAuthors.flatMap((author) =>
+            author &&
+            typeof author === 'object' &&
+            !Array.isArray(author) &&
+            typeof author.id === 'string'
+              ? [author.id]
+              : [],
+          )
+        : []
+    if (ids.length) {
+      const delegatesAuthors = await tx.institution_people.findMany({
+        where: { institutionId: reviewCase.institutionId, id: { in: ids } },
+        select: { id: true, name: true },
+      })
+      for (const person of delegatesAuthors) people.set(person.id, person)
+    }
+    return Array.from(people.values())
   }
   const version = reviewCase.currentVersionId
     ? await tx.degree_thesis_versions.findUnique({ where: { id: reviewCase.currentVersionId } })

@@ -17,6 +17,10 @@ import { submitReviewCase, decideReviewCase } from '../src/review/service'
 import { lockMutationScope } from '../src/utils/advisory-lock'
 import { claimInboxEvents, deliverInboxEvent } from '../src/integrations/task-inbox/outbox'
 import { publicReviewMaterial } from '../src/review/queries'
+import { participantCandidates } from '../src/review/participants'
+import { manageChecks, takeHealthCheck } from '../src/integrations/connectors/control'
+import { saveReport, listConnectors } from '../src/integrations/connectors/service'
+import { reviewMode } from '../src/review/configuration'
 import { Check } from 'typebox/value'
 import { DirectoryRowSchema } from '../src/directory/schema'
 import { exceedsDeactivationLimit } from '../src/directory/policy'
@@ -2885,6 +2889,287 @@ describe(
       assert.equal(await prisma.degree_thesis_versions.count({ where: { thesisId } }), 2)
     })
 
+    test('unit delegate previews verified authors, submits a restricted PDF and cannot approve; independent library final applies it', async (t) => {
+      const f = await fixture(t)
+      const people = ['DELEGATE', '0019', 'OTHER', 'LIBRARY']
+      await f.sync(
+        [
+          ...people.map((id) => personRow(id)),
+          ...['A', 'B'].flatMap((id) => [
+            { kind: 'unit', externalId: id, name: id, active: true },
+            { kind: 'position', externalId: id, unitExternalId: id, name: id, active: true },
+          ]),
+          ...people.map((id) => ({
+            kind: 'appointment',
+            externalId: id,
+            personExternalId: id,
+            positionExternalId: id === 'OTHER' ? 'B' : 'A',
+            status: 'active',
+            startsAt: null,
+            endsAt: null,
+          })),
+        ],
+        'full',
+      )
+      const inst = { institutionId: f.institution.id }
+      const getPerson = (id: string) =>
+        prisma.institution_people.findFirstOrThrow({ where: { ...inst, internalId: id } })
+      const delegate = await getPerson('DELEGATE'),
+        final = await getPerson('LIBRARY')
+      const libraryUser = await f.user('library')
+      await prisma.institution_people.update({
+        where: { id: delegate.id },
+        data: { userId: f.member.id },
+      })
+      await prisma.institution_people.update({
+        where: { id: final.id },
+        data: { userId: libraryUser.id },
+      })
+      const unit = await prisma.institution_org_nodes.findFirstOrThrow({
+        where: { ...inst, name: 'A' },
+      })
+      const grants = f.base + '/review-governance/grants'
+      const common = {
+        startsAt: new Date(Date.now() - 5000).toISOString(),
+        endsAt: null,
+        notes: 'Synthetic pilot scope',
+      }
+      const grant = await f.post(grants, {
+        ...common,
+        personId: delegate.id,
+        role: 'unit_submitter',
+        nodeId: unit.id,
+      })
+      assert.equal(grant.statusCode, 200, grant.body)
+      assert.equal(
+        (await f.post(grants, { ...common, personId: final.id, role: 'library_final' })).statusCode,
+        200,
+      )
+      const post = (action: string, data: object, actor = f.member.id) =>
+        f.post('/v1/papers/delegated/' + action, data, actor)
+      const row = {
+        unitId: unit.id,
+        identifiers: ['0019'],
+        title: 'Synthetic paper',
+        doi: '10.1234/' + randomUUID(),
+        publishYear: 2026,
+        paperType: 0,
+        language: 1,
+      }
+      assert.equal((await post('preview', row)).statusCode, 409)
+      const workflow = await f.app.inject({
+        method: 'PUT',
+        url: f.base + '/review-governance/workflows/paper',
+        headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+        payload: {
+          name: 'Intake to library',
+          steps: [
+            {
+              name: 'Library final',
+              groups: [{ kind: 'role', role: 'library_final' }],
+              deadlineHours: 24,
+            },
+          ],
+        },
+      })
+      assert.equal(workflow.statusCode, 200, workflow.body)
+      assert.equal((await post('preview', row, f.owner.id)).statusCode, 403)
+      assert.equal((await post('preview', { ...row, identifiers: ['OTHER'] })).statusCode, 409)
+      const preview = await post('preview', row)
+      assert.equal(preview.statusCode, 200, preview.body)
+      assert.equal(await prisma.content_review_cases.count({ where: inst }), 0)
+      const pdf = await prisma.oss_files.create({
+        data: {
+          ...inst,
+          userId: f.member.id,
+          original_name: 'test.pdf',
+          file_size: 42,
+          mime_type: 'application/pdf',
+          hash: randomUUID(),
+          ext: 'pdf',
+          prefix: 'scholar/papers',
+          security_profile: 'institution_document',
+          createdAt: new Date(),
+        },
+      })
+      const body = { ...row, idempotencyKey: randomUUID(), fileId: pdf.id }
+      const submitted = await post('submit', body)
+      assert.equal(submitted.statusCode, 200, submitted.body)
+      assert.equal(submitted.json().data.status, 'pending_review')
+      assert.deepEqual((await post('submit', body)).json(), submitted.json())
+      assert.equal(
+        (await post('submit', { ...body, idempotencyKey: randomUUID() })).statusCode,
+        409,
+      )
+      const c = await prisma.content_review_cases.findFirstOrThrow({ where: inst })
+      const material = await prisma.paper_submissions.findUniqueOrThrow({
+        where: { id: c.currentVersionId! },
+      })
+      assert.equal(material.oss_file_id, pdf.id)
+      assert.deepEqual(await participantCandidates(prisma, c), [
+        { id: (await getPerson('0019')).id, name: 'Same Name' },
+      ])
+      assert.deepEqual(
+        (material.metadata_snapshot as Record<string, unknown>).delegatedInstitutionAuthors,
+        [{ id: (await getPerson('0019')).id, name: 'Same Name' }],
+      )
+      const task = await prisma.content_review_tasks.findFirstOrThrow({
+        where: { step: { caseId: c.id }, role: 'library_final' },
+      })
+      const decision = {
+        versionId: c.currentVersionId,
+        decision: 'approve',
+        notes: 'Verified fixture',
+      }
+      const endpoint = '/v1/reviews/tasks/' + task.id + '/decision'
+      assert.equal((await f.post(endpoint, decision, f.member.id)).statusCode, 403)
+      const returned = await f.post(
+        endpoint,
+        { ...decision, decision: 'request_changes', notes: 'Please verify the title' },
+        libraryUser.id,
+      )
+      assert.equal(returned.statusCode, 200, returned.body)
+      assert.equal((await post('preview', row)).statusCode, 200)
+      const revision = await post('submit', {
+        ...body,
+        title: 'Revised title',
+        idempotencyKey: randomUUID(),
+      })
+      assert.equal(revision.statusCode, 200, revision.body)
+      assert.equal(revision.json().data.claimId, submitted.json().data.claimId)
+      const revised = await prisma.content_review_cases.findUniqueOrThrow({ where: { id: c.id } })
+      assert.notEqual(revised.currentVersionId, c.currentVersionId)
+      const finalTask = await prisma.content_review_tasks.findFirstOrThrow({
+        where: { step: { caseId: c.id }, role: 'library_final', status: 'pending' },
+      })
+      const accepted = await f.post(
+        '/v1/reviews/tasks/' + finalTask.id + '/decision',
+        { ...decision, versionId: revised.currentVersionId },
+        libraryUser.id,
+      )
+      assert.equal(accepted.statusCode, 200, accepted.body)
+      assert.equal(
+        (
+          await prisma.paper_claims.findUniqueOrThrow({
+            where: { id: submitted.json().data.claimId },
+          })
+        ).fullTextRestricted,
+        true,
+      )
+      assert.equal(
+        (await prisma.content_review_cases.findUniqueOrThrow({ where: { id: c.id } })).status,
+        'approved',
+      )
+      assert.equal(
+        (await f.post(grants + '/' + grant.json().data.id + '/revoke', { notes: 'End pilot' }))
+          .statusCode,
+        200,
+      )
+      assert.equal((await post('submit', body)).statusCode, 403)
+    })
+
+    test('health controls need both local capability and owner consent; concurrent polls cannot duplicate a check', async (t) => {
+      const f = await fixture(t)
+      const inst = f.institution.id
+      const reporter = await prisma.institution_api_credentials.create({
+        data: {
+          institutionId: inst,
+          createdBy: f.owner.id,
+          clientId: randomUUID(),
+          name: 'fixture reporter',
+          secretHash: 'unused-test-only',
+          scopes: ['integrations:report'],
+          expiresAt: new Date(Date.now() + 86400000),
+        },
+      })
+      await prisma.institution_connector_reports.create({ data: { credentialId: reporter.id } })
+      const manage = (cmd: Parameters<typeof manageChecks>[4], user = f.owner.id) =>
+        manageChecks(f.app, inst, user, reporter.id, cmd)
+      const take = () => takeHealthCheck(f.app, inst, reporter.id, reporter.clientId)
+      await assert.rejects(manage({ action: 'enable' }), /Adapter has not/)
+      const report = {
+        schemaVersion: 2 as const,
+        adapterVersion: '1',
+        policy: { managedHealthChecks: true as const },
+        items: [
+          {
+            key: 'people',
+            name: 'People',
+            kind: 'directory' as const,
+            result: 'readable' as const,
+            sourceTotal: 0,
+          },
+        ],
+        checkedAt: new Date(Date.now() - 1000).toISOString(),
+      }
+      await saveReport(f.app, inst, reporter.id, reporter.clientId, report)
+      assert.equal(await take(), false)
+      await assert.rejects(manage({ action: 'enable' }, f.member.id), /Owner/)
+      await assert.rejects(manage({ action: 'check' }), /Enable/)
+      await manage({ action: 'enable' })
+      const nextCheckAt = new Date(Date.now() + 7200000).toISOString()
+      await manage({ action: 'schedule', intervalMinutes: 120, nextCheckAt })
+      await manage({ action: 'check' })
+      await manage({ action: 'check' })
+      await assert.rejects(
+        takeHealthCheck(f.app, inst, reporter.id, 'different-reporter'),
+        /bound reporter/,
+      )
+      assert.deepEqual((await Promise.all([take(), take()])).sort(), [false, true])
+      const state = (await listConnectors(f.app, inst)).data.items[0]!
+      assert.equal(state.control?.canManage, false)
+      assert.equal(state.control?.nextCheckAt, nextCheckAt)
+      await manage({ action: 'disable' })
+      assert.equal(await take(), false)
+      await manage({ action: 'enable' })
+      await saveReport(f.app, inst, reporter.id, reporter.clientId, {
+        ...report,
+        policy: {},
+        checkedAt: new Date().toISOString(),
+      })
+      assert.equal(
+        (
+          await prisma.institution_connector_reports.findUniqueOrThrow({
+            where: { credentialId: reporter.id },
+          })
+        ).controlEnabled,
+        false,
+      )
+    })
+    test('actual review mode is per material and respects active legacy bindings', async (t) => {
+      const f = await fixture(t),
+        institutionId = f.institution.id
+      const get = () =>
+        f.app.inject({
+          method: 'GET',
+          url: '/v1/papers/review-mode',
+          headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+        })
+      assert.deepEqual((await get()).json().data, { mode: 'simple', pending: 0 })
+      const wf = await prisma.institution_review_workflows.create({
+        data: { institutionId, key: 'pilot', name: 'Example pilot' },
+      })
+      await prisma.institution_review_workflow_bindings.create({
+        data: {
+          institutionId,
+          workflowId: wf.id,
+          binding_type: 'institution_default',
+          content_type: 'degree_thesis',
+        },
+      })
+      assert.equal(await reviewMode(prisma, institutionId, 'degree_thesis'), 'bound')
+      assert.equal((await get()).json().data.mode, 'simple')
+      assert.equal(
+        (
+          await f.app.inject({
+            method: 'GET',
+            url: '/v1/papers/review-mode',
+            headers: { authorization: 'Bearer ' + f.token(f.member.id) },
+          })
+        ).json().data,
+        null,
+      )
+    })
     test('ending one appointment preserves another but returning to the ended appointment does not restore its grant', async (t) => {
       const f = await fixture(t)
       const unit = (id: string) => ({ kind: 'unit', externalId: id, name: id, active: true })
