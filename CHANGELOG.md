@@ -4,6 +4,21 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-08
+
+### Added
+
+- Institutions can configure who appears in the public directory and review or adjust display decisions in the personnel table without changing source identities or access rights.
+- Optional output claims distinguish author acceptance from verification by an authorized unit. Authors can decline a proposed attribution or request a correction; actions and decisions retain their history.
+
+### Changed
+
+- The review workspace makes the current stage, responsible reviewer, decision and application history easier to follow in both the flow diagram and the list.
+
+### Database and Deployment
+
+- Three migrations add directory display settings, output claims and delegated assistance. Release installation does not enable claims, grant reviewer privileges or start synchronization. Back up and verify recovery before upgrading.
+
 ## [6.0.0] - 2026-12-02
 
 ### Added
