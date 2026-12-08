@@ -3,6 +3,7 @@ import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw } from '
 import { getScholarDirectory, type ScholarDirectoryData } from '@/api/scholars'
 
 export interface DirectoryState {
+  group?: string
   q: string
   unit: string
   subject: string
@@ -17,6 +18,7 @@ export const parseDirectoryQuery = (query: LocationQuery): DirectoryState => {
   const subject = value('subject')
   const letter = value('letter').toUpperCase()
   return {
+    ...(/^[a-z0-9_-]{1,50}$/u.test(value('group')) ? {group:value('group')} : {}),
     q: value('q').trim().slice(0, 200),
     unit: value('unit').slice(0, 512),
     subject: /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu.test(subject)
@@ -29,6 +31,7 @@ export const parseDirectoryQuery = (query: LocationQuery): DirectoryState => {
 }
 
 export const directoryQuery = (state: DirectoryState): LocationQueryRaw => ({
+  group: state.group || undefined,
   q: state.q || undefined,
   unit: state.unit || undefined,
   subject: state.subject || undefined,
@@ -84,6 +87,7 @@ export const useScholarDirectory = (institutionSlug: Ref<string>): ScholarDirect
       const result = await getScholarDirectory(
         {
           q: current.q || undefined,
+          ...(current.group ? {group:current.group} : {}),
           unit: current.unit || undefined,
           subject_id: current.subject || undefined,
           letter: current.letter || undefined,
@@ -120,7 +124,7 @@ export const useScholarDirectory = (institutionSlug: Ref<string>): ScholarDirect
     await update({ q: query.value.trim().slice(0, 200) }, true)
   }
   const reset = async (): Promise<void> => {
-    await update({ q: '', unit: '', subject: '', letter: '', page: 1 })
+    await update({ q: '', group: '', unit: '', subject: '', letter: '', page: 1 })
   }
   watch(query, () => {
     cancelSearch()
@@ -153,7 +157,7 @@ export const useScholarDirectory = (institutionSlug: Ref<string>): ScholarDirect
     controller?.abort()
   })
   const hasFilters = computed(() =>
-    Boolean(state.value.q || state.value.unit || state.value.subject || state.value.letter),
+    Boolean(state.value.q || state.value.unit || state.value.subject || state.value.letter || state.value.group),
   )
   const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / 24)))
   const pages = computed(() => {

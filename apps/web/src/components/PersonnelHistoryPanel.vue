@@ -6,7 +6,7 @@
     </header>
     <p v-if="busy" role="status">{{ t('common.loading') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <section class="ws-card">
+    <section v-if="!initialPerson" class="ws-card">
       <h3>{{ t('workspace.choosePerson') }}</h3>
       <p>{{ t('workspace.choosePersonHint') }}</p>
       <IdentityPersonPicker
@@ -89,11 +89,11 @@
     </article>
     <section class="ws-card">
       <h3>{{ t('personnel.corrections') }}</h3>
-      <p v-if="correctionsReady && !corrections.items.length" class="ws-note">
+      <p v-if="(initialPerson ? history : correctionsReady) && !shownCorrections.length" class="ws-note">
         {{ t('personnel.empty') }}
       </p>
-      <article v-for="item in corrections.items" :key="item.id" class="record">
-        <strong>{{ item.person?.name }} · {{ t(`personnel.${item.field}`) }}</strong>
+      <article v-for="item in shownCorrections" :key="item.id" class="record">
+        <strong>{{ item.person?.name ?? history?.person.name }} · {{ t(`personnel.${item.field}`) }}</strong>
         <p>
           {{ item.sourceValue }} → {{ item.value }} · {{ t(`personnel.states.${item.status}`) }}
         </p>
@@ -119,7 +119,7 @@
           </button>
         </template>
       </article>
-      <nav>
+      <nav v-if="!initialPerson">
         <button
           v-if="correctionOffset"
           :disabled="busy"
@@ -135,7 +135,7 @@
         </button>
       </nav>
     </section>
-    <section class="ws-card">
+    <section v-if="!initialPerson" class="ws-card">
       <h3>{{ t('personnel.organizationHistory') }}</h3>
       <p>{{ t('personnel.historyNotice') }}</p>
       <p v-if="organizationReady && !organization.items.length" class="ws-note">
@@ -158,7 +158,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import IdentityPersonPicker from './IdentityPersonPicker.vue'
 import { governanceBase, governancePost } from '@/api/governance'
@@ -169,7 +169,8 @@ import {
   type Page,
   type OrgHistory,
 } from '@/api/personnel-governance'
-const props = defineProps<{ slug: string }>()
+const props = defineProps<{ slug: string; initialPerson?: string }>()
+const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const controller = new AbortController()
 const busy = ref(false)
@@ -179,6 +180,7 @@ const organizationReady = ref(false)
 const personId = ref('')
 const history = ref<PersonHistory | null>(null)
 const corrections = ref<Page<Correction>>({ items: [], nextOffset: null })
+const shownCorrections = computed(() => props.initialPerson ? history.value?.corrections ?? [] : corrections.value.items)
 const organization = ref<Page<OrgHistory>>({ items: [], nextOffset: null })
 const correctionOffset = ref(0)
 const decisionNotes = reactive<Record<string, string>>({})
@@ -221,6 +223,7 @@ const refreshPerson = async (offset = 0): Promise<PersonHistory> => {
     next.identities = [...history.value.identities, ...next.identities]
     next.relationships = [...history.value.relationships, ...next.relationships]
     next.appointments = [...history.value.appointments, ...next.appointments]
+    next.corrections = [...history.value.corrections, ...next.corrections]
   }
   history.value = next
   return next
@@ -249,7 +252,8 @@ const request = async (): Promise<void> =>
       controller.signal,
     )
     form.reason = ''
-    await refreshCorrections()
+    if (props.initialPerson) await refreshPerson()
+    else await refreshCorrections()
   })
 const decide = async (id: string, decision: string): Promise<void> =>
   perform(async () => {
@@ -259,8 +263,9 @@ const decide = async (id: string, decision: string): Promise<void> =>
       { decision, notes: decisionNotes[id] },
       controller.signal,
     )
-    await refreshCorrections()
+    if (!props.initialPerson) await refreshCorrections()
     if (personId.value) await refreshPerson()
+    emit('changed')
   })
 const loadOrganization = async (offset: number): Promise<void> =>
   perform(async () => {
@@ -277,6 +282,10 @@ const loadOrganization = async (offset: number): Promise<void> =>
     }
   })
 onMounted(async () => {
+  if (props.initialPerson) {
+    await selectPerson(props.initialPerson)
+    return
+  }
   await loadCorrections(0)
   const correctionsError = error.value
   await loadOrganization(0)

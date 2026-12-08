@@ -175,162 +175,159 @@ export const createReviewChange = async (
   userId: string,
   key: string,
   input: Static<typeof CreateReviewChangeSchema>,
+  within?: Prisma.TransactionClient,
 ): Promise<{ id: string; caseId: string }> => {
   const access = await getInstitutionAccessById(fastify, userId, institutionId)
   const admin = access.platform_role === 'platform_admin' || access.institution_role === 'owner'
-  return fastify.prisma.$transaction(
-    async (tx) => {
-      await lockMutationScope(
-        tx,
-        input.subjectType === 'paper' ? 'paper-claim' : 'degree-thesis',
-        input.subjectId,
-      )
-      await lockMutationScope(tx, 'institution-identity', institutionId)
-      const previous = await tx.content_review_changes.findUnique({
-        where: {
-          institutionId_submittedBy_idempotencyKey: {
-            institutionId,
-            submittedBy: userId,
-            idempotencyKey: key,
-          },
-        },
-      })
-      if (previous) {
-        if (
-          previous.subjectId !== input.subjectId ||
-          previous.subjectType !== input.subjectType ||
-          changeFingerprint(previous.payload) !== changeFingerprint(input.change)
-        )
-          throw fastify.httpErrors.conflict('Idempotency key already used for another proposal')
-        return { id: previous.id, caseId: previous.caseId }
-      }
-      if (!admin && !(await userAdmitted(tx, institutionId, userId)))
-        throw fastify.httpErrors.forbidden('Current personnel admission is required')
-      const before = await changeSubject(tx, institutionId, input.subjectType, input.subjectId)
-      if (
-        !(await requirePublishedHistory(
-          tx,
-          institutionId,
-          input.subjectType,
-          input.subjectId,
-          String(before.status),
-        ))
-      )
-        throw fastify.httpErrors.conflict(
-          'Submit changes only against a published or institutionally withdrawn record',
-        )
-      if (
-        before.status === 'archived' &&
-        (input.change.kind !== 'institutional_withdrawal' || input.change.withdrawn)
-      )
-        throw fastify.httpErrors.conflict(
-          'Restore the previously published record before proposing other changes',
-        )
-      const person = await tx.institution_people.findUnique({
-        where: { institutionId_userId: { institutionId, userId } },
-      })
-      const candidates = await participantCandidates(tx, {
-        content_type: input.subjectType,
-        subjectId: input.subjectId,
-        institutionId,
-        currentVersionId: String(before.currentVersionId),
-      })
-      if (
-        !admin &&
-        !candidates.some((candidate) => candidate.id === person?.id) &&
-        !(
-          input.change.kind === 'attribution' &&
-          input.change.action === 'bind' &&
-          input.change.personId === person?.id
-        )
-      )
-        throw fastify.httpErrors.forbidden(
-          'Only a verified author may propose changes to this record',
-        )
-      let attributionTarget: Prisma.InputJsonObject | null = null
-      if (input.change.kind === 'attribution') {
-        if (input.subjectType !== 'paper')
-          throw fastify.httpErrors.badRequest(
-            'Thesis identity corrections require a revised thesis submission',
-          )
-        if (!admin && input.change.personId !== person?.id)
-          throw fastify.httpErrors.forbidden(
-            'Authors may propose only their own attribution changes',
-          )
-        if (
-          !(await tx.institution_people.findFirst({
-            where: { id: input.change.personId, institutionId },
-          }))
-        )
-          throw fastify.httpErrors.badRequest('Person is outside this institution')
-        if (
-          !(await tx.paper_authors.findFirst({
-            where: { paperId: String(before.paperId), authorId: input.change.authorId },
-          }))
-        )
-          throw fastify.httpErrors.badRequest('Select an author in the paper byline')
-        const target = await tx.institution_people.findUniqueOrThrow({
-          where: { id: input.change.personId },
-          select: { id: true, name: true },
-        })
-        const author = await tx.authors.findUniqueOrThrow({
-          where: { id: input.change.authorId },
-          select: { id: true, name: true },
-        })
-        attributionTarget = { person: target, author }
-      }
-      if (input.change.kind === 'metadata' && Object.keys(input.change).length === 1)
-        throw fastify.httpErrors.badRequest('Provide at least one metadata change')
-      const workflow = await tx.institution_review_workflows.findFirst({
-        where: { institutionId, key: `governed-${input.subjectType}`, is_active: true },
-      })
-      if (!workflow)
-        throw fastify.httpErrors.conflict(
-          'Configure an explicit review workflow before accepting change proposals',
-        )
-      const id = randomUUID()
-      const reviewCase = await tx.content_review_cases.create({
-        data: {
-          institutionId,
-          content_type: 'change_request',
-          subjectId: id,
-          currentVersionId: id,
-          submittedBy: userId,
-        },
-      })
-      await tx.content_review_changes.create({
-        data: {
-          id,
-          caseId: reviewCase.id,
+  const execute = async (tx: Prisma.TransactionClient): Promise<{ id: string; caseId: string }> => {
+    await lockMutationScope(
+      tx,
+      input.subjectType === 'paper' ? 'paper-claim' : 'degree-thesis',
+      input.subjectId,
+    )
+    await lockMutationScope(tx, 'institution-identity', institutionId)
+    const previous = await tx.content_review_changes.findUnique({
+      where: {
+        institutionId_submittedBy_idempotencyKey: {
           institutionId,
           submittedBy: userId,
           idempotencyKey: key,
-          subjectType: input.subjectType,
-          subjectId: input.subjectId,
-          kind: input.change.kind,
-          payload: snapshotJson(input.change),
-          beforeSnapshot: snapshotJson({
-            ...before,
-            ...(attributionTarget ? { attributionTarget } : {}),
-          }),
-          baseFingerprint: changeFingerprint(before),
         },
+      },
+    })
+    if (previous) {
+      if (
+        previous.subjectId !== input.subjectId ||
+        previous.subjectType !== input.subjectType ||
+        changeFingerprint(previous.payload) !== changeFingerprint(input.change)
+      )
+        throw fastify.httpErrors.conflict('Idempotency key already used for another proposal')
+      return { id: previous.id, caseId: previous.caseId }
+    }
+    if (!admin && !(await userAdmitted(tx, institutionId, userId)))
+      throw fastify.httpErrors.forbidden('Current personnel admission is required')
+    const before = await changeSubject(tx, institutionId, input.subjectType, input.subjectId)
+    if (
+      !(await requirePublishedHistory(
+        tx,
+        institutionId,
+        input.subjectType,
+        input.subjectId,
+        String(before.status),
+      ))
+    )
+      throw fastify.httpErrors.conflict(
+        'Submit changes only against a published or institutionally withdrawn record',
+      )
+    if (
+      before.status === 'archived' &&
+      (input.change.kind !== 'institutional_withdrawal' || input.change.withdrawn)
+    )
+      throw fastify.httpErrors.conflict(
+        'Restore the previously published record before proposing other changes',
+      )
+    const person = await tx.institution_people.findUnique({
+      where: { institutionId_userId: { institutionId, userId } },
+    })
+    const candidates = await participantCandidates(tx, {
+      content_type: input.subjectType,
+      subjectId: input.subjectId,
+      institutionId,
+      currentVersionId: String(before.currentVersionId),
+    })
+    if (
+      !admin &&
+      !candidates.some((candidate) => candidate.id === person?.id) &&
+      !(
+        input.change.kind === 'attribution' &&
+        input.change.action === 'bind' &&
+        input.change.personId === person?.id
+      )
+    )
+      throw fastify.httpErrors.forbidden(
+        'Only a verified author may propose changes to this record',
+      )
+    let attributionTarget: Prisma.InputJsonObject | null = null
+    if (input.change.kind === 'attribution') {
+      if (input.subjectType !== 'paper')
+        throw fastify.httpErrors.badRequest(
+          'Thesis identity corrections require a revised thesis submission',
+        )
+      if (!admin && input.change.personId !== person?.id)
+        throw fastify.httpErrors.forbidden('Authors may propose only their own attribution changes')
+      if (
+        !(await tx.institution_people.findFirst({
+          where: { id: input.change.personId, institutionId },
+        }))
+      )
+        throw fastify.httpErrors.badRequest('Person is outside this institution')
+      if (
+        !(await tx.paper_authors.findFirst({
+          where: { paperId: String(before.paperId), authorId: input.change.authorId },
+        }))
+      )
+        throw fastify.httpErrors.badRequest('Select an author in the paper byline')
+      const target = await tx.institution_people.findUniqueOrThrow({
+        where: { id: input.change.personId },
+        select: { id: true, name: true },
       })
-      await submitReviewCase(fastify, tx, { caseId: reviewCase.id, actorId: userId, versionId: id })
-      await tx.content_review_actions.create({
-        data: {
-          caseId: reviewCase.id,
-          institutionId,
-          actorId: userId,
-          action: 'change_proposed',
-          versionId: id,
-          roundNumber: 1,
-          to_status: 'pending_review',
-          notes: input.notes,
-        },
+      const author = await tx.authors.findUniqueOrThrow({
+        where: { id: input.change.authorId },
+        select: { id: true, name: true },
       })
-      return { id, caseId: reviewCase.id }
-    },
-    { timeout: 30000 },
-  )
+      attributionTarget = { person: target, author }
+    }
+    if (input.change.kind === 'metadata' && Object.keys(input.change).length === 1)
+      throw fastify.httpErrors.badRequest('Provide at least one metadata change')
+    const workflow = await tx.institution_review_workflows.findFirst({
+      where: { institutionId, key: `governed-${input.subjectType}`, is_active: true },
+    })
+    if (!workflow)
+      throw fastify.httpErrors.conflict(
+        'Configure an explicit review workflow before accepting change proposals',
+      )
+    const id = randomUUID()
+    const reviewCase = await tx.content_review_cases.create({
+      data: {
+        institutionId,
+        content_type: 'change_request',
+        subjectId: id,
+        currentVersionId: id,
+        submittedBy: userId,
+      },
+    })
+    await tx.content_review_changes.create({
+      data: {
+        id,
+        caseId: reviewCase.id,
+        institutionId,
+        submittedBy: userId,
+        idempotencyKey: key,
+        subjectType: input.subjectType,
+        subjectId: input.subjectId,
+        kind: input.change.kind,
+        payload: snapshotJson(input.change),
+        beforeSnapshot: snapshotJson({
+          ...before,
+          ...(attributionTarget ? { attributionTarget } : {}),
+        }),
+        baseFingerprint: changeFingerprint(before),
+      },
+    })
+    await submitReviewCase(fastify, tx, { caseId: reviewCase.id, actorId: userId, versionId: id })
+    await tx.content_review_actions.create({
+      data: {
+        caseId: reviewCase.id,
+        institutionId,
+        actorId: userId,
+        action: 'change_proposed',
+        versionId: id,
+        roundNumber: 1,
+        to_status: 'pending_review',
+        notes: input.notes,
+      },
+    })
+    return { id, caseId: reviewCase.id }
+  }
+  return within ? execute(within) : fastify.prisma.$transaction(execute, { timeout: 30000 })
 }

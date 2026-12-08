@@ -1,5 +1,7 @@
 export default {
   reviewProgress: {
+    projected: 'Projected stage', linearHint: 'Follow the stages in order. Open a task to see its reviewer and history.',
+    currentStage: 'Current stage', roundInfo: 'Workflow, rule and material version', decision: 'Review decision',
     awaitingApproval: 'Awaiting approval; not applied',
     participantsVerified: 'Participants verified',
     title: 'Review progress', open: 'View review progress', refresh: 'Refresh',

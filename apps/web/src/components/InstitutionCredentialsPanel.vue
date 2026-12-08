@@ -116,6 +116,7 @@ const date = (value: string): string => new Intl.DateTimeFormat(locale.value, { 
 const scopeKeys: Record<InstitutionApiCredentialScope, string> = {
   'directory:sync': 'governance.directorySync',
   'integrations:report': 'connectors.purpose',
+  'claims:suggest': 'adminInstitutionContent.credentialScopeDescriptions.claimSuggest',
   'papers:import': 'adminInstitutionContent.credentialScopeDescriptions.papersImport',
   'scholars:import': 'adminInstitutionContent.credentialScopeDescriptions.scholarsImport',
   'imports:read': 'adminInstitutionContent.credentialScopeDescriptions.importsRead',

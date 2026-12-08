@@ -5,6 +5,7 @@ export const INTEGRATION_TOKEN_TYPE = 'integration'
 
 export const INTEGRATION_SCOPES = [
   'integrations:report',
+  'claims:suggest',
   'papers:import',
   'scholars:import',
   'imports:read',

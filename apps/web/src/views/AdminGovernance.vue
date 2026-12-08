@@ -10,9 +10,9 @@
       </nav>
       <header class="ws-header">
         <div>
-          <h1>{{ t(access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
+          <h1>{{ t(access === 'monitor' && tab==='people' ? 'roster.adminTitle' : access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
           <p>
-            {{ t(access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
+            {{ t(access === 'monitor' && tab==='people' ? 'roster.adminHint' : access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
           </p>
         </div>
         <a class="ws-tool" :href="handbook" target="_blank" rel="noopener"
@@ -29,13 +29,12 @@
       </p>
       <template v-else>
         <nav
-          v-if="access === 'manage'"
           ref="tabNav"
           class="ws-tabs"
           :aria-label="t('governance.title')"
         >
           <router-link
-            v-for="item in tabs"
+            v-for="item in allowedTabs"
             :key="item.key"
             custom
             :to="{ path: route.path, query: { ...route.query, tab: item.key } }"
@@ -46,7 +45,7 @@
             >
           </router-link>
         </nav>
-        <component :is="activePanel" :key="slug" :slug="slug" />
+        <component :is="activePanel" :key="slug" :slug="slug" v-bind="tab==='people' ? {canCorrect:access==='manage'} : tab==='claims'?{admin:true}:{}" />
       </template>
     </div>
   </div>
@@ -65,7 +64,8 @@ import {
   IconUserGroup,
 } from '@arco-design/web-vue/es/icon'
 import DirectorySyncPanel from '@/components/DirectorySyncPanel.vue'
-import PersonnelHistoryPanel from '@/components/PersonnelHistoryPanel.vue'
+import RosterPanel from '@/components/RosterPanel.vue'
+import OutputClaimsPanel from '@/components/OutputClaimsPanel.vue'
 import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
 import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
 import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
@@ -73,6 +73,7 @@ import { governanceAccess, type GovernanceAccess } from '@/utils/governanceAcces
 import { getMyProfile } from '@/api/users'
 import { getCurrentPublicConfig } from '@/composables/usePublicConfig'
 import '@/theme/workspace.css'
+import '@/theme/review-workspace.css'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -88,7 +89,7 @@ const tabs = [
     icon: IconUserGroup,
     panel: DirectorySyncPanel,
   },
-  { key: 'people', label: 'personnel.title', icon: IconFile, panel: PersonnelHistoryPanel },
+  { key: 'people', label: 'roster.title', icon: IconFile, panel: RosterPanel },
   {
     key: 'review',
     label: 'governance.reviewSettings',
@@ -96,6 +97,7 @@ const tabs = [
     panel: ReviewGovernancePanel,
   },
   { key: 'routes', label: 'routing.title', icon: IconBranch, panel: ReviewRoutePanel },
+  { key: 'claims', label: 'outputs.title', icon: IconFile, panel: OutputClaimsPanel },
   {
     key: 'integrations',
     label: 'connectors.title',
@@ -104,6 +106,7 @@ const tabs = [
   },
 ] as const
 const access = ref<GovernanceAccess>('none')
+const allowedTabs=computed(()=>access.value==='manage'?tabs:tabs.filter(i=>i.key==='integrations'||i.key==='people'))
 const tabNav = ref<HTMLElement | null>(null)
 const checking = ref(true)
 const failed = ref(false)
@@ -128,7 +131,7 @@ const checkAccess = async (): Promise<void> => {
 watch(slug, checkAccess, { immediate: true })
 const tab = computed(() =>
   access.value === 'monitor'
-    ? 'integrations'
+    ? (route.query.tab==='people'?'people':'integrations')
     : (tabs.find((item) => item.key === route.query.tab)?.key ?? 'directory'),
 )
 watch(

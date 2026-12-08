@@ -85,7 +85,7 @@ it.each(['owner', 'platform'])(
   async (role) => {
     vi.mocked(getMyProfile).mockResolvedValue(fixture(role))
     const router = await open(base + '?tab=bad')
-    expect(document.querySelectorAll('.ws-tabs a')).toHaveLength(5)
+    expect(document.querySelectorAll('.ws-tabs a')).toHaveLength(6)
     expect(document.querySelector('[aria-current=page]')?.textContent).toContain(
       i18n.global.t('governance.directory'),
     )
@@ -103,7 +103,7 @@ it.each(['', '?tab=review', '?tab=integrations'])(
     vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
     await open(base + query)
     expect(loadConnectors).toHaveBeenCalledOnce()
-    expect(document.querySelector('.ws-tabs')).toBeNull()
+    expect([...document.querySelectorAll('.ws-tabs a')].map(link => new URL((link as HTMLAnchorElement).href).searchParams.get('tab'))).toEqual(['people','integrations'])
     expect(document.querySelector('form')).toBeNull()
     expect(loadDirectory).not.toHaveBeenCalled()
     expect(loadReviewAdmin).not.toHaveBeenCalled()

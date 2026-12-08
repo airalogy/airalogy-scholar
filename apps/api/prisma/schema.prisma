@@ -10,6 +10,7 @@ datasource db {
 }
 
 model users {
+  roster_events                  institution_roster_events[]
   scholar_profile_revisions      institution_scholar_profile_revisions[]
   administratorAccessExpiresAt   DateTime?                               @db.Timestamp(6)
   verified_review_scopes         content_review_participant_scopes[]
@@ -443,6 +444,9 @@ model lab_memberships {
 }
 
 model institutions {
+  outputPolicy               institution_output_policy?
+  roster_settings            institution_roster_settings?
+  roster_events              institution_roster_events[]
   scholar_profile_revisions  institution_scholar_profile_revisions[]
   administratorInitializedAt DateTime?                               @db.Timestamp(6)
   review_routes              institution_review_routes[]
@@ -1233,6 +1237,8 @@ model institution_org_edges {
 }
 
 model institution_people {
+  outputCandidates        institution_output_candidates[]
+  roster_exception        institution_roster_exceptions?
   appointment_history     institution_appointment_history[]
   identity_roles          institution_person_roles[]
   relationships           institution_person_relations[]      @relation("RelationshipSubject")
@@ -1303,6 +1309,76 @@ model institution_person_identifiers {
   @@unique([institutionId, normalizedValue], map: "institution_identifiers_value_idx")
   @@unique([personId], map: "institution_identifiers_primary_idx", where: raw("\"isPrimary\" = true"))
   @@index([personId, institutionId])
+}
+
+model institution_output_policy {
+  institutionId String       @id @db.Uuid
+  revision      Int
+  policy        Json
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model institution_output_candidates {
+  unitSnapshot       Json?
+  unitNodeId         String?            @db.Uuid
+  unitVerifierId     String?            @db.Uuid
+  correction         String?
+  correctionChangeId String?            @unique @db.Uuid
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId      String             @db.Uuid
+  claimId            String             @db.Uuid
+  authorId           String             @db.Uuid
+  personId           String             @db.Uuid
+  material           String
+  revision           Int                @default(1)
+  policyRevision     Int
+  source             String
+  stages             Json
+  cursor             Int                @default(0)
+  status             String             @default("offered")
+  hidden             Boolean            @default(false)
+  campus             Boolean
+  changeId           String?            @unique @db.Uuid
+  siteEligible       Boolean            @default(false)
+  cleared            Boolean            @default(false)
+  history            Json
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  claim              paper_claims       @relation(fields: [claimId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  person             institution_people @relation(fields: [personId, institutionId], references: [id, institutionId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([institutionId, claimId, authorId, personId], map: "output_candidate_identity")
+  @@index([institutionId, personId, createdAt], map: "output_candidate_inbox")
+  @@index([institutionId, status, createdAt], map: "output_candidate_queue")
+  @@index([institutionId, unitNodeId], map: "output_assistance_unit")
+}
+
+model institution_roster_settings {
+  institutionId String       @id @db.Uuid
+  revision      Int          @default(0)
+  policy        Json
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model institution_roster_exceptions {
+  institutionId String             @db.Uuid
+  personId      String             @db.Uuid
+  mode          String?
+  queued        Boolean            @default(false)
+  person        institution_people @relation(fields: [personId, institutionId], references: [id, institutionId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([personId, institutionId])
+}
+
+model institution_roster_events {
+  institutionId String       @db.Uuid
+  revision      Int
+  actorId       String       @db.Uuid
+  createdAt     DateTime     @default(now()) @db.Timestamptz(6)
+  change        Json
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor         users        @relation(fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([institutionId, revision])
 }
 
 model institution_identity_challenges {
@@ -1515,25 +1591,26 @@ model institution_review_workflow_steps {
 }
 
 model paper_claims {
-  fullTextRestricted Boolean                @default(false)
-  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  paperId            String                 @db.Uuid
-  institutionId      String                 @db.Uuid
-  labId              String?                @db.Uuid
-  submittedBy        String                 @db.Uuid
-  submissionId       String?                @db.Uuid
-  createdAt          DateTime               @default(now()) @db.Timestamp(6)
-  updatedAt          DateTime               @default(now()) @db.Timestamp(6)
-  reviewNodeId       String?                @db.Uuid
-  reviewCaseId       String                 @unique(map: "paper_claims_reviewCaseId_idx") @db.Uuid
-  paper              papers                 @relation(fields: [paperId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_paperId_fkey")
-  institution        institutions           @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_institutionId_fkey")
-  lab                labs?                  @relation(fields: [labId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_labId_fkey")
-  submitted_by       users                  @relation("PaperClaimSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "paper_claims_submittedBy_fkey")
-  primary_submission paper_submissions?     @relation("PaperClaimPrimarySubmission", fields: [submissionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_submissionId_fkey")
-  review_node        institution_org_nodes? @relation(fields: [reviewNodeId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_reviewNodeId_fkey")
-  submissions        paper_submissions[]    @relation("PaperSubmissionClaim")
-  review_case        content_review_cases   @relation(fields: [reviewCaseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_reviewCaseId_fkey")
+  outputCandidates   institution_output_candidates[]
+  fullTextRestricted Boolean                         @default(false)
+  id                 String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paperId            String                          @db.Uuid
+  institutionId      String                          @db.Uuid
+  labId              String?                         @db.Uuid
+  submittedBy        String                          @db.Uuid
+  submissionId       String?                         @db.Uuid
+  createdAt          DateTime                        @default(now()) @db.Timestamp(6)
+  updatedAt          DateTime                        @default(now()) @db.Timestamp(6)
+  reviewNodeId       String?                         @db.Uuid
+  reviewCaseId       String                          @unique(map: "paper_claims_reviewCaseId_idx") @db.Uuid
+  paper              papers                          @relation(fields: [paperId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_paperId_fkey")
+  institution        institutions                    @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_institutionId_fkey")
+  lab                labs?                           @relation(fields: [labId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_labId_fkey")
+  submitted_by       users                           @relation("PaperClaimSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "paper_claims_submittedBy_fkey")
+  primary_submission paper_submissions?              @relation("PaperClaimPrimarySubmission", fields: [submissionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_submissionId_fkey")
+  review_node        institution_org_nodes?          @relation(fields: [reviewNodeId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "paper_claims_reviewNodeId_fkey")
+  submissions        paper_submissions[]             @relation("PaperSubmissionClaim")
+  review_case        content_review_cases            @relation(fields: [reviewCaseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "paper_claims_reviewCaseId_fkey")
 
   @@index([paperId])
   @@index([institutionId])

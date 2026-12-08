@@ -1,0 +1,389 @@
+/* Shared by the personal inbox, governance panel and public metadata list. */
+.output-ui {
+  container: output-workspace / inline-size;
+  min-width: 0;
+}
+.claim-heading,
+.inbox-heading,
+.record-heading,
+.history-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.claim-heading h1,
+.claim-heading h2 {
+  margin: 0;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-size: clamp(24px, 3vw, 32px);
+}
+.claim-heading h2 {
+  font-size: 23px;
+}
+.claim-heading p {
+  margin: 6px 0 0;
+  color: var(--ws-muted);
+}
+.claim-heading .catalogue-link {
+  margin: 0;
+  font-weight: 550;
+}
+.output-ui .claim-inbox,
+.output-ui .catalogue-list {
+  padding: 0;
+  overflow: clip;
+}
+.output-ui .claim-inbox > *,
+.output-ui .catalogue-list > * {
+  margin: 0;
+}
+.inbox-heading {
+  padding: 16px 20px;
+  align-items: center;
+}
+.output-ui .inbox-heading h3 {
+  font-size: 19px;
+}
+.output-ui nav.claim-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--ws-line);
+  padding: 7px 12px;
+  gap: 3px;
+  background: #f8fafc;
+}
+.output-ui label.scope-picker {
+  display: none;
+}
+.claim-inbox .claim-record,
+.catalogue-list .claim-record {
+  padding: clamp(16px, 2.2vw, 26px);
+  border-top: 1px solid var(--ws-line);
+  overflow-wrap: anywhere;
+}
+.catalogue-list .claim-record:first-child {
+  border-top: 0;
+}
+.output-ui .record-heading :is(h2, h4) {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+}
+.claim-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: #eef2f6;
+  color: #40546b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.claim-status::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.claim-status:is([data-status='offered'], [data-status='review'], [data-status='provisional']) {
+  background: #fff4dd;
+  color: #81500b;
+}
+.claim-status:is([data-status='confirmed'], [data-status='published']) {
+  background: #e6f4ed;
+  color: #1b6343;
+}
+.claim-status:is([data-status='declined'], [data-status='disputed']) {
+  background: #fcedea;
+  color: #8b342a;
+}
+.record-doi {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: var(--ws-muted);
+}
+.output-ui .byline-pair {
+  display: flex;
+  gap: 9px 34px;
+  flex-wrap: wrap;
+  margin: 16px 0 0;
+}
+.byline-pair dt {
+  font-size: 12px;
+}
+.byline-pair dd {
+  margin: 1px 0 0;
+  font-weight: 550;
+}
+.claim-wait,
+.claim-warning {
+  margin-top: 10px;
+}
+.claim-warning {
+  color: #81500b;
+}
+.batch-choice,
+.claim-actions {
+  margin-top: 12px;
+}
+.output-ui .claim-details {
+  margin: 14px 0 0;
+}
+.output-ui .claim-details summary {
+  padding-block: 5px;
+  font-weight: 550;
+  width: fit-content;
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  background: #f5f8fb;
+  border-radius: 10px;
+  padding: 14px;
+}
+.detail-grid h4,
+.history-heading h4 {
+  font-size: 14px;
+  margin: 0;
+}
+.output-ui .detail-grid dl {
+  display: block;
+  margin: 6px 0 0;
+}
+.detail-grid dl div {
+  display: grid;
+  grid-template-columns: minmax(5em, 0.85fr) minmax(0, 1.3fr);
+  gap: 8px;
+  padding: 3px 0;
+}
+.detail-grid dd {
+  margin: 0;
+}
+.detail-grid dd span {
+  display: block;
+}
+.history-heading {
+  margin-top: 16px;
+}
+.history-heading small,
+.claim-history time,
+.claim-history p {
+  color: var(--ws-muted);
+}
+.output-ui .claim-history {
+  list-style: none;
+  margin: 5px 0 0;
+  padding: 0;
+}
+.claim-history li {
+  display: grid;
+  grid-template-columns: minmax(7.5em, max-content) 1fr;
+  gap: 6px 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--ws-line);
+}
+.claim-history time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.claim-history strong {
+  font-weight: 550;
+}
+.output-ui .claim-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 34px 16px;
+  text-align: center;
+  color: var(--ws-muted);
+}
+.claim-empty svg {
+  font-size: 23px;
+}
+.output-ui .claim-inbox > nav.ws-actions,
+.output-ui .catalogue-list > nav.ws-actions {
+  padding: 12px 20px;
+}
+.output-ui .claim-inbox > button {
+  margin: 10px 20px 16px;
+}
+.output-ui .claim-disclosure {
+  padding: 0;
+}
+.claim-disclosure > summary {
+  padding: 14px 20px;
+}
+.claim-disclosure[open] > summary {
+  border-bottom: 1px solid var(--ws-line);
+}
+.claim-disclosure > :not(summary) {
+  margin-inline: 20px;
+}
+.claim-disclosure > :last-child:not(summary) {
+  margin-bottom: 18px;
+}
+.output-ui .claim-disclosure form.policy-form {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+.output-ui .policy-visibility,
+.policy-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.policy-visibility label {
+  align-items: flex-start;
+}
+.policy-visibility small {
+  display: block;
+  color: var(--ws-muted);
+  margin-top: 2px;
+}
+.policy-group h4 {
+  font-size: 16px;
+}
+.policy-group > button,
+.policy-group > .output-search {
+  justify-self: start;
+}
+.output-ui .policy-stage {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.output-ui .identity-options {
+  display: block;
+  grid-column: 1 / -1;
+}
+.identity-options small {
+  color: var(--ws-muted);
+}
+.identity-options > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+}
+.policy-save {
+  padding-top: 12px;
+  border-top: 1px solid var(--ws-line);
+}
+.output-search {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.output-search label {
+  flex: 1 1 14em;
+}
+.nomination-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+.claim-dialog {
+  margin: auto;
+  width: min(34rem, 92vw);
+  max-height: 85dvh;
+  overflow: auto;
+}
+.claim-dialog::backdrop {
+  background: #152d4c60;
+}
+.output-ui dialog.claim-dialog form {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container output-workspace (max-width: 640px) {
+  .output-ui nav.claim-scopes {
+    display: none;
+  }
+  .inbox-heading:has(.scope-picker) h3 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .output-ui label.scope-picker {
+    display: grid;
+    gap: 2px;
+    flex: 1 1 10rem;
+    min-width: 0;
+    color: var(--ws-muted);
+    font-size: 12px;
+  }
+  .output-ui .scope-picker select {
+    font-size: 14px;
+  }
+  .inbox-heading:has(.scope-picker) {
+    align-items: end;
+  }
+  .inbox-heading {
+    padding: 12px 16px;
+  }
+  .output-ui .record-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .output-ui .record-heading :is(h2, h4) {
+    flex: auto;
+  }
+  .detail-grid,
+  .output-ui .policy-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-grid section + section {
+    border-top: 1px solid var(--ws-line);
+    padding-top: 8px;
+  }
+  .claim-history li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claim-disclosure > :not(summary) {
+    margin-inline: 14px;
+  }
+}
+.output-ui .unit-desk,
+.output-ui .delegations[open] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.output-ui .unit-desk section + section {
+  border-top: 1px solid var(--ws-line);
+  padding-top: 12px;
+}
+.output-ui .unit-assist {
+  margin-top: 12px;
+}
+.output-ui .delegations {
+  padding: 12px;
+  border: 1px solid var(--ws-line);
+  border-radius: 8px;
+}
+.claim-status[data-status='unit_verified'] {
+  background: #eaf0fc;
+  color: #304d79;
+}
+.claim-record .record-heading { align-items: flex-start; flex-direction: column; gap: 6px; }
+.output-ui .claim-record .record-heading h4 { flex: auto; }
+.claim-record .byline-pair { padding-inline-start: 12px; border-inline-start: 2px solid var(--ws-line); }
+.claim-inbox .claim-record:focus-within { background: var(--scholar-primary-light); }
+.claim-status[data-status='correctionPending'] {
+  background: #fff4dd;
+  color: #81500b;
+}

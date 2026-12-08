@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest'
-import { layoutReviewFlow, type ReviewFlowStage } from '@/utils/review-flow'
+import { layoutReviewFlow, isCompactReviewPath, type ReviewFlowStage } from '@/utils/review-flow'
 
 const stage = (id: string, tasks: string[]): ReviewFlowStage => ({ id, label: id, status: 'pending', detail: '', tasks: tasks.map(id => ({ id, label: id, detail: '', status: 'pending', selectable: true })) })
+it('groups short sequential paths without hiding parallel approvals or longer chains', () => {
+  expect(isCompactReviewPath([stage('unit', ['a']), stage('library', ['b'])])).toBe(true)
+  expect(isCompactReviewPath([stage('unit', ['a', 'b'])])).toBe(false)
+  expect(isCompactReviewPath(Array.from({ length: 4 }, (_, i) => stage(String(i), [])))).toBe(false)
+  expect(isCompactReviewPath([])).toBe(false)
+  expect(isCompactReviewPath([{ ...stage('partial', ['a']), partial: true }])).toBe(false)
+})
 it('lays out parallel tasks with a join before the next sequential stage', () => {
   const { nodes, edges } = layoutReviewFlow([stage('authors', ['a', 'b']), stage('library', ['role'])])
   const position = (id: string) => nodes.find(node => node.id === id)!.position

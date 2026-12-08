@@ -53,7 +53,7 @@
       <a-select v-else v-model="sourceId" :aria-labelledby="uid + '-source-label'"
         :placeholder="ui('sourcePlaceholder')" :options="sourceOptions" />
     </div>
-    <fieldset v-else class="scope-picker">
+    <fieldset v-else-if="mode==='imports'" class="scope-picker">
       <legend>{{ $t('adminInstitutionContent.credentialScopesLabel') }}</legend>
       <a-checkbox-group v-model="chosenScopes" class="scope-options">
         <a-checkbox v-for="scope in importScopes" :key="scope" :value="scope">
@@ -90,7 +90,7 @@ const emit = defineEmits<{ submit: [payload: Payload] }>()
 const { t } = useI18n()
 const ui = (key: string, args: Record<string, string> = {}): string => t('adminInstitutionContent.credentialSetup.' + key, args)
 const uid = useId()
-const purposes = ['report', 'directory', 'imports'] as const
+const purposes = ['report', 'directory', 'imports','suggest'] as const
 const mode = ref<typeof purposes[number]>('report')
 const importScopes = ['papers:import', 'scholars:import', 'imports:read'] as const
 const scopeLabels = { 'papers:import': 'papersImport', 'scholars:import': 'scholarsImport', 'imports:read': 'importsRead' }
@@ -152,6 +152,8 @@ const submit = (): void => {
     emit('submit', { ...base, scopes: ['integrations:report'], reporting: {
       expectedHours: hours.value, ...(linkedId.value ? { directoryCredentialId: linkedId.value } : {}),
     } })
+  } else if (mode.value === 'suggest') {
+    emit('submit', { ...base, scopes:['claims:suggest'] })
   } else if (mode.value === 'directory') {
     emit('submit', { ...base, scopes: ['directory:sync'], directorySourceId: sourceId.value })
   } else {

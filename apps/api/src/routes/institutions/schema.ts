@@ -301,6 +301,7 @@ export const InstitutionOrgStructureResponseSchema = Type.Object({
 
 export const InstitutionApiCredentialScopeSchema = Type.Union([
   Type.Literal('integrations:report'),
+  Type.Literal('claims:suggest'),
   Type.Literal('papers:import'),
   Type.Literal('scholars:import'),
   Type.Literal('imports:read'),

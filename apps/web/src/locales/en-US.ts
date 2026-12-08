@@ -1,10 +1,14 @@
 import connectors from './connectors-en-US'
+import roster from './roster-en-US'
+import outputs from './outputs-en-US'
 import personnel from './personnel-en-US'
 import reviewProgress from './review-progress-en-US'
 import administrators from './administrators-en-US'
 
 const enUS = {
   connectors,
+  roster,
+  outputs,
   delegate: {
     configure: 'Configure roles and review workflows',
     activeMode: 'Current review mode',
@@ -1211,6 +1215,7 @@ const enUS = {
     credentialsTitle: 'System Credentials',
     credentialsSubtitle: 'Give external systems only the access they need. Only institution owners and platform administrators can create, rotate or revoke credentials.',
     credentialSetup: {
+      suggest: 'Candidate suggestions', suggestDesc: 'Deliver candidates to the claim inbox only; cannot confirm authors, review, or release files.', suggestExample: 'e.g. {institution} bibliography · candidate suggestions',
       purpose: 'Choose a purpose',
       report: 'Report connection status',
       directory: 'Sync a personnel directory',
@@ -1260,6 +1265,7 @@ const enUS = {
     credentialExpiryLabel: 'Validity (Days)',
     credentialScopesLabel: 'Scopes',
     credentialScopeDescriptions: {
+      claimSuggest: 'Suggest a candidate only (cannot accept, review or publish)',
       papersImport: 'Import papers',
       scholarsImport: 'Import scholars',
       importsRead: 'Read import results',

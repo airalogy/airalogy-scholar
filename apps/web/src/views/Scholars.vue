@@ -4,7 +4,7 @@
       <p class="directory-kicker">{{ t('scholars.kicker') }}</p>
       <h1>{{ t('scholars.title') }}</h1>
       <p class="directory-intro">{{ t('scholars.intro') }}</p>
-      <form class="directory-search" role="search" @submit.prevent="search">
+      <form v-if="!data?.requiresLogin" class="directory-search" role="search" @submit.prevent="search">
         <label for="scholar-search" class="sr-only">{{ t('scholars.searchPlaceholder') }}</label>
         <input
           id="scholar-search"
@@ -20,6 +20,8 @@
     </header>
 
     <div ref="layout" class="directory-layout" :class="{ 'directory-compact': compact }">
+      <section v-if="data?.requiresLogin" class="directory-state login-state"><p role="status">{{ t('roster.loginHint') }}</p><button type="button" @click="openLogin">{{ t('roster.login') }}</button></section>
+      <template v-else>
       <aside :aria-label="t('scholars.filters')">
         <ScholarDirectoryFilters
           :compact="compact"
@@ -72,6 +74,13 @@
         </nav>
 
         <div ref="resultsToolbar" class="results-toolbar" tabindex="-1">
+          <label v-if="data?.facets.groups?.length || state.group" class="sort-control">
+            {{ t('roster.identity') }}
+            <select :value="state.group||''" @change="update({group:($event.target as HTMLSelectElement).value})">
+              <option value="">{{ t('common.all') }}</option>
+              <option v-for="g in data?.facets.groups" :key="g.key" :value="g.key">{{ locale.startsWith('zh') ? g.zh : g.en }}</option>
+            </select>
+          </label>
           <p class="result-count" role="status" aria-live="polite">
             {{
               loading
@@ -163,13 +172,15 @@
           </button>
         </nav>
       </section>
+      </template>
     </div>
   </main>
   <RagChatFloat v-if="features.aiChat && isLoggedIn" />
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import RagChatFloat from '@/components/RagChatFloat.vue'
 import ScholarDirectoryCard from '@/components/scholars/ScholarDirectoryCard.vue'
@@ -181,6 +192,8 @@ import { useScholarDirectory, type DirectoryState } from '@/composables/useSchol
 const { t, locale } = useI18n()
 const { features, paperLibrary } = usePublicConfig()
 const { isLoggedIn } = useAuth()
+const route=useRoute()
+const openLogin=():void=>{window.dispatchEvent(new CustomEvent('auth:open-login',{detail:{returnTo:route.fullPath}}))}
 const institutionSlug = computed(() => paperLibrary.value.fixedInstitutionSlug)
 const {
   state,
@@ -198,6 +211,7 @@ const {
   search,
   reset,
 } = useScholarDirectory(institutionSlug)
+watch(isLoggedIn,()=>{data.value=null;void refresh()})
 const alphabet = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 // Measure the space left after the application sidebar, not the browser viewport.
 const layout = ref<HTMLElement | null>(null)
@@ -268,6 +282,7 @@ const changePage = async (page: number): Promise<void> => {
 </script>
 
 <style scoped>
+.login-state{grid-column:1/-1}
 .scholars-page {
   max-width: 1280px;
   margin: 0 auto;

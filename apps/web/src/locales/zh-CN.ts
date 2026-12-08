@@ -1,10 +1,14 @@
 import connectors from './connectors-zh-CN'
+import roster from './roster-zh-CN'
+import outputs from './outputs-zh-CN'
 import personnel from './personnel-zh-CN'
 import reviewProgress from './review-progress-zh-CN'
 import administrators from './administrators-zh-CN'
 
 const zhCN = {
   connectors,
+  roster,
+  outputs,
   delegate: {
     configure: '配置角色与其他审核方式',
     activeMode: '当前审核方式',
@@ -1067,7 +1071,7 @@ const zhCN = {
     sourceFallback: '未填写来源',
   },
   adminPapers: {
-    title: '后台管理',
+    title: '论文审核',
     subtitle: '用于审核上传论文，确认后进入公共论文库。',
     searchPlaceholder: '搜索论文标题、摘要或 DOI',
     empty: '当前条件下没有论文',
@@ -1211,6 +1215,7 @@ const zhCN = {
     credentialsTitle: '系统凭证',
     credentialsSubtitle: '为外部系统分配所需权限。仅机构所有者和平台管理员可以创建、轮换或撤销凭证。',
     credentialSetup: {
+      suggest: '候选成果推荐', suggestDesc: '仅向人员认领箱投递候选，不确认署名，不审批或开放全文。', suggestExample: '例如：{institution}书目系统 · 待认领成果',
       purpose: '选择凭证用途',
       report: '仅上报接口状态',
       directory: '同步人员目录',
@@ -1260,6 +1265,7 @@ const zhCN = {
     credentialExpiryLabel: '有效期（天）',
     credentialScopesLabel: '权限范围',
     credentialScopeDescriptions: {
+      claimSuggest: '仅推荐候选成果（不能认领、审批或发布）',
       papersImport: '导入论文',
       scholarsImport: '导入学者',
       importsRead: '读取导入结果',

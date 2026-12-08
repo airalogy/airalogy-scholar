@@ -2,6 +2,8 @@ import { apiClient } from './client'
 import { isDevAuthBypassEnabled } from '@/utils/devAuth'
 
 export interface ScholarDirectoryItem {
+  labels?: DirectoryBadge[]
+  personProfile?: boolean
   id: string
   name: string
   avatar: string | null
@@ -20,13 +22,17 @@ export interface ScholarDirectoryUnit {
   count: number
 }
 
+export interface DirectoryBadge { key:string; zh:string; en:string }
+
 export interface ScholarDirectoryData {
+  requiresLogin?: boolean
   items: ScholarDirectoryItem[]
   total: number
   page: number
   limit: number
   nameOrder: 'pinyin' | 'unicode'
   facets: {
+    groups?: DirectoryBadge[]
     units: ScholarDirectoryUnit[]
     subjects: ScholarSubjectFacet[]
     letters: Array<{ letter: string; count: number }>
@@ -34,6 +40,7 @@ export interface ScholarDirectoryData {
 }
 
 export interface ScholarDirectoryQuery {
+  group?: string
   q?: string
   unit?: string
   subject_id?: string

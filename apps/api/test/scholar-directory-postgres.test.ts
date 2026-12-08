@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { exerciseRoster } from './helpers/roster-integration'
 import { after, before, describe, test } from 'node:test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -419,8 +420,10 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.deepEqual(Object.keys(result.items[0]).sort(), [
       'avatar',
       'id',
+      'labels',
       'letter',
       'name',
+      'personProfile',
       'research',
       'summary',
       'title',
@@ -757,4 +760,6 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await report(endpoint, payload)).statusCode, 401)
     assert.equal((await list(admin)).json().data.items[0].credentialStatus, 'revoked')
   })
+  test('roster: preview, scope, verified works, batch selection and no source writes', async () =>
+    exerciseRoster(app, prisma, institutionId))
 })

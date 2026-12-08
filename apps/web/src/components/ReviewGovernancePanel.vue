@@ -7,16 +7,18 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="busy" role="status">{{ $t('common.loading') }}</p>
     <template v-if="state">
-      <section v-if="state.modes?.length" class="ws-card">
+      <section v-if="state.modes?.length" class="ws-card active-review-modes">
         <h3>{{ t('delegate.activeMode') }}</h3>
         <p class="ws-note">{{ t('delegate.modeHint') }}</p>
-        <div v-for="item in state.modes" :key="item.contentType" class="ws-row mode-row">
+        <div class="mode-grid">
+          <div v-for="item in state.modes" :key="item.contentType" class="ws-row mode-row">
           <div><strong>{{ t(item.contentType === 'paper' ? 'governance.paper' : 'governance.thesis') }}</strong>
             <p>{{ t('delegate.' + item.mode) }} · {{ t('delegate.pending', { count: item.pending }) }}</p>
           </div>
           <router-link class="ws-tool" :to="item.mode === 'governed' ? '/reviews' : item.contentType === 'paper' ? '/admin/papers?status=pending_review' : '/admin/theses'">
             {{ t(item.mode === 'governed' ? 'governance.tasks' : item.contentType === 'paper' ? 'delegate.queue' : 'governance.thesis') }}
           </router-link>
+          </div>
         </div>
       </section>
       <details class="ws-card mode-settings">

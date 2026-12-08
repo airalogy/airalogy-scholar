@@ -21,9 +21,11 @@ import { ScholarDirectoryQuerySchema, ScholarDirectoryResponseSchema } from './s
 import { getScholarDirectory } from './service.directory'
 
 import profileRoutes from './profile.routes'
+import { directoryViewer, rosterProfileRoutes } from './roster-profile'
 
 const scholarTimelineRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   await fastify.register(profileRoutes)
+  await fastify.register(rosterProfileRoutes)
   fastify.get(
     '/directory',
     {
@@ -34,7 +36,10 @@ const scholarTimelineRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
         response: { 200: ScholarDirectoryResponseSchema },
       },
     },
-    async (request) => getScholarDirectory(fastify, request.query),
+    async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      return getScholarDirectory(fastify, request.query, await directoryViewer(fastify, request))
+    },
   )
 
   fastify.get(

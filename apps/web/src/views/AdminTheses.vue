@@ -410,6 +410,11 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .remove-btn { border: 0; background: transparent; color: #b42318; font-size: 22px; cursor: pointer; }
 .workflow-step > :is(input, select), .institution-bar select { min-width: 0; max-width: 100%; }
 .review-actions, .workflow-actions, .institution-bar label { flex-wrap: wrap; }
+.admin-page { container: thesis-console / inline-size; }
+@container thesis-console (max-width: 860px) {
+  .admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .panel-state--large { padding: 34px 18px; }
+}
 @media (max-width: 900px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); }
   .workflow-step { grid-template-columns: 34px minmax(0, 1fr) auto; }

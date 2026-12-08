@@ -167,6 +167,17 @@ export const executeNextReviewChange = async (fastify: FastifyInstance): Promise
         if (!Check(ApprovedReviewChangeSchema, request.payload))
           throw new Error('Invalid approved change')
         const change = request.payload as ApprovedReviewChange
+        if (change.kind === 'attribution' && change.action === 'bind') {
+          const source = await tx.institution_output_candidates.findUnique({
+            where: { changeId: request.id },
+          })
+          if (
+            source &&
+            (source.status !== 'forwarded' ||
+              ['open', 'formal', 'removed'].includes(source.correction ?? ''))
+          )
+            throw new Error('Resolve the author objection before binding')
+        }
         if (request.subjectType === 'paper') await applyPaperChange(tx, request, current, change)
         else {
           if (change.kind === 'bibliography')
@@ -177,6 +188,25 @@ export const executeNextReviewChange = async (fastify: FastifyInstance): Promise
           where: { id: request.id },
           data: { status: 'applied', appliedAt: new Date(), error: null },
         })
+        if (change.kind === 'attribution' && change.action === 'bind')
+          await tx.institution_output_candidates.updateMany({
+            where: {
+              institutionId: request.institutionId,
+              changeId: request.id,
+              status: 'forwarded',
+            },
+            data: { status: 'confirmed', revision: { increment: 1 } },
+          })
+        if (change.kind === 'attribution' && change.action === 'unbind') {
+          await tx.institution_output_candidates.updateMany({
+            where: {
+              institutionId: request.institutionId,
+              correctionChangeId: request.id,
+              correction: 'formal',
+            },
+            data: { status: 'corrected', correction: 'removed', revision: { increment: 1 } },
+          })
+        }
         await tx.content_review_rounds.updateMany({
           where: { caseId: request.caseId, status: 'approved' },
           data: { executionStatus: 'applied', completedAt: new Date() },

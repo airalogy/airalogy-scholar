@@ -22,6 +22,7 @@ const resolveNameCollation = async (fastify: FastifyInstance): Promise<string> =
 export const getScholarDirectory = async (
   fastify: FastifyInstance,
   query: ScholarDirectoryQuery,
+  authenticated = false,
 ): Promise<{ code: 0; data: ScholarDirectoryData }> => {
   const institutionId = await resolveScholarScopeInstitutionId(fastify, query.institution_slug)
   if (!institutionId) throw fastify.httpErrors.notFound('Institution not found')
@@ -49,13 +50,18 @@ export const getScholarDirectory = async (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(units)}::jsonb)
         AS n(id text, name text, kind text, parent_id text, ancestors jsonb, matchable boolean)
     ),
-    scoped AS MATERIALIZED (
-      SELECT s.id, s.name, s.avatar, b.title, b.college, b.bio, b.research_directions, b."unitKeys",
+    visible AS MATERIALIZED (
+      SELECT coalesce(s.id,r.id) AS id, coalesce(s.name,r.name) AS name,s.avatar,b.title,b.college,b.bio,b.research_directions,b."unitKeys",
+        r."scholarId" IS NULL AS person_profile,r.labels,
         CASE WHEN upper(trim(s.letter_index)) ~ '^[A-Z]$' THEN upper(trim(s.letter_index))
-          WHEN upper(left(trim(s.name), 1)) ~ '^[A-Z]$' THEN upper(left(trim(s.name), 1))
+          WHEN upper(left(trim(coalesce(s.name,r.name)), 1)) ~ '^[A-Z]$' THEN upper(left(trim(coalesce(s.name,r.name)), 1))
           ELSE '#' END AS letter
-      FROM scholars s
-      JOIN institution_scholar_public_basics b ON b."scholarId"=s.id AND b."institutionId"=${institutionId}::uuid
+      FROM roster_display r LEFT JOIN scholars s ON s.id=r."scholarId"
+      LEFT JOIN institution_scholar_public_basics b ON b."scholarId"=s.id AND b."institutionId"=r."institutionId"
+      WHERE r."institutionId"=${institutionId}::uuid AND r.listed
+        AND (coalesce(r.policy->>'audience','site')='site' OR ${authenticated})
+    ), scoped AS MATERIALIZED (
+      SELECT * FROM visible v WHERE (${query.group ?? ''}='' OR EXISTS (SELECT FROM jsonb_array_elements(v.labels) l WHERE l->>'key'=${query.group ?? ''}))
     ),
     affiliations AS MATERIALIZED (
       SELECT DISTINCT s.id AS scholar_id,
@@ -90,7 +96,7 @@ export const getScholarDirectory = async (
     ),
     subject_members AS MATERIALIZED (
       SELECT DISTINCT ss."scholarId" AS scholar_id, t.ancestor AS id
-      FROM scholar_subjects ss JOIN scoped s ON s.id = ss."scholarId"
+      FROM scholar_subjects ss JOIN scoped s ON NOT s.person_profile AND s.id = ss."scholarId"
         JOIN subject_tree t ON t.descendant = ss."subjectId"
     ),
     searched AS MATERIALIZED (
@@ -122,9 +128,11 @@ export const getScholarDirectory = async (
     )
     SELECT jsonb_build_object(
       'total', paging.total, 'page', paging.page, 'limit', ${limit}::integer,
+      'requiresLogin',NOT ${authenticated} AND EXISTS (SELECT FROM institution_roster_settings WHERE "institutionId"=${institutionId}::uuid AND policy->>'audience'='authenticated'),
       'nameOrder', ${collation === 'C' ? 'unicode' : 'pinyin'}::text,
       'items', coalesce((SELECT jsonb_agg(jsonb_build_object(
         'id', s.id, 'name', s.name, 'avatar', s.avatar, 'title', s.title, 'letter', s.letter,
+        'labels',s.labels,'personProfile',s.person_profile,
         'summary', left(coalesce(s.bio, ''), 240),
         'research', coalesce((SELECT jsonb_agg(r.name ORDER BY r.ordinal) FROM (
           SELECT left(trim(item->>'name'), 120) AS name, ordinal FROM jsonb_array_elements(
@@ -136,6 +144,7 @@ export const getScholarDirectory = async (
           FROM affiliations a WHERE a.scholar_id = s.id AND a.id <> 'unassigned'), '[]'::jsonb)
       ) ORDER BY s.ordinal) FROM paged s), '[]'::jsonb),
       'facets', jsonb_build_object(
+        'groups',coalesce((SELECT jsonb_agg(g ORDER BY g->>'key') FROM (SELECT DISTINCT g FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.labels) g) groups),'[]'::jsonb),
         'units', coalesce((SELECT jsonb_agg(jsonb_build_object(
           'id', u.id, 'name', u.name, 'kind', u.kind, 'parentId', u.parent_id,
           'count', (SELECT count(*) FROM searched s WHERE s.subject_match AND s.letter_match

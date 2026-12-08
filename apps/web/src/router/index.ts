@@ -258,6 +258,12 @@ export const appRoutes: RouteRecordRaw[] = [
     meta: { allowAnonymous: true, publicContent: true },
   },
   {
+    path: '/scholars/people/:id',
+    name: 'DirectoryPerson',
+    component: () => import('../views/DirectoryPerson.vue'),
+    meta: { allowAnonymous: true, publicContent: true },
+  },
+  {
     path: '/scholars/:id',
     name: 'ScholarDetail',
     component: () => import('../views/ScholarDetail.vue'),
@@ -290,6 +296,8 @@ export const appRoutes: RouteRecordRaw[] = [
   },
   ...adminRoutes,
   { path: '/reviews', name: 'MyReviewTasks', component: () => import('../views/MyReviewTasks.vue') },
+  { path: '/reviews/output-claims', name: 'MyOutputClaims', component: () => import('../views/MyOutputClaims.vue') },
+  { path: '/institutions/:slug/output-catalogue', name:'OutputCatalogue', component:()=>import('../views/OutputCatalogue.vue'), meta:{allowAnonymous:true,publicContent:true} },
   { path: '/reviews/tasks/:taskId', name: 'ReviewTaskDetail', component: () => import('../views/ReviewTaskDetail.vue') },
   { path: '/reviews/cases/:caseId', name: 'ReviewProgress', component: () => import('../views/ReviewProgress.vue') },
   {

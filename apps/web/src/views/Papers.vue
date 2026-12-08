@@ -9,6 +9,7 @@
         <h1>{{ pageTitle }}</h1>
         <p>{{ pageSubtitle }}</p>
       </header>
+      <OutputCatalogueLink v-if="isLibraryHome && siteConfig?.institution?.slug" :slug="siteConfig.institution.slug" />
       <form role="search" :aria-label="$t('paperLibrary.publications')" @submit.prevent="applyFilters">
         <div class="papers-search-row">
           <input v-model="queryText" class="papers-search-input" type="search"
@@ -159,6 +160,7 @@ import { Message } from '@arco-design/web-vue'
 import { IconBookmark } from '@arco-design/web-vue/es/icon'
 import { useI18n } from 'vue-i18n'
 import PaperInfoCard from '@/components/PaperInfoCard.vue'
+import OutputCatalogueLink from '@/components/OutputCatalogueLink.vue'
 import PaperLibraryNavigation from '@/components/PaperLibraryNavigation.vue'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import {
@@ -181,7 +183,7 @@ import { hasPublishYear } from '@/utils/papers'
 const pageSize = 10
 const route = useRoute()
 const router = useRouter()
-const { features } = usePublicConfig()
+const { features, publicConfig: siteConfig } = usePublicConfig()
 const isLibraryHome = computed(() => ['Papers', 'InstitutionPapers'].includes(String(route.name)))
 const { t, locale } = useI18n()
 const { isLoggedIn, token } = useAuth()

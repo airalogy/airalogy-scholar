@@ -1,5 +1,5 @@
 <template>
-  <div class="scholar-workspace">
+  <div class="scholar-workspace review-workspace">
     <div class="ws-container ws-stack review-detail">
       <nav class="ws-crumbs" :aria-label="$t('workspace.breadcrumb')">
         <router-link to="/reviews">← {{ $t('governance.myReviews') }}</router-link>
@@ -11,7 +11,7 @@
         <header class="ws-header">
           <div>
             <h1>{{ task.material.title || $t('governance.reviewMaterial') }}</h1>
-            <p>{{ task.stage }} · {{ $t('governance.round', { number: task.round }) }}</p>
+            <p class="review-meta"><strong>{{ task.stage }}</strong><span>{{ $t('governance.round', { number: task.round }) }}</span></p>
           </div>
           <router-link class="ws-tool" :to="`/reviews/cases/${task.caseId}`">{{ $t('reviewProgress.open') }}</router-link>
         </header>
@@ -48,7 +48,8 @@
           </div>
         </section>
 
-        <section v-if="task.canAct" class="ws-card">
+        <section v-if="task.canAct" class="ws-card decision-card">
+          <h2>{{ t('reviewProgress.decision') }}</h2>
           <form @submit.prevent="decide('approve')">
             <label for="review-notes">{{ $t('governance.notes') }}
               <textarea id="review-notes" v-model="notes" maxlength="2000" rows="4" />
@@ -74,6 +75,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import '@/theme/workspace.css'
+import '@/theme/review-workspace.css'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { loadReviewTask, governancePost, type ReviewTaskDetail } from '@/api/governance'

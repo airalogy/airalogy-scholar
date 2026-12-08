@@ -198,6 +198,7 @@ const sections = computed((): WorkspaceSection[] => {
         institutionLinks.push(workspaceLink('governance', governancePath(institution.slug), 'governance.title', 'workspace.governanceHint'))
       }
       institutionLinks.push(
+        workspaceLink('roster', governancePath(institution.slug) + '?tab=people', 'roster.title', 'roster.hint'),
         workspaceLink('connections', governancePath(institution.slug, true), 'connectors.title', 'workspace.connectionsHint'),
         workspaceLink('members', basePath + '/members', 'adminHome.enterInstitutionMembers', 'adminHome.membersDescription'),
         workspaceLink('institution-subjects', '/admin/academic-subjects?institution=' + encodeURIComponent(institution.slug), 'adminHome.enterInstitutionSubjects', 'adminHome.institutionSubjectsDescription'),

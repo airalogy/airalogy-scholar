@@ -73,6 +73,23 @@ export const canActOnTask = async (
     where: { institutionId_userId: { institutionId, userId } },
   })
   if (!person || !(await personAdmitted(tx, institutionId, person.id))) return false
+  const step = await tx.content_review_step_instances.findUnique({
+    where: { id: task.stepId },
+    select: { review_case: { select: { content_type: true, subjectId: true, submittedBy: true } } },
+  })
+  if (step?.review_case.content_type === 'change_request') {
+    const challenged = await tx.institution_output_candidates.findUnique({
+      where: { correctionChangeId: step.review_case.subjectId },
+    })
+    if (
+      challenged &&
+      (challenged.unitVerifierId === userId ||
+        (challenged.history as unknown as Array<{ actor: string; action: string }>).some(
+          (e) => e.actor === userId && e.action === 'approve',
+        ))
+    )
+      return false
+  }
   if (task.assignedPersonId && task.assignedPersonId !== person.id) return false
   if (task.kind === 'author') return task.personId === person.id
   if (task.kind === 'relationship') {
@@ -97,10 +114,6 @@ export const canActOnTask = async (
       return false
   }
   if (!task.role) return false
-  const step = await tx.content_review_step_instances.findUnique({
-    where: { id: task.stepId },
-    select: { review_case: { select: { submittedBy: true } } },
-  })
   if (step?.review_case.submittedBy === userId) return false
   const eligible = await eligibleGrantPeople(tx, institutionId, task.role, task.nodeId)
   return eligible.some((item) => item.id === person.id)

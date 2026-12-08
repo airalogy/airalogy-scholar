@@ -3,7 +3,7 @@
     <div class="admin-container">
       <div class="admin-header">
         <div>
-          <div class="admin-eyebrow">Paper Review Console</div>
+          <div class="admin-eyebrow">{{ $t('adminHome.title') }}</div>
           <h1 class="admin-title">{{ $t('adminPapers.title') }}</h1>
           <p class="admin-subtitle">{{ $t('adminPapers.subtitle') }}</p>
         </div>
@@ -16,23 +16,23 @@
         <button v-else type="button" @click="openPending">{{ t('delegate.queue') }}</button>
       </section>
       <div class="admin-stats-grid">
-        <button class="admin-stat-card" type="button" @click="setStatusFilter('draft')">
+        <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'draft'" @click="setStatusFilter('draft')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.draft') }}</div>
           <div class="admin-stat-value">{{ statusTotals.draft }}</div>
         </button>
-        <button class="admin-stat-card" type="button" @click="setStatusFilter('pending_review')">
+        <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'pending_review'" @click="setStatusFilter('pending_review')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.pendingReview') }}</div>
           <div class="admin-stat-value">{{ statusTotals.pending_review }}</div>
         </button>
-        <button class="admin-stat-card" type="button" @click="setStatusFilter('changes_requested')">
+        <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'changes_requested'" @click="setStatusFilter('changes_requested')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.changesRequested') }}</div>
           <div class="admin-stat-value">{{ statusTotals.changes_requested }}</div>
         </button>
-        <button class="admin-stat-card" type="button" @click="setStatusFilter('approved')">
+        <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'approved'" @click="setStatusFilter('approved')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.approved') }}</div>
           <div class="admin-stat-value">{{ statusTotals.approved }}</div>
         </button>
-        <button class="admin-stat-card" type="button" @click="setStatusFilter('archived')">
+        <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'archived'" @click="setStatusFilter('archived')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.archived') }}</div>
           <div class="admin-stat-value">{{ statusTotals.archived }}</div>
         </button>
@@ -597,7 +597,13 @@ const submitReview = async (): Promise<void> => {
 
 @media (max-width: 960px)
   .admin-stats-grid
-    grid-template-columns: 1fr
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 98px), 1fr))
+    gap: 8px
+  .admin-stat-card
+    padding: 10px 12px
+    min-height: 0
+  .admin-stat-value
+    font-size: 22px
 
   .admin-card-head
     flex-direction: column
@@ -608,7 +614,17 @@ const submitReview = async (): Promise<void> => {
 
   .admin-search
     width: 100%
+    :deep(.arco-input-wrapper)
+      flex: 1 1 0
+      min-width: 0
+  .admin-search-btn
+    flex: 0 0 auto
+    white-space: nowrap
 
   .admin-card
     padding: 18px
+
+.admin-stat-card[aria-pressed='true']
+  border-color: var(--scholar-primary)
+  background: var(--scholar-primary-light)
 </style>

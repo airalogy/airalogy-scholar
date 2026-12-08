@@ -22,6 +22,8 @@ import { participantCandidates } from '../src/review/participants'
 import { manageChecks, takeHealthCheck } from '../src/integrations/connectors/control'
 import { saveReport, listConnectors } from '../src/integrations/connectors/service'
 import { reviewMode } from '../src/review/configuration'
+import { outputRoutes } from '../src/routes/v1/institutions/routes.output-claims'
+import { exerciseOutputClaims } from './helpers/output-claims'
 import { Check } from 'typebox/value'
 import { DirectoryRowSchema } from '../src/directory/schema'
 import { exceedsDeactivationLimit } from '../src/directory/policy'
@@ -129,6 +131,7 @@ const fixture = async (t: TestContext) => {
   await app.register(administratorRoutes, { prefix: '/v1/institutions' })
   await app.register(institutionRoutes, { prefix: '/institutions' })
   await app.register(reviewGovernanceRoutes, { prefix: '/v1/institutions' })
+  await app.register(outputRoutes, { prefix: '/v1/institutions' })
   await app.register(reviewRoutes, { prefix: '/v1/reviews' })
   await app.register(intakeRoutes, { prefix: '/v1/papers' })
   await app.ready()
@@ -2211,6 +2214,9 @@ describe(
       assert.equal(denied.statusCode, 403, denied.body)
     })
 
+    test('output lifecycle across two institutions: suggestion, waiver, independent review, dispute, restricted catalogue and formal final', async (t) => {
+      await exerciseOutputClaims(prisma, await fixture(t), await fixture(t))
+    })
     test('parallel author tasks require every author; final grant revocation, versioning and outbox are enforced', async (t) => {
       const f = await fixture(t)
       await f.sync([personRow('AUTHOR-A'), personRow('AUTHOR-B'), personRow('LIBRARY')])

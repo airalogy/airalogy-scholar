@@ -215,7 +215,7 @@
   font-weight: 650;
 }
 .scholar-workspace
-  :is(button, .ws-tool):not(.ws-tabs > *, .person-results button, [class*='arco-']) {
+  :is(button, .ws-tool):not(.ws-tabs > *, .ws-text-action, .person-results button, [class*='arco-']) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -230,7 +230,7 @@
   font-weight: 550;
   cursor: pointer;
 }
-.scholar-workspace button:not(:disabled, .ws-tabs > *, [class*='arco-']):hover,
+.scholar-workspace button:not(:disabled, .ws-tabs > *, .ws-text-action, [class*='arco-']):hover,
 .scholar-workspace .ws-tool:hover {
   background: var(--ws-soft);
   border-color: var(--ws-accent);
@@ -246,6 +246,22 @@
 .scholar-workspace button:disabled {
   opacity: 0.52;
   cursor: not-allowed;
+}
+.scholar-workspace .ws-text-action {
+  min-height: 36px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ws-accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.scholar-workspace .ws-text-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 .scholar-workspace :is(a, button, input, textarea, select, summary):focus-visible {
   outline: 3px solid var(--ws-accent);

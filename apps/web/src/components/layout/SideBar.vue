@@ -585,8 +585,8 @@ const isPaperRouteActive = (): boolean => {
     width: min(300px, 84vw)
     transform: translateX(-100%)
     transition: transform 0.2s ease
-    box-shadow: 12px 0 32px rgba(15, 23, 42, 0.16)
 
   .sidebar--mobile-open
     transform: translateX(0)
+    box-shadow: 12px 0 32px rgba(15, 23, 42, 0.16)
 </style>

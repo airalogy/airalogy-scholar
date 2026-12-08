@@ -1,6 +1,6 @@
 <template>
   <section class="progress-panel">
-    <div class="progress-heading"><h1>{{ data?.title || t('reviewProgress.title') }}</h1><a-button :loading="loading" @click="refresh">{{ t('reviewProgress.refresh') }}</a-button></div>
+    <div class="progress-heading"><div><p class="progress-kicker">{{ t('reviewProgress.title') }}</p><h1>{{ data?.title || t('reviewProgress.title') }}</h1></div><a-button :loading="loading" @click="refresh">{{ t('reviewProgress.refresh') }}</a-button></div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <template v-if="data">
@@ -14,12 +14,15 @@
       <template v-else>
         <p v-if="historical" class="historical">{{ t('reviewProgress.historical') }}</p>
         <dl class="round-summary">
-          <dt>{{ t('reviewProgress.status') }}</dt><dd>{{ status(data.round.status) }}</dd>
-          <dt>{{ t('reviewProgress.execution') }}</dt><dd>{{ execution }}</dd>
+          <div><dt>{{ t('reviewProgress.status') }}</dt><dd>{{ status(data.round.status) }}</dd></div>
+          <div v-if="activeStage"><dt>{{ t('reviewProgress.currentStage') }}</dt><dd>{{ activeStage.name }}</dd></div>
+          <div><dt>{{ t('reviewProgress.execution') }}</dt><dd>{{ execution }}</dd></div>
+        </dl>
+        <details class="round-source"><summary>{{ t('reviewProgress.roundInfo') }}</summary><dl class="task-summary">
           <dt>{{ t('reviewProgress.workflow') }}</dt><dd>{{ data.round.workflowName || '—' }}</dd>
           <dt>{{ t('reviewProgress.rule') }}</dt><dd>{{ data.round.ruleName || t('reviewProgress.defaultRule') }}<template v-if="data.round.ruleRevision !== null"> · v{{ data.round.ruleRevision }}</template></dd>
           <dt>{{ t('reviewProgress.version') }}</dt><dd class="version-id">{{ data.round.versionId || '—' }}</dd>
-        </dl>
+        </dl></details>
         <ReviewFlow :stages="flowStages" @select="selectTask" />
         <div v-for="stage in data.round.stages" :key="stage.id" class="stage-extras">
           <p v-if="stage.legacy">{{ stage.name }} · {{ t('reviewProgress.legacy') }}</p>
@@ -31,10 +34,10 @@
       </template>
     </template>
     <a-drawer :visible="selected !== null" :title="t('reviewProgress.details')" :width="'min(480px, 100vw)'" :footer="false" @cancel="selectedId = ''">
-      <template v-if="selected">
-        <h3>{{ taskTitle(selected.task) }}</h3>
+      <div v-if="selected" class="task-sheet">
+        <header><p class="progress-kicker">{{ t('reviewProgress.stage') }}</p><h3>{{ taskTitle(selected.task) }}</h3></header>
         <dl class="task-summary">
-          <dt>{{ t('reviewProgress.stage') }}</dt><dd>{{ selected.stage.name }}</dd>
+          <template v-if="selected.stage.name !== taskTitle(selected.task)"><dt>{{ t('reviewProgress.stage') }}</dt><dd>{{ selected.stage.name }}</dd></template>
           <dt>{{ t('reviewProgress.status') }}</dt><dd>{{ status(selected.task.status) }}</dd>
           <dt>{{ t('reviewProgress.designated') }}</dt><dd>{{ designated(selected.task) }}</dd>
           <dt>{{ t('reviewProgress.actual') }}</dt><dd>{{ selected.task.hasCompletedBy ? selected.task.completedByName || t('reviewProgress.unknownName') : t('reviewProgress.noActor') }}</dd>
@@ -48,9 +51,9 @@
           <h4>{{ t('reviewProgress.candidates') }}</h4><p>{{ t('reviewProgress.candidateCount', { count: selected.task.candidateCount }) }}</p>
           <p v-if="!selected.task.candidateCount" class="warning">{{ t('reviewProgress.noCandidates') }}</p><ul><li v-for="(name, index) in selected.task.candidateNames" :key="index">{{ name }}</li></ul>
         </section>
-        <router-link v-if="selected.task.canAct && !historical" :to="`/reviews/tasks/${selected.task.id}`">{{ t('reviewProgress.act') }}</router-link>
+        <router-link v-if="selected.task.canAct && !historical" class="sheet-action" :to="`/reviews/tasks/${selected.task.id}`">{{ t('reviewProgress.act') }} <span aria-hidden="true">→</span></router-link>
         <h4>{{ t('reviewProgress.taskHistory') }}</h4><ReviewTaskHistory v-if="data?.round" :case-id="caseId" :task-id="selected.task.id" :round-number="data.round.number" />
-      </template>
+      </div>
     </a-drawer>
   </section>
 </template>
@@ -68,6 +71,9 @@ const { t, te, locale } = useI18n()
 const { data, history, nextHistory, loading, paging, error, load, moreHistory, moreRounds, moreTasks } = useReviewProgress(toRef(props, 'caseId'))
 const selectedId = ref('')
 const historical = computed(() => data.value?.round?.number !== data.value?.currentRound)
+const activeStage = computed(() => !historical.value && data.value?.round?.status === 'pending_review'
+  ? data.value.round.stages.find(stage => stage.status === 'pending')
+  : undefined)
 const selected = computed(() => {
   for (const stage of data.value?.round?.stages ?? []) { const task = stage.tasks.find(item => item.id === selectedId.value); if (task) return { stage, task } }
   return null
@@ -87,6 +93,7 @@ const taskDescription = (task: ProgressTask): string => {
 }
 const flowStages = computed<ReviewFlowStage[]>(() => (data.value?.round?.stages ?? []).map(stage => ({
   id: stage.id, label: stage.name, status: stage.status,
+  partial: stage.nextTaskOffset !== null,
   detail: stage.legacy ? t('reviewProgress.legacy') : t('reviewProgress.stageCount', { approved: stage.approvedCount, total: stage.taskCount }),
   tasks: stage.tasks.filter(task => task.kind !== 'cc').map(task => ({ id: task.id, label: taskTitle(task), detail: taskDescription(task), status: task.status, alert: task.overdue ? t('reviewProgress.overdue') : task.exception ? t('reviewProgress.blocked') : undefined, selectable: true })),
 })))
@@ -99,12 +106,29 @@ const refresh = (): void => { selectedId.value = ''; void load(data.value?.round
 .progress-heading, .round-toolbar { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 20px 0; }
 h1 { font-size: 24px; margin: 0; overflow-wrap: anywhere; flex: 1; min-width: min(200px, 100%); }
 h2 { font-size: 18px; }
+.progress-heading > div { min-width: 0; flex: 1; }
+.progress-heading h1 { font-size: clamp(23px, 2.4vw, 32px); line-height: 1.28; }
+.progress-kicker { font-size: 13px; font-weight: 650; color: var(--scholar-primary); margin: 0 0 5px; }
+.round-source { margin: 10px 0 20px; font-size: 13px; }
+.round-source > summary { color: var(--scholar-text-2); cursor: pointer; width: fit-content; padding: 5px 0; }
+.round-source .task-summary { padding: 12px 16px; border-inline-start: 2px solid var(--scholar-divider); }
 .round-toolbar label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 select { padding: 8px 12px; border: 1px solid var(--color-border-3); border-radius: 6px; background: var(--color-bg-2); color: inherit; max-width: 100%; }
 .round-summary, .task-summary { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 16px; line-height: 1.6; }
 dt { color: var(--color-text-3); } dd { margin: 0; overflow-wrap: anywhere; }
 .version-id { font-family: monospace; font-size: 12px; }
-.round-summary { background: var(--color-fill-1); padding: 20px; border-radius: 12px; }
+.progress-panel .round-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); gap: 12px 20px; background: var(--scholar-primary-light); border-radius: 12px; padding: 16px 20px; margin: 0; }
+.round-summary dt { font-size: 12px; color: var(--scholar-text-2); }
+.round-summary dd { margin: 3px 0 0; font-weight: 650; font-size: 16px; }
+.progress-panel .activity { border-top: 1px solid var(--scholar-divider); padding-top: 18px; }
+.activity :deep(.arco-timeline) { margin-top: 16px; }
+.task-sheet { display: grid; gap: 14px; line-height: 1.55; }
+.task-sheet h3 { margin: 0; font-size: 22px; }
+.task-sheet h4 { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--scholar-divider); }
+.task-sheet .task-summary { grid-template-columns: minmax(6.5em, 32%) minmax(0,1fr); margin: 0; padding: 15px; border-radius: 10px; background: #f4f7fa; }
+.sheet-action { justify-self: start; display: inline-flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 14px; border-radius: 8px; background: var(--scholar-primary); color: white; font-weight: 600; }
+.sheet-action:hover { background: var(--scholar-primary-hover); color: white; }
+.sheet-action:focus-visible { outline: 3px solid var(--scholar-primary); outline-offset: 3px; }
 .historical { color: rgb(var(--warning-7)); }
 .warning { color: rgb(var(--danger-6)); overflow-wrap: anywhere; }
 .snapshot-notice { font-size: 12px; color: var(--color-text-3); line-height: 1.7; }

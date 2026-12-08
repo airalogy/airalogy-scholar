@@ -1,5 +1,31 @@
 # Personnel and review handbook
 
+
+## Output claims and publication
+
+Unit assistance is opt-in. In institution claim rules, assign a current member and unit, choosing recommendation only or recommendation and attestation. Delegates can use the unit desk for verified material and active local members. For a name-only match, invite the author. With a traceable source reference, an authorized delegate may attest for the unit without personal acceptance. This creates an inbox entry and counts distinct papers in the unit register; it does not bind a personal byline or release metadata or files. An active directory person without a login account can be included; their inbox becomes available when the account is later linked. No login account is created by attestation. Inactivity is not consent.
+
+An author can decline an invitation without a reason. After acceptance or unit attestation they can request correction in the same inbox. An open objection suspends provisional listing and unit counts, not the official paper. Independent managers review objections; authors see the outcome. Published bindings use formal change review before removal. If no workflow is available the objection stays open. Turning off new claims does not turn off corrections to existing records.
+
+
+Enable claims in **Administration → Personnel and review governance → Output claims**. Nothing is enabled by default. Nominate a specific byline on an institution paper, never the uploader or a person matched only by name. People accept or decline in **My reviews → Output claims**. A self-nomination requires an independent human stage.
+
+Define ordered lab or unit checks for verified identity codes. Select a designated unit or all verified publication units; missing identities or units must be resolved first. A policy waiver is recorded as such, not as human approval. Authorized unit reviewers can verify up to 50 selected items atomically, dispute a candidate or suggest a different institution identifier; the new nominee must confirm. Revoked authority, concurrent changes and conflicting bylines block approval. Policy revisions are attached to nominations; reopening uses the current version. Disabling claims stops processing and listing without changing formal papers.
+
+Track personal, lab, unit, member catalogue and site catalogue states independently of formal review and full-text access. A school may waive unit review on a trusted nomination, while another requires human verification and disables provisional listings. Site listings need both institution opt-in and version-specific owner clearance, respect site login requirements, and expose only title, DOI and publication state. Hiding a listing does not withdraw a published paper. Published attribution changes in governed institutions, withdrawal, restoration and access changes retain formal review and execution.
+
+A dedicated **claims:suggest** credential can POST to `/v1/institutions/:slug/output-claims/suggest` using `doi`, stable byline source key `bylineKey`, active institution identifier `personIdentifier` and an evidence reference in `notes`, or explicit `claimId/authorId/personId` plus `notes`. Submit only known institution papers. Replays return the original nomination; a credential cannot accept, approve or publish. External harvesting and DOI registration are not performed by this endpoint.
+
+## Personnel roster and scholar directory
+
+Open **Administration → Personnel roster**. Each row is a person, not a login account. Filter by name, identity, unit, confirmed works, listing or review flag. Open a name for details without losing your filters. Owners and platform administrators retain their existing correction workflow. Display actions do not change identities, accounts, source records or review authority.
+
+For example, filter for students with confirmed works who are not listed. In **Display settings**, add a Graduate students group, select the relevant master’s, doctoral and general postgraduate codes, and choose **Include with confirmed works**. PI may be a separate, overlapping role. Check labels, audience and existing-profile retention, preview the impact, then confirm. Rules keep working as new papers qualify.
+
+By default existing profiles remain listed and nobody else is automatically added. Only confirmed institution author bindings or existing scholar–paper links to papers approved by this institution count. Names, uploaders and thesis submitters are not authorship evidence. Newly listed people without a scholar profile get a minimal directory profile, not an account. Directory access may be narrower than site access, never broader. Unlisting does not delete an existing independent scholar profile.
+
+For exceptions, select the current page or all filter matches, then include, exclude, return to rules or flag for review. Review flags do not publish people. Preview the affected count before applying. Changes are audited; if the selection or rules change, refresh and preview again. Listing manages people already recorded in Scholar and does not turn on personnel synchronization.
+
 ## Unit submission and library final review
 
 A unit is an organization node, not a mandatory college stage. First open **Review permissions and workflows → Current review mode** to check each material type and the pending count. Example stages are not active settings.

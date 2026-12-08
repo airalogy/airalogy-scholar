@@ -309,6 +309,7 @@ export interface InstitutionImportRecord {
 }
 
 export type InstitutionApiCredentialScope =
+  | 'claims:suggest'
   | 'papers:import'
   | 'scholars:import'
   | 'imports:read'

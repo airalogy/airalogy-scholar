@@ -1,5 +1,7 @@
 export default {
   reviewProgress: {
+    projected: '预计环节', linearHint: '按顺序查看每个环节。点开任务，可查看处理人及记录。',
+    currentStage: '当前环节', roundInfo: '流程、规则与材料版本', decision: '处理这项审核',
     awaitingApproval: '等待审核，尚未入库',
     participantsVerified: '核验参与人员',
     title: '审核进度', open: '查看审核进度', refresh: '刷新',

@@ -4,9 +4,13 @@ import type { Edge, Node } from '@vue-flow/core'
 export interface ReviewFlowItem {
   id: string; label: string; detail: string; status: string; selectable?: boolean; alert?: string
 }
-export interface ReviewFlowStage extends ReviewFlowItem { tasks: ReviewFlowItem[] }
+export interface ReviewFlowStage extends ReviewFlowItem { tasks: ReviewFlowItem[]; partial?: boolean }
 export interface ReviewFlowNode extends ReviewFlowItem { stage: boolean }
 export interface ReviewFlowLayout { nodes: Node<ReviewFlowNode>[]; edges: Edge[] }
+
+// Keep every explicit branch in the graph; compact mode only groups sequential work.
+export const isCompactReviewPath = (stages: ReviewFlowStage[]): boolean =>
+  stages.length > 0 && stages.length <= 3 && stages.every(stage => !stage.partial && stage.tasks.length <= 1)
 
 // Role candidates stay inside one task. Separate branches mean ALL tasks must pass.
 export const layoutReviewFlow = (stages: ReviewFlowStage[]): ReviewFlowLayout => {

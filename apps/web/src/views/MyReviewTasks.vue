@@ -1,5 +1,5 @@
 <template>
-  <div class="scholar-workspace">
+  <div class="scholar-workspace review-workspace">
     <div class="ws-container">
       <div class="ws-crumbs">
         <icon-book aria-hidden="true" />{{ t('workspace.reviewLibrary') }}
@@ -9,6 +9,7 @@
           <h1>{{ t('governance.myReviews') }}</h1>
           <p>{{ t('workspace.myHint') }}</p>
         </div>
+        <MyClaimInboxLink />
       </header>
       <nav class="ws-tabs" :aria-label="t('governance.myReviews')">
         <button
@@ -28,7 +29,7 @@
           <icon-file aria-hidden="true" />{{ t('governance.applications') }}
         </button>
       </nav>
-      <section class="ws-card" :aria-busy="loading">
+      <section class="ws-card review-inbox" :aria-busy="loading">
         <header class="ws-row">
           <h2>{{ t(tab === 'tasks' ? 'workspace.queue' : 'workspace.requests') }}</h2>
         </header>
@@ -46,16 +47,16 @@
             :description="t('governance.noTasks')"
             ><template #icon><icon-check-circle /></template
           ></WorkspaceState>
-          <article v-for="task in tasks" :key="task.id" class="record">
+          <article v-for="task in tasks" :key="task.id" class="record review-record">
             <div class="ws-row">
               <h3>
                 <router-link :to="'/reviews/tasks/' + task.id">{{
                   task.material.title || t('governance.reviewMaterial')
                 }}</router-link>
               </h3>
-              <span class="ws-badge">{{ statusLabel(task.status) }}</span>
+              <span class="ws-badge" :data-review-state="task.status">{{ statusLabel(task.status) }}</span>
             </div>
-            <p>{{ task.stage }} · {{ t('governance.round', { number: task.round }) }}</p>
+            <p class="review-meta"><strong>{{ task.stage }}</strong><span>{{ t('governance.round', { number: task.round }) }}</span></p>
             <p v-if="task.dueAt">
               {{ t('governance.due') }}
               <time :datetime="task.dueAt">{{ new Date(task.dueAt).toLocaleString(locale) }}</time>
@@ -69,10 +70,10 @@
             :description="t('governance.noApplications')"
             ><template #icon><icon-file /></template
           ></WorkspaceState>
-          <article v-for="item in applications" :key="item.id" class="record">
+          <article v-for="item in applications" :key="item.id" class="record review-record">
             <div class="ws-row">
               <h3>{{ item.rounds[0]?.material.title || t('governance.reviewMaterial') }}</h3>
-              <span class="ws-badge">{{ statusLabel(item.status) }}</span>
+              <span class="ws-badge" :data-review-state="item.status">{{ statusLabel(item.status) }}</span>
             </div>
             <details v-for="round in item.rounds" :key="round.id">
               <summary>
@@ -127,9 +128,11 @@
   </div>
 </template>
 <script setup lang="ts">
+import MyClaimInboxLink from '@/components/MyClaimInboxLink.vue'
 import { IconBook, IconCheckCircle, IconFile, IconRight } from '@arco-design/web-vue/es/icon'
 import WorkspaceState from '@/components/WorkspaceState.vue'
 import '@/theme/workspace.css'
+import '@/theme/review-workspace.css'
 import { onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

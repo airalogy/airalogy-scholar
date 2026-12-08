@@ -107,6 +107,20 @@
             }}</label
           >
           <label
+            >{{ t('outputs.fixedUnits')
+            }}<select
+              multiple
+              :value="
+                item.stage.groups
+                  .filter((g) => g.kind === 'role' && g.role === 'department')
+                  .map((g) => g.nodeId)
+              "
+              @change="setFixedUnits(item.stage, $event)"
+            >
+              <option v-for="node in nodes" :key="node.id" :value="node.id">{{ node.name }}</option>
+            </select></label
+          >
+          <label
             >{{ t('routing.deadline')
             }}<input
               v-model.number="item.stage.deadlineHours"
@@ -177,7 +191,7 @@
         >
         <button class="ws-primary" :disabled="busy">{{ t('routing.simulate') }}</button>
       </form>
-      <article v-if="simulation" aria-live="polite">
+      <article v-if="simulation" class="route-preview" aria-live="polite">
         <h4>{{ simulation.workflowName ?? t('routing.noWorkflow') }}</h4>
         <p v-if="simulation.routing?.error" role="alert">{{ simulation.routing.error }}</p>
         <p>
@@ -278,6 +292,16 @@ const toggleGroup = (stage: ReviewStage, choice: Choice): void => {
         (item) => !(item.kind === choice || (item.kind === 'role' && item.role === choice)),
       )
     : [...stage.groups, group(choice)]
+}
+const setFixedUnits = (stage: ReviewStage, event: Event): void => {
+  const ids = Array.from((event.target as HTMLSelectElement).selectedOptions, (o) => o.value)
+  stage.groups = [
+    ...stage.groups.filter(
+      (g) =>
+        g.kind !== 'role' || g.role !== 'department' || !nodes.value.some((n) => n.id === g.nodeId),
+    ),
+    ...ids.map((nodeId) => ({ kind: 'role' as const, role: 'department', nodeId })),
+  ]
 }
 const addStage = (): void => {
   stages.value.push({

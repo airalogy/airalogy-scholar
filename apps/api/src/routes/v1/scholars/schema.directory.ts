@@ -1,6 +1,7 @@
 import { Type, type Static } from '@fastify/type-provider-typebox'
 
 const NullableString = Type.Union([Type.String(), Type.Null()])
+export const Badge = Type.Object({ key: Type.String(), zh: Type.String(), en: Type.String() })
 const UnitKind = Type.Union([
   Type.Literal('college'),
   Type.Literal('department'),
@@ -10,6 +11,7 @@ const UnitKind = Type.Union([
 export const ScholarDirectoryQuerySchema = Type.Object(
   {
     q: Type.Optional(Type.String({ maxLength: 200 })),
+    group: Type.Optional(Type.String({ pattern: '^[a-z0-9_-]{1,50}$' })),
     unit: Type.Optional(Type.String({ maxLength: 512 })),
     subject_id: Type.Optional(Type.String({ format: 'uuid' })),
     letter: Type.Optional(Type.String({ pattern: '^[A-Za-z#]$' })),
@@ -24,11 +26,14 @@ export const ScholarDirectoryQuerySchema = Type.Object(
 )
 
 export const ScholarDirectoryDataSchema = Type.Object({
+  requiresLogin: Type.Optional(Type.Boolean()),
   items: Type.Array(
     Type.Object({
       id: Type.String({ format: 'uuid' }),
       name: Type.String(),
       avatar: NullableString,
+      personProfile: Type.Optional(Type.Boolean()),
+      labels: Type.Optional(Type.Array(Badge)),
       title: NullableString,
       units: Type.Array(Type.Object({ id: Type.String(), name: Type.String() })),
       research: Type.Array(Type.String()),
@@ -41,6 +46,7 @@ export const ScholarDirectoryDataSchema = Type.Object({
   limit: Type.Integer({ minimum: 1 }),
   nameOrder: Type.Union([Type.Literal('pinyin'), Type.Literal('unicode')]),
   facets: Type.Object({
+    groups: Type.Optional(Type.Array(Badge)),
     units: Type.Array(
       Type.Object({
         id: Type.String(),

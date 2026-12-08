@@ -155,6 +155,8 @@ export const createInstitutionApiCredential = async (
       : !!body.reporting
   )
     throw fastify.httpErrors.badRequest('Reporting requires its own credential and configuration')
+  if (scopes.includes('claims:suggest') && scopes.length !== 1)
+    throw fastify.httpErrors.badRequest('Candidate suggestions require a dedicated credential')
   if (scopes.includes('directory:sync')) {
     if (scopes.length !== 1 || !body.directorySourceId)
       throw fastify.httpErrors.badRequest(

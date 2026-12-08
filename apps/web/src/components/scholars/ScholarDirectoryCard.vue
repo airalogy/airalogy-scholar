@@ -18,6 +18,7 @@
       </div>
     </router-link>
     <p class="scholar-units">{{ unitNames || t('scholars.unassigned') }}</p>
+    <ul v-if="scholar.labels?.length" class="research-tags" :aria-label="t('roster.identity')"><li v-for="badge in scholar.labels" :key="badge.key">{{ locale.startsWith('zh') ? badge.zh : badge.en }}</li></ul>
     <ul
       v-if="scholar.research.length"
       class="research-tags"
@@ -43,14 +44,14 @@ import type { ScholarDirectoryItem } from '@/api/scholars'
 import { resolveSafeHttpUrl } from '@/utils/url'
 
 const props = defineProps<{ scholar: ScholarDirectoryItem }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const avatar = computed(() => resolveSafeHttpUrl(props.scholar.avatar))
 const unitNames = computed(() => props.scholar.units.map((unit) => unit.name).join(' · '))
 const avatarFailed = ref(false)
 watch(avatar, () => {
   avatarFailed.value = false
 })
-const profilePath = computed(() => `/scholars/${encodeURIComponent(props.scholar.id)}`)
+const profilePath = computed(() => (props.scholar.personProfile ? '/scholars/people/' : '/scholars/') + encodeURIComponent(props.scholar.id))
 </script>
 
 <style scoped>

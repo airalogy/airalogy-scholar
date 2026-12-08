@@ -34,6 +34,9 @@ it('shows immutable version and pending execution separately, opens overdue task
   await mount()
   expect(document.body.textContent).toContain('frozen-version')
   expect(document.body.textContent).toContain('Awaiting approval; not applied')
+  expect(document.querySelector('.round-summary')?.textContent).toContain('Library review')
+  expect(document.querySelector('.round-source[open]')).toBeNull()
+  expect(document.querySelector('.round-source')?.textContent).toContain('frozen-version')
   document.querySelector<HTMLButtonElement>('[data-task="task-one"]')!.click(); await settle()
   const details = document.querySelector('aside')!
   expect(details.textContent).toContain('Assigned at submission')
@@ -46,11 +49,12 @@ it('shows immutable version and pending execution separately, opens overdue task
 it('selects historical rounds from the API and cancels the old load', async () => {
   await mount()
   const previous = vi.mocked(api.loadProgress).mock.calls[0]![2]!
-  vi.mocked(api.loadProgress).mockResolvedValue({ ...structuredClone(progress), round: { ...structuredClone(progress.round!), number: 1, status: 'superseded', workflowName: 'Old workflow', stages: [] } })
+  vi.mocked(api.loadProgress).mockResolvedValue({ ...structuredClone(progress), round: { ...structuredClone(progress.round!), number: 1, status: 'superseded', workflowName: 'Old workflow' } })
   const select = document.querySelector('select')!; select.value = '1'; select.dispatchEvent(new Event('change')); await settle()
   expect(previous.aborted).toBe(true)
   expect(api.loadProgress).toHaveBeenLastCalledWith('case-one', 1, expect.any(AbortSignal))
   expect(document.body.textContent).toContain('Historical round')
+  expect(document.querySelector('.round-summary')?.textContent).not.toContain('Current stage')
   expect(document.body.textContent).toContain('Old workflow')
   expect(document.querySelector('aside')).toBeNull()
 })
