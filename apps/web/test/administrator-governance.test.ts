@@ -111,6 +111,16 @@ it('escapes audit content, keeps pagination on read failure and aborts pending r
   expect(signal.aborted).toBe(true)
 })
 
+it('labels unattributed database changes without inventing an actor or changing the audit record', async () => {
+  i18n.global.locale.value = 'zh-CN'
+  vi.mocked(loadAdministratorAudit).mockResolvedValue({ activeOwners: 2, items: [{ id: '1', entity: 'institution_memberships', entityId: '1', actorUserId: null, actorLabel: 'Unattributed database operation', source: 'database', reason: 'No application context recorded', before: null, after: {}, createdAt: '2026-10-27T00:00:00Z' }] })
+  await mount()
+  expect(document.querySelector('.audit-heading strong')?.textContent).toBe('数据库变更')
+  expect(document.querySelector('article > p')?.textContent).toContain('未记录操作者')
+  expect(document.querySelector('article time')?.getAttribute('datetime')).toBe('2026-10-27T00:00:00Z')
+  expect(document.querySelector('article details')?.textContent).toContain('Unattributed database operation')
+})
+
 it('provides matching Chinese and English administrator maintenance messages', () => {
   expect(Object.keys(zh.administrators).sort()).toEqual(Object.keys(en.administrators).sort())
   for (const value of Object.values(zh.administrators)) expect(value.trim()).not.toBe('')

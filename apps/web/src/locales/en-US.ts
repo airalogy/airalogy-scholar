@@ -8,6 +8,17 @@ import administrators from './administrators-en-US'
 const enUS = {
   connectors,
   roster,
+  memberDesk: {
+    navigation: 'Breadcrumb', sections: 'Workspace sections', members: 'Members', identity: 'Identity checks',
+    audit: 'Handoff & audit', provision: 'Pre-provision', profile: 'Institution profile',
+    rosterHint: 'Find a member by name, email or institutional ID. Expand their row to see details and available actions.',
+    member: 'Member', actions: 'Actions', openFor: 'Show or hide details for {name}', close: 'Close', manage: 'Manage', details: 'Details',
+    range: '{first}–{last} of {total} members', required: 'Activation details', privileges: 'Member permissions', optional: 'Additional details (optional)',
+    pendingId: 'Historical record · institutional ID unverified', systemId: 'View system ID',
+    queueHint: 'Select a request to check identity details. Opening a request does not change its status.',
+    actor: 'Actor', unknownActor: 'Actor not recorded', unknownReason: 'No application note was recorded', auditDetail: 'View original record and changes',
+    database: 'Database change', membership: 'Membership change', credentialCreate: 'Credential created', credentialRotate: 'Credential rotated', credentialRevoke: 'Credential revoked',
+  },
   outputs,
   delegate: {
     configure: 'Configure roles and review workflows',

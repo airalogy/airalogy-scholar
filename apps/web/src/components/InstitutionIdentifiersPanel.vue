@@ -11,7 +11,12 @@
     <p v-if="errorKey" role="alert">{{ $t(errorKey) }}</p>
     <p v-if="loading">{{ $t('common.loading') }}</p>
     <div v-if="detail && selected" class="person-detail">
-      <h3>{{ selected.name }} · {{ selected.internalId }}</h3>
+      <h3>{{ selected.name }}</h3>
+      <details v-if="isMigrationId(selected.internalId)" class="system-reference">
+        <summary>{{ $t('memberDesk.pendingId') }} · {{ $t('memberDesk.systemId') }}</summary>
+        <code>{{ selected.internalId }}</code>
+      </details>
+      <p v-else>{{ $t('identity.primaryId') }}：{{ selected.internalId }}</p>
       <p>{{ $t('identity.canonicalHint') }}</p>
       <label for="identity-admin-notes">{{ $t('identity.verificationNotes') }}</label>
       <a-textarea
@@ -27,7 +32,8 @@
       <ul class="identifier-list">
         <li v-for="identifier in detail.identifiers" :key="identifier.id">
           <div>
-            <strong>{{ identifier.value }}</strong>
+            <details v-if="isMigrationId(identifier.value)" class="system-reference"><summary>{{ $t('memberDesk.systemId') }}</summary><code>{{ identifier.value }}</code></details>
+            <strong v-else>{{ identifier.value }}</strong>
             <span v-if="identifier.isPrimary">{{ $t('identity.primary') }}</span
             ><small>{{
               identifier.revokedAt ? $t('identity.revoked') : $t('identity.active')
@@ -70,7 +76,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import IdentityPersonPicker from './IdentityPersonPicker.vue'
+import IdentityPersonPicker, { isMigrationId } from './IdentityPersonPicker.vue'
 import IdentityAuditLog from './IdentityAuditLog.vue'
 import {
   addIdentityIdentifier,
@@ -167,7 +173,7 @@ onUnmounted(() => controller.abort())
 
 <style scoped>
 .identity-panel {
-  padding: 24px;
+  padding: clamp(16px, 3vw, 28px);
   background: var(--color-bg-2);
   border: 1px solid var(--color-border-2);
   border-radius: 12px;
@@ -185,7 +191,14 @@ onUnmounted(() => controller.abort())
   display: grid;
   gap: 12px;
   margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border-2);
 }
+.identity-panel > p { margin: 8px 0 16px; }
+.person-detail h3, .person-detail p { margin: 0; }
+.system-reference { overflow-wrap: anywhere; color: var(--color-text-2); font-size: 13px; }
+.system-reference summary { cursor: pointer; }
+.system-reference code { display: block; padding: 8px 0; user-select: all; }
 .identifier-list {
   list-style: none;
   padding: 0;

@@ -4,6 +4,15 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.2.0] - 2026-12-09
+
+- The institution workspace groups member lookup, identity verification, permission handoff and pre-provisioning by task. Migration identifiers are distinguished from school-issued IDs in identity lookup.
+
+- Institution administrators can set or reset a member’s institution display name without changing their account, source identity, public scholar byline or permissions.
+- Review managers can plan assignments by primary institutional ID before first sign-in. A roster match alone grants no access; confirmation checks the person and current appointment.
+- Save workflow drafts independently for papers and degree theses. Drafts do not change live routing; enabling a workflow checks the required reviewer grants.
+- One database migration adds optional member display names, pending reviewer assignments and workflow drafts. It does not grant access, enable workflows or start synchronization.
+
 ## [6.1.0] - 2026-12-08
 
 ### Added

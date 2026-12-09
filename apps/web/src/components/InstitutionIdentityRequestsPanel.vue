@@ -1,18 +1,18 @@
 <template>
   <section class="identity-review-panel">
     <header>
-      <h2>{{ $t('identity.queueTitle') }}</h2>
+      <div><h2>{{ $t('identity.queueTitle') }}</h2><p class="queue-hint">{{ $t('memberDesk.queueHint') }}</p></div>
       <a-button :disabled="saving" :loading="loading" @click="loadList">{{
         $t('common.refresh')
       }}</a-button>
     </header>
-    <label for="identity-request-filter">{{ $t('identity.filterStatus') }}</label>
+    <div class="queue-filter"><label for="identity-request-filter">{{ $t('identity.filterStatus') }}</label>
     <select id="identity-request-filter" v-model="filter" :disabled="saving" @change="resetList">
       <option value="">{{ $t('common.all') }}</option>
       <option v-for="status in statuses" :key="status" :value="status">
         {{ $t(`identity.status.${status}`) }}
       </option>
-    </select>
+    </select></div>
     <p v-if="errorKey" role="alert">{{ $t(errorKey) }}</p>
     <p v-if="!loading && !items.length">{{ $t('identity.noRequests') }}</p>
     <ul class="identity-request-list">
@@ -23,13 +23,10 @@
           :disabled="saving"
           @click="selectRequest(item.id)"
         >
-          <span
-            ><strong>{{ item.name }}</strong> · {{ item.internalId }}</span
-          >
-          <small
-            >{{ $t(`identity.status.${item.status}`) }} ·
-            {{ new Date(item.createdAt).toLocaleString(locale) }}</small
-          >
+          <strong>{{ item.name }}</strong>
+          <span class="request-status">{{ $t(`identity.status.${item.status}`) }}</span>
+          <small>{{ item.internalId }}</small>
+          <time :datetime="item.createdAt">{{ new Date(item.createdAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
         </button>
       </li>
     </ul>
@@ -286,27 +283,35 @@ onUnmounted(() => {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 8px;
+  margin: 12px 0;
+  max-height: 22rem;
+  overflow: auto;
 }
 .identity-request-list button {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
   padding: 12px;
   width: 100%;
   text-align: left;
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
   color: var(--color-text-1);
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 .identity-request-list button[aria-pressed='true'] {
-  border-color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
+  box-shadow: inset 3px 0 rgb(var(--primary-6));
 }
-.identity-request-list small {
-  color: var(--color-text-3);
-}
+.identity-request-list button:hover { background: var(--color-fill-1); }
+.identity-request-list button:focus-visible { outline: 2px solid rgb(var(--primary-6)); outline-offset: -2px; }
+.identity-request-list small, .identity-request-list time, .queue-hint { color: var(--color-text-2); font-size: 13px; }
+.identity-request-list time, .request-status { justify-self: end; }
+.request-status { border-radius: 5px; padding: 2px 7px; background: var(--color-primary-light-1); color: rgb(var(--primary-7)); font-size: 12px; }
+.queue-hint { margin: 5px 0 0; line-height: 1.5; }
+.queue-filter { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .identity-review-detail {
   display: grid;
   gap: 12px;

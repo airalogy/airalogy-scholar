@@ -1,13 +1,10 @@
 <template>
   <div class="admin-page">
     <div class="admin-container">
+      <nav class="workspace-crumb" :aria-label="$t('memberDesk.navigation')"><router-link to="/admin">{{ $t('adminInstitutionMembers.backToAdmin') }}</router-link><span aria-hidden="true">/</span>{{ $t('adminInstitutionMembers.eyebrow') }}</nav>
       <div class="admin-header">
         <div>
-          <div class="admin-eyebrow">{{ $t('adminInstitutionMembers.eyebrow') }}</div>
           <h1 class="admin-title">{{ institution?.name || $t('adminInstitutionMembers.defaultTitle') }}</h1>
-          <p class="admin-subtitle">
-            {{ $t('adminInstitutionMembers.subtitle') }}
-          </p>
           <template v-if="institution">
             <div class="role-context">
               <span class="role-badge">{{ $t('adminInstitutionMembers.yourRole', { role: institutionRoleLabel }) }}</span>
@@ -42,18 +39,20 @@
           <router-link v-if="institution && workspaceAccess !== 'none'" :to="governancePath(institution.slug, workspaceAccess === 'monitor')" class="secondary-link">
             {{ $t(workspaceAccess === 'manage' ? 'governance.title' : 'connectors.title') }}
           </router-link>
-          <router-link to="/admin" class="back-link">{{ $t('adminInstitutionMembers.backToAdmin') }}</router-link>
         </div>
       </div>
 
       <div v-if="isLoading" class="admin-state">{{ $t('common.loading') }}</div>
       <div v-else-if="loadError" class="admin-state">{{ loadError }}</div>
       <template v-else-if="institution">
-        <section class="admin-panel">
+        <nav class="desk-sections" :aria-label="$t('memberDesk.sections')">
+          <button v-for="item in sectionChoices" :key="item" type="button" :aria-pressed="section === item" @click="section = item">{{ $t('memberDesk.' + item) }}</button>
+        </nav>
+        <section v-show="section === 'members'" class="admin-panel">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">{{ $t('adminInstitutionMembers.memberPermissionsTitle') }}</h2>
-              <p class="panel-subtitle">{{ $t('adminInstitutionMembers.memberPermissionsSubtitle') }}</p>
+              <p class="panel-subtitle">{{ $t('memberDesk.rosterHint') }}</p>
             </div>
           </div>
 
@@ -70,19 +69,31 @@
               </div>
             </div>
             <div v-if="isMembershipLoading" class="table-state">{{ $t('adminInstitutionMembers.memberListLoading') }}</div>
-            <div v-else-if="visibleMembers.length" class="member-list">
-              <article v-for="member in visibleMembers" :key="member.userId" class="member-card">
+            <table v-else-if="visibleMembers.length" class="member-list" :aria-label="$t('adminInstitutionMembers.memberPermissionsTitle')">
+              <thead><tr><th scope="col">{{ $t('memberDesk.member') }}</th><th scope="col">{{ $t('adminInstitutionMembers.institutionRoleLabel') }}</th><th scope="col">{{ $t('memberDesk.actions') }}</th></tr></thead>
+              <tbody v-for="member in pageMembers" :key="member.userId" class="member-card">
+                <tr>
+                  <th scope="row">
                 <div class="search-user">
-                  <div class="avatar">
-                    <img v-if="member.avatar" :src="member.avatar" :alt="member.name" />
+                  <div class="avatar" aria-hidden="true">
+                    <img v-if="member.avatar" :src="member.avatar" alt="" />
                     <span v-else>{{ member.name.charAt(0) }}</span>
                   </div>
                   <div>
-                    <div class="member-identity"><strong>{{ member.name }}</strong><span class="role-badge">{{ getRoleLabel(member.role) }}</span></div>
+                    <div class="member-identity"><strong>{{ member.name }}</strong></div>
                     <div class="search-meta">{{ member.email }}</div>
+                  </div>
+                </div>
+                  </th>
+                  <td><span class="role-badge" :class="'member-role--' + member.role">{{ getRoleLabel(member.role) }}</span></td>
+                  <td><button type="button" class="member-toggle" :aria-label="$t('memberDesk.openFor', { name: member.name })" :aria-expanded="expandedMember === member.userId" :aria-controls="'details-' + member.userId" @click="expandedMember = expandedMember === member.userId ? '' : member.userId">{{ $t(expandedMember === member.userId ? 'memberDesk.close' : canManageMember(member.role) ? 'memberDesk.manage' : 'memberDesk.details') }} <span aria-hidden="true">{{ expandedMember === member.userId ? '−' : '+' }}</span></button></td>
+                </tr>
+                <tr v-if="expandedMember === member.userId" :id="'details-' + member.userId" class="member-expanded"><td colspan="3">
+                  <div class="member-facts">
+                    <div v-if="member.internalId">{{ $t('adminInstitutionMembers.internalIdLabel') }}：{{ member.internalId }}</div>
                     <div v-if="member.displayName" class="search-meta">{{ $t('memberName.account') }}：{{ member.accountName }}</div>
-                    <div class="search-meta">
-                      {{ [member.degree, member.major].filter(Boolean).join(' / ') || $t('common.noAdditionalInfo') }}
+                    <div v-if="member.degree || member.major">
+                      {{ [member.degree, member.major].filter(Boolean).join(' / ') }}
                     </div>
                     <div class="search-meta">
                       {{ $t('adminInstitutionMembers.paperStats', {
@@ -91,7 +102,6 @@
                       }) }}
                     </div>
                   </div>
-                </div>
 
                 <div class="member-actions">
                   <a-button v-if="canManageMember(member.role)" size="small" @click="editMemberName(member)">{{ $t('memberName.edit') }}</a-button>
@@ -104,9 +114,7 @@
                   >
                     {{ $t('adminInstitutionMembers.appoint') }}
                   </a-button>
-                  <details v-if="canManageMember(member.role)" class="row-disclosure">
-                    <summary>{{ $t('adminInstitutionMembers.memberOptions') }}</summary>
-                    <div class="row-options">
+                    <div v-if="canManageMember(member.role)" class="row-options">
                       <a-checkbox
                         class="reviewer-toggle"
                         :model-value="member.role === 'member' ? member.canReviewContent : true"
@@ -143,12 +151,16 @@
                         {{ $t('common.remove') }}
                       </a-button>
                     </div>
-                  </details>
                 </div>
-              </article>
-            </div>
+                </td></tr>
+              </tbody>
+            </table>
             <div v-else class="table-state" role="status">
               {{ memberships.length ? $t('adminInstitutionMembers.noMatches') : $t('adminInstitutionMembers.noMembers') }}
+            </div>
+            <div v-if="!isMembershipLoading && visibleMembers.length" class="roster-footer">
+              <span>{{ $t('memberDesk.range', { first: (pageNumber - 1) * pageSize + 1, last: Math.min(pageNumber * pageSize, visibleMembers.length), total: visibleMembers.length }) }}</span>
+              <div v-if="pageCount > 1"><button :disabled="pageNumber === 1" @click="turnPage(-1)">{{ $t('administrators.previous') }}</button><button :disabled="pageNumber === pageCount" @click="turnPage(1)">{{ $t('administrators.next') }}</button></div>
             </div>
             <details class="directory-disclosure">
               <summary>{{ $t('adminInstitutionMembers.addFromDirectory') }}</summary>
@@ -224,10 +236,12 @@
           </div>
         </section>
 
-        <InstitutionIdentityRequestsPanel v-if="canManageOwnerRole" :slug="institution.slug" />
-        <InstitutionIdentifiersPanel v-if="canManageOwnerRole" :slug="institution.slug" />
-        <AdministratorGovernancePanel v-if="canManageOwnerRole" :key="institution.slug" :slug="institution.slug" :memberships="memberships" @completed="load(institution.slug)" />
-        <section class="admin-panel">
+        <template v-if="canManageOwnerRole && section === 'identity'">
+          <InstitutionIdentityRequestsPanel :slug="institution.slug" />
+          <InstitutionIdentifiersPanel :slug="institution.slug" />
+        </template>
+        <AdministratorGovernancePanel v-if="canManageOwnerRole && section === 'audit'" :key="institution.slug" :slug="institution.slug" :memberships="memberships" @completed="load(institution.slug)" />
+        <section v-show="section === 'profile'" class="admin-panel">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">{{ $t('adminInstitutionMembers.homepageTitle') }}</h2>
@@ -274,7 +288,7 @@
           </div>
         </section>
 
-        <section class="admin-panel">
+        <section v-show="section === 'provision'" class="admin-panel">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">{{ $t('adminInstitutionMembers.provisionTitle') }}</h2>
@@ -285,8 +299,6 @@
           </div>
 
           <template v-if="institution.access.can_manage_members">
-            <label for="permission-reason">{{ $t('administrators.reason') }}</label>
-            <a-textarea id="permission-reason" v-model="permissionReason" :max-length="1000" />
             <div class="provision-note">
               {{ $t('adminInstitutionMembers.provisionNote') }}
             </div>
@@ -295,6 +307,7 @@
             </div>
 
             <a-form layout="vertical" :model="provisionForm" class="provision-form">
+              <h3>{{ $t('memberDesk.required') }}</h3>
               <div class="field-grid field-grid--triple">
                 <a-form-item field="name" :label="$t('adminInstitutionMembers.memberNameLabel')">
                   <a-input
@@ -315,7 +328,16 @@
                 </a-form-item>
               </div>
 
-              <div class="field-grid field-grid--compact">
+              <div class="field-grid field-grid--triple">
+                <a-form-item field="internalId" :label="$t('adminInstitutionMembers.internalIdLabel')">
+                  <a-input v-model="provisionForm.internalId" :placeholder="$t('adminInstitutionMembers.internalIdPlaceholder')" />
+                </a-form-item>
+                <a-form-item field="expiresInDays" :label="$t('adminInstitutionMembers.expiresInDaysLabel')">
+                  <a-input-number v-model="provisionForm.expiresInDays" :min="1" :max="365" :step="1" mode="button" />
+                </a-form-item>
+              </div>
+              <h3>{{ $t('memberDesk.privileges') }}</h3>
+              <div class="permission-grid">
                 <a-form-item field="canReviewContent" :label="$t('adminInstitutionMembers.reviewerPermissionLabel')">
                   <a-checkbox
                     :model-value="provisionForm.role === 'member' ? provisionForm.can_review_content : true"
@@ -336,13 +358,8 @@
                 </a-form-item>
               </div>
 
-              <div class="field-grid field-grid--quad">
-                <a-form-item field="internalId" :label="$t('adminInstitutionMembers.internalIdLabel')">
-                  <a-input
-                    v-model="provisionForm.internalId"
-                    :placeholder="$t('adminInstitutionMembers.internalIdPlaceholder')"
-                  />
-                </a-form-item>
+              <details class="optional-fields"><summary>{{ $t('memberDesk.optional') }}</summary>
+              <div class="field-grid field-grid--triple">
                 <a-form-item field="college" :label="$t('common.college')">
                   <a-input
                     v-model="provisionForm.college"
@@ -363,18 +380,11 @@
                 </a-form-item>
               </div>
 
-              <div class="field-grid field-grid--compact">
-                <a-form-item field="expiresInDays" :label="$t('adminInstitutionMembers.expiresInDaysLabel')">
-                  <a-input-number
-                    v-model="provisionForm.expiresInDays"
-                    :min="1"
-                    :max="365"
-                    :step="1"
-                    mode="button"
-                  />
-                </a-form-item>
-              </div>
+              </details>
             </a-form>
+            <div class="provision-reason"><label for="permission-reason">{{ $t('administrators.reason') }}</label>
+              <a-textarea :textarea-attrs="{ id: 'permission-reason' }" v-model="permissionReason" :max-length="1000" />
+            </div>
 
             <div class="panel-actions">
               <a-button
@@ -458,7 +468,7 @@
           </div>
         </section>
 
-        <section class="admin-panel">
+        <section v-show="section === 'profile'" class="admin-panel">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">{{ $t('adminInstitutionMembers.labsTitle') }}</h2>
@@ -642,6 +652,15 @@ const provisionForm = reactive({
 
 const rosterQuery = ref('')
 const managersOnly = ref(false)
+type DeskSection = 'members' | 'identity' | 'audit' | 'provision' | 'profile'
+const section = ref<DeskSection>('members')
+const sectionChoices = computed<DeskSection[]>(() => [
+  'members', ...(canManageOwnerRole.value ? ['identity', 'audit'] as const : []),
+  ...(institution.value?.access.can_manage_members ? ['provision'] as const : []), 'profile',
+])
+const expandedMember = ref('')
+const pageSize = 20
+const selectedPage = ref(1)
 const visibleMembers = computed(() => {
   const query = rosterQuery.value.toLocaleLowerCase()
   return memberships.value.filter(member =>
@@ -660,6 +679,14 @@ interface MemberChange {
   importData: boolean
   internalId?: string
 }
+const pageCount = computed(() => Math.max(1, Math.ceil(visibleMembers.value.length / pageSize)))
+const pageNumber = computed(() => Math.min(selectedPage.value, pageCount.value))
+const pageMembers = computed(() => visibleMembers.value.slice((pageNumber.value - 1) * pageSize, pageNumber.value * pageSize))
+const turnPage = (delta: number): void => {
+  expandedMember.value = ''
+  selectedPage.value = Math.min(pageCount.value, Math.max(1, pageNumber.value + delta))
+}
+watch([rosterQuery, managersOnly], () => { expandedMember.value = ''; selectedPage.value = 1 })
 
 const pendingChange = ref<MemberChange | null>(null)
 const changeReason = ref('')
@@ -693,7 +720,7 @@ const canSubmitProvision = computed(() => {
   return !isSavingProvision.value &&
     Boolean(provisionForm.email.trim()) &&
     Boolean(provisionForm.name.trim()) &&
-    Boolean(provisionForm.internalId.trim())
+    Boolean(provisionForm.internalId.trim()) && permissionReason.value.trim().length >= 3
 })
 
 const institutionRoleLabel = computed(() => {
@@ -1093,6 +1120,10 @@ const handleProvisionImportPermissionChange = (value: unknown): void => {
 watch(
   () => String(route.params.slug ?? ''),
   (slug) => {
+    section.value = 'members'
+    nameTarget.value = null
+    expandedMember.value = ''
+    selectedPage.value = 1
     pendingChange.value = null
     changeReason.value = ''
     changeError.value = ''
@@ -1119,11 +1150,14 @@ watch(manageableRoleOptions, () => {
 
 <style lang="sass" scoped>
 .admin-page
+  container-type: inline-size
+  container-name: member-desk
   min-height: calc(100vh - var(--scholar-navbar-height))
   padding: 28px 0 48px
   background: linear-gradient(180deg, #f6f8fb 0%, #ffffff 100%)
 
 .admin-container
+  box-sizing: border-box
   width: 1120px
   max-width: 100%
   margin: 0 auto
@@ -1467,7 +1501,7 @@ watch(manageableRoleOptions, () => {
   gap: 14px
   margin-top: 16px
 
-.search-card, .member-card, .lab-card
+.search-card, .lab-card
   display: flex
   align-items: center
   justify-content: space-between
@@ -1512,10 +1546,129 @@ watch(manageableRoleOptions, () => {
   line-height: 1.5
 
 .member-list
+  width: 100%
+  table-layout: fixed
+  border-collapse: collapse
+  margin-top: 16px
+  th, td
+    text-align: start
+    padding: 10px 8px
+    border-bottom: 1px solid #e1e8ef
+    overflow-wrap: anywhere
+  th:first-child
+    width: 56%
+  thead th
+    color: #52637a
+    font-size: 12px
+    font-weight: 600
+    background: #f4f7fa
+  th:last-child, td:last-child:not([colspan])
+    text-align: end
+  .search-meta
+    font-weight: 400
+    margin: 1px 0 0
+  .avatar
+    width: 32px
+    height: 32px
+    font-size: 13px
+  .role-badge
+    display: inline-block
+    color: #285078
+    background: #eaf1f7
+    padding: 3px 8px
+  .member-role--member
+    background: #f0f3f5
+    color: #506175
+  .member-role--owner
+    background: #e2effb
+    color: #114d80
+.member-expanded
+  background: #f7f9fc
+.member-facts
   display: flex
-  flex-direction: column
+  flex-wrap: wrap
+  gap: 4px 16px
+  margin-bottom: 8px
+  color: #52637a
+  font-size: 13px
+.member-toggle, .roster-footer button, .desk-sections button
+  border: 0
+  background: transparent
+  color: #174c73
+  cursor: pointer
+  padding: 6px 8px
+  min-height: 34px
+  border-radius: 6px
+  font: inherit
+.member-toggle:hover, .desk-sections button:hover
+  background: #edf3f8
+.workspace-crumb, .desk-sections, .roster-footer
+  display: flex
+  align-items: center
+  flex-wrap: wrap
+  gap: 8px
+.workspace-crumb
+  margin-bottom: 12px
+  color: #52637a
+  font-size: 13px
+  a
+    color: #245373
+.desk-sections
+  gap: 4px
+  margin: 0 0 14px
+  padding-bottom: 8px
+  border-bottom: 1px solid #dce4ee
+  button[aria-pressed="true"]
+    background: #174c73
+    color: white
+.roster-footer
+  justify-content: space-between
+  margin-top: 10px
+  font-size: 13px
+  color: #52637a
+  button:disabled
+    opacity: .5
+    cursor: default
+.admin-panel
+  border-radius: 14px
+  box-shadow: 0 2px 8px rgba(15,47,87,.04)
+.roster-filters
+  gap: 2px
+  padding: 3px
+  background: #f0f4f7
+  border-radius: 8px
+  button
+    border: 0
+    background: transparent
+    min-height: 32px
+  button[aria-pressed="true"]
+    color: #173e64
+    background: #fff
+    box-shadow: 0 1px 4px #ced9e3
+.provision-form h3
+  margin: 14px 0 10px
+  font-size: 15px
+.optional-fields, .provision-reason
+  margin: 14px 0
+.optional-fields summary
+  cursor: pointer
+  color: #174c73
+  margin-bottom: 12px
+.permission-grid
+  display: grid
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr))
   gap: 12px
-  margin-top: 18px
+  :deep(.arco-form-item)
+    background: #f7f9fc
+    border-radius: 8px
+    padding: 12px
+    margin: 0
+.provision-reason
+  display: grid
+  gap: 6px
+.admin-container :focus-visible
+  outline: 2px solid #20659d
+  outline-offset: 2px
 
 .member-actions
   display: flex
@@ -1559,15 +1712,26 @@ watch(manageableRoleOptions, () => {
 .admin-state
   min-height: 280px
 
-@media (max-width: 1024px)
+@container member-desk (max-width: 860px)
   .field-grid--quad
     grid-template-columns: repeat(2, minmax(0, 1fr))
 
-@media (max-width: 768px)
+  .header-actions
+    justify-content: flex-start
+  .admin-header
+    flex-direction: column
+    gap: 12px
+  .admin-container
+    padding-inline: 18px
+  .admin-panel
+    padding: 16px
+  .field-grid--triple
+    grid-template-columns: repeat(2,minmax(0,1fr))
+@container member-desk (max-width: 540px)
   .admin-container
     padding: 0 18px
 
-  .admin-header, .panel-head, .member-toolbar, .search-card, .member-card, .lab-card, .provision-card
+  .admin-header, .panel-head, .member-toolbar, .search-card, .lab-card, .provision-card
     flex-direction: column
     align-items: stretch
 
@@ -1577,8 +1741,17 @@ watch(manageableRoleOptions, () => {
   .role-select, .inline-role-select, .internal-id-input
     width: 100%
 
-  .member-actions
-    flex-direction: column
-    align-items: stretch
+  .member-list .avatar
+    display: none
+  .member-list th:first-child
+    width: 49%
+  .member-list th, .member-list td
+    padding-inline: 4px
+  .search-grid, .lab-grid
+    grid-template-columns: minmax(0,1fr)
+  .roster-search
+    flex-basis: 100%
+  .admin-container
+    padding-inline: 10px
 
 </style>

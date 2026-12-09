@@ -244,6 +244,19 @@ describe('identity callback and administration', () => {
     await settle()
     expect(identity.decideIdentityRequest).toHaveBeenCalledWith('example', request.id, { action: 'request_information', personId: undefined, notes: 'Checked school register', applicantMessage: 'Please provide dates' }, expect.any(AbortSignal))
   })
+  it('separates migration references from school IDs and preserves the original in details', async () => {
+    const migrated = { ...person, internalId: 'legacy-scholar:12345678-abcd-1234-abcd-123456789abc' }
+    vi.mocked(identity.listIdentityPeople).mockResolvedValue({ items: [migrated, { ...person, id: 'second', internalId: 'legacy-campus-17' }], total: 2 })
+    vi.mocked(identity.getIdentityPerson).mockResolvedValue({ person: migrated, identifiers: [], events: [] })
+    await mount(InstitutionIdentifiersPanel, { slug: 'example' })
+    expect(element('.person-results').textContent).toContain('校方编号待核实')
+    expect(element('.person-results').textContent).toContain('legacy-campus-17')
+    expect(element('.person-results').textContent).not.toContain(migrated.internalId)
+    element<HTMLButtonElement>('.person-results button').click()
+    await settle()
+    expect(element('details.system-reference code').textContent).toBe(migrated.internalId)
+    expect(identity.addIdentityIdentifier).not.toHaveBeenCalled()
+  })
   it('requires administrator evidence and confirmation before adding an alias', async () => {
     await mount(InstitutionIdentifiersPanel, { slug: 'example' })
     element<HTMLButtonElement>('.person-results button').click()

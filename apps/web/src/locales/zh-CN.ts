@@ -8,6 +8,17 @@ import administrators from './administrators-zh-CN'
 const zhCN = {
   connectors,
   roster,
+  memberDesk: {
+    navigation: '页面导航', sections: '工作台分区', members: '成员名单', identity: '身份核验',
+    audit: '交接与审计', provision: '预开通成员', profile: '机构资料',
+    rosterHint: '按姓名、邮箱或校方编号查找成员。展开一行可查看资料和你有权执行的操作。',
+    member: '成员', actions: '操作', openFor: '查看或收起{name}的成员详情', close: '收起', manage: '管理', details: '详情',
+    range: '第 {first}–{last} 位，共 {total} 位成员', required: '开通信息', privileges: '成员权限', optional: '补充资料（选填）',
+    pendingId: '历史记录 · 校方编号待核实', systemId: '查看系统编号',
+    queueHint: '选择一条申请，核对身份资料后再处理。打开申请不会改变其状态。',
+    actor: '操作者', unknownActor: '未记录操作者', unknownReason: '未记录应用操作说明', auditDetail: '查看原始记录与变更明细',
+    database: '数据库变更', membership: '成员权限变更', credentialCreate: '创建系统凭证', credentialRotate: '轮换系统凭证', credentialRevoke: '撤销系统凭证',
+  },
   outputs,
   delegate: {
     configure: '配置角色与其他审核方式',

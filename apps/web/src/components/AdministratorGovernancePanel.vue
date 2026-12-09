@@ -33,13 +33,18 @@
         <button :disabled="busy || !acknowledged || reason.trim().length < 3">{{ t('administrators.confirm') }}</button>
       </form>
     </div>
-    <h3>{{ t('administrators.audit') }}</h3>
+    <header class="audit-heading"><h3>{{ t('administrators.audit') }}</h3>
     <button :disabled="busy" type="button" @click="refresh">{{ t('administrators.refresh') }}</button>
+    </header>
     <div class="audit-list">
       <article v-for="event in audit?.items ?? []" :key="event.id">
-        <p>{{ event.createdAt }} · {{ event.actorLabel }} · {{ event.source }}</p>
-        <p>{{ event.reason }}</p>
-        <details><summary>{{ event.entity }} · {{ event.entityId }}</summary>
+        <div class="audit-heading"><strong>{{ sourceLabel(event.source) }}</strong><time :datetime="event.createdAt">{{ new Date(event.createdAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) }}</time></div>
+        <p>{{ t('memberDesk.actor') }}：{{ event.source === 'database' && !event.actorUserId && event.actorLabel === 'Unattributed database operation' ? t('memberDesk.unknownActor') : event.actorLabel }}</p>
+        <p>{{ event.reason === 'No application context recorded' ? t('memberDesk.unknownReason') : event.reason }}</p>
+        <details><summary>{{ t('memberDesk.auditDetail') }}</summary>
+          <p>{{ event.entity }} · {{ event.entityId }}</p>
+          <p>{{ event.createdAt }} · {{ event.actorLabel }} · {{ event.source }}</p>
+          <p>{{ event.reason }}</p>
           <p>{{ t('administrators.before') }}</p><pre>{{ JSON.stringify(event.before, null, 2) }}</pre>
           <p>{{ t('administrators.after') }}</p><pre>{{ JSON.stringify(event.after, null, 2) }}</pre>
         </details>
@@ -63,7 +68,12 @@ import { completeAdministratorHandoff, loadAdministratorAudit, previewAdministra
 
 const props = defineProps<{ slug: string; memberships: InstitutionMembershipItem[] }>()
 const emit = defineEmits<{ completed: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const sourceKeys: Record<string, string> = {
+  database: 'database', membership: 'membership', credential_create: 'credentialCreate',
+  credential_rotate: 'credentialRotate', credential_revoke: 'credentialRevoke',
+}
+const sourceLabel = (source: string): string => Object.prototype.hasOwnProperty.call(sourceKeys, source) ? t('memberDesk.' + sourceKeys[source]) : source
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 const pair = reactive({ fromUserId: '', toUserId: '' })
@@ -142,7 +152,15 @@ textarea { min-height: 72px; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.5; }
 .acknowledgement { display: flex; align-items: flex-start; }
-.warning { color: var(--color-danger-6, #a83d00); }
+.warning { color: var(--color-text-1); background: var(--color-warning-light-1); border-inline-start: 3px solid rgb(var(--warning-6)); padding: 10px 14px; border-radius: 6px; }
+.audit-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
+header.audit-heading { margin-top: 28px; border-top: 1px solid var(--color-border-2); padding-top: 18px; }
+.audit-heading h3 { margin: 0; }
+.audit-list article { padding: 14px 0; overflow-wrap: anywhere; }
+.audit-list p { margin: 4px 0; color: var(--color-text-2); }
+.audit-list time, .audit-list details { font-size: 13px; color: var(--color-text-2); }
+.audit-list summary { cursor: pointer; color: rgb(var(--primary-7)); }
+.handoff-form label, .handoff-form select { min-width: 0; max-width: 100%; }
 .handoff-preview, article { padding: 12px; border-bottom: 1px solid var(--color-border-2); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 nav { display: flex; gap: 12px; align-items: center; margin-top: 16px; }

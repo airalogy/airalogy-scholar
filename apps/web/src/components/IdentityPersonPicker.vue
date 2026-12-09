@@ -22,11 +22,9 @@
           @click="$emit('select', person)"
         >
           <strong>{{ person.name }}</strong>
-          <span>{{ $t('identity.primaryId') }}：{{ person.internalId }}</span>
-          <small
-            >{{ person.email || $t('common.notFilled') }} ·
-            {{ person.userId ? $t('identity.linkedAccount') : $t('identity.noAccount') }}</small
-          >
+          <small class="account-state">{{ person.userId ? $t('identity.linkedAccount') : $t('identity.noAccount') }}</small>
+          <span class="person-reference">{{ isMigrationId(person.internalId) ? $t('memberDesk.pendingId') : $t('identity.primaryId') + '：' + person.internalId }}</span>
+          <small v-if="person.email" class="person-email">{{ person.email }}</small>
         </button>
       </li>
     </ul>
@@ -42,6 +40,11 @@
     />
   </div>
 </template>
+
+<script lang="ts">
+export const isMigrationId = (id: string): boolean =>
+  /^legacy-(?:user|scholar):[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+</script>
 
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
@@ -100,17 +103,20 @@ onUnmounted(() => controller?.abort())
 }
 .person-results {
   display: grid;
-  gap: 8px;
+  margin: 12px 0;
+  max-height: 22rem;
+  overflow-y: auto;
   padding: 0;
   list-style: none;
 }
 .person-results button {
   display: grid;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
   color: var(--color-text-1);
   text-align: left;
@@ -118,14 +124,17 @@ onUnmounted(() => controller?.abort())
   overflow-wrap: anywhere;
 }
 .person-results button[aria-pressed='true'] {
-  border-color: rgb(var(--primary-6));
+  box-shadow: inset 3px 0 rgb(var(--primary-6));
   background: var(--color-primary-light-1);
 }
 .person-results button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.person-results small {
-  color: var(--color-text-3);
-}
+.person-results button:focus-visible { outline: 2px solid rgb(var(--primary-6)); outline-offset: -2px; }
+.person-results button:hover:not(:disabled) { background: var(--color-fill-1); }
+.person-reference, .person-email { grid-column: 1 / -1; font-size: 13px; }
+.person-results small, .person-reference { color: var(--color-text-2); }
+.account-state { background: var(--color-fill-2); border-radius: 5px; padding: 2px 6px; align-self: start; }
+.person-search :deep(.arco-input-wrapper) { min-width: 0; }
 </style>

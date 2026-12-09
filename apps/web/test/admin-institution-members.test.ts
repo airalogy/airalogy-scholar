@@ -60,7 +60,15 @@ const input = async (selector: string, value: string): Promise<void> => {
   await settle()
 }
 const appoint = async (): Promise<void> => {
+  await expand('Casey')
   el('.appoint-admin').click()
+  await settle()
+}
+const expand = async (id: string): Promise<void> => {
+  const row = [...document.querySelectorAll('.member-card')].find(item => item.querySelector('strong')?.textContent === id)
+  const toggle = row?.querySelector<HTMLButtonElement>('.member-toggle')
+  if (!toggle) throw new Error('Missing row ' + id)
+  if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
   await settle()
 }
 beforeEach(() => {
@@ -80,6 +88,7 @@ afterEach(() => {
 
 it('edits a local display name on a member row, independently of login and permissions', async () => {
   await mount('admin')
+  await expand('Casey')
   const edit = [...document.querySelectorAll<HTMLButtonElement>('.member-actions button')].filter(b => b.textContent?.includes('编辑机构显示名'))
   expect(edit).toHaveLength(1)
   edit[0]!.click()
@@ -197,7 +206,10 @@ it('explains why an institution administrator cannot appoint a peer', async () =
   await mount('admin')
   expect(el('.admin-panel .permission-note').textContent).toContain('请联系机构负责人或平台管理员')
   expect(document.querySelector('.appoint-admin, .inline-role-select')).toBeNull()
-  expect(document.querySelectorAll('.row-disclosure')).toHaveLength(1)
+  await expand('Alex')
+  expect(document.querySelector('.row-options')).toBeNull()
+  await expand('Casey')
+  expect(document.querySelectorAll('.row-options')).toHaveLength(1)
   expect(rows()).toHaveLength(3)
   expect(upsertInstitutionMembership).not.toHaveBeenCalled()
 })
@@ -207,6 +219,7 @@ it('does not load or expose the roster without member-management access', async 
   expect(document.querySelector('.roster-toolbar, .member-list, .directory-disclosure')).toBeNull()
   expect(listInstitutionMemberships).not.toHaveBeenCalled()
   expect(listInstitutionProvisions).not.toHaveBeenCalled()
+  expect(el('.desk-sections').textContent).not.toContain('交接与审计')
 })
 
 it('keeps privileged targets protected when an administrator searches the separate directory', async () => {
@@ -227,8 +240,8 @@ it('keeps privileged targets protected when an administrator searches the separa
 
 it('retains the last owner when removal is refused by the server', async () => {
   await mount('owner')
-  el('.member-card:first-child .row-disclosure summary').click()
-  el('.member-card:first-child .row-options button').click()
+  await expand('Alex')
+  el('.member-expanded .row-options button').click()
   await settle()
   expect(el('.change-form').textContent).toContain('机构负责人 → 非本机构成员')
   await input('#member-change-reason', 'Review removal')
