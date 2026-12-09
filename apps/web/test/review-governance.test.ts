@@ -182,6 +182,25 @@ it('distinguishes the active paper mode from the thesis mode and prevents unscop
   role.closest('form')!.dispatchEvent(new Event('submit',{cancelable:true}));await settle()
   expect(governance.governancePost).not.toHaveBeenCalled()
 })
+it('keeps an unmatched ID out of grants and saves a draft without enabling the workflow', async () => {
+  const state: governance.ReviewAdminState = {plans:[{id:'plan',internalId:'0017',role:'library_final',nodeId:null,endsAt:null,notes:'Pilot',candidate:null}],drafts:[{contentType:'paper',revision:3,definition:{name:'Saved pilot',steps:[{name:'Final',groups:[{kind:'role',role:'library_final'}],deadlineHours:24}]}}],nextOffset:null,grants:[],workflows:[],nodes:[],tasks:[],notifications:[],executionFailures:[]}
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue(state)
+  await mount(ReviewGovernancePanel,{slug:'example'})
+  expect(document.querySelector('.plan-row')?.textContent).toContain('Awaiting roster match')
+  expect(document.querySelector('.plan-row')?.textContent).not.toContain('Confirm this person')
+  const method = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value==='plan'))!
+  method.value='plan'; method.dispatchEvent(new Event('change')); await settle()
+  const form = button('Save pending assignment').closest('form')!
+  const inputs=form.querySelectorAll<HTMLInputElement>('input:not([type="datetime-local"])')
+  for(const [index,value] of ['0008','Approved staffing'].entries()){
+    inputs[index]!.value=value;inputs[index]!.dispatchEvent(new Event('input'))
+  }
+  form.dispatchEvent(new Event('submit',{cancelable:true}));await settle()
+  expect(governance.governancePost).toHaveBeenCalledWith('/v1/institutions/example/review-governance/plans',expect.objectContaining({internalId:'0008'}),expect.any(AbortSignal))
+  button('Save draft only').click();await settle()
+  expect(governance.governancePut).toHaveBeenCalledWith('/v1/institutions/example/review-governance/workflows/paper',expect.objectContaining({name:'Saved pilot',draftOnly:true,draftRevision:3}),expect.any(AbortSignal))
+})
+
 it('distinguishes request failures from an empty review queue and retries the same read', async () => {
   vi.mocked(governance.loadReviewTasks).mockRejectedValueOnce(new Error('Temporary outage'))
   await mount(MyReviewTasks)

@@ -24,6 +24,7 @@ export interface AdminIdentityRequest extends IdentityRequest {
   reviewedAt: string | null
 }
 export interface IdentityPerson {
+  displayName?: string | null
   id: string
   name: string
   email: string | null

@@ -444,6 +444,8 @@ model lab_memberships {
 }
 
 model institutions {
+  reviewer_plans             institution_reviewer_plans[]
+  workflow_drafts            institution_workflow_drafts[]
   outputPolicy               institution_output_policy?
   roster_settings            institution_roster_settings?
   roster_events              institution_roster_events[]
@@ -630,6 +632,32 @@ model institution_directory_rows {
   @@index([runId, outcome])
 }
 
+model institution_workflow_drafts {
+  institutionId String       @db.Uuid
+  contentType   String       @db.VarChar(32)
+  definition    Json
+  revision      Int          @default(1)
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@id([institutionId, contentType])
+}
+
+model institution_reviewer_plans {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String       @db.Uuid
+  internalId    String       @db.VarChar(100)
+  normalizedId  String       @db.VarChar(100)
+  role          String       @db.VarChar(32)
+  nodeId        String?      @db.Uuid
+  endsAt        DateTime?    @db.Timestamp(6)
+  notes         String       @db.VarChar(2000)
+  createdAt     DateTime     @default(now()) @db.Timestamp(6)
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@unique([institutionId, normalizedId, role, nodeId], map: "reviewer_plan_scope_unique")
+  @@index([institutionId, createdAt])
+}
+
 model institution_reviewer_grants {
   appointmentIds String[]           @default([]) @db.Uuid
   id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -652,6 +680,7 @@ model institution_reviewer_grants {
 }
 
 model institution_memberships {
+  displayName        String?      @db.VarChar(100)
   id                 Int          @id @default(autoincrement())
   institutionId      String       @db.Uuid
   userId             String       @db.Uuid

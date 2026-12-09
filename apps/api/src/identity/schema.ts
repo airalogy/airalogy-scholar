@@ -99,6 +99,7 @@ export const IdentityDecisionBody = Type.Object(
   { additionalProperties: false },
 )
 const Person = Type.Object({
+  displayName: Type.Optional(NullableText),
   id: Uuid,
   name: Type.String(),
   internalId: Type.String(),

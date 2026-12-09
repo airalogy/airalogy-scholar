@@ -17,6 +17,13 @@ import { enqueueInboxEvent } from '../../../review/tasks'
 import { personnelGovernanceRoutes } from './routes.personnel-governance'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
 import { reviewMode } from '../../../review/configuration'
+import {
+  ConfirmPlan,
+  PlanSchema,
+  closePlan,
+  listPlans,
+  savePlan,
+} from '../../../review/reviewer-plans'
 
 const params = Type.Object({ slug: Type.String() })
 const response = { 200: Type.Object({ code: Type.Literal(0), data: Type.Unknown() }) }
@@ -25,6 +32,49 @@ const note = Type.String({ minLength: 1, maxLength: 2000 })
 export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   await fastify.register(personnelGovernanceRoutes)
   fastify.setValidatorCompiler(TypeBoxValidatorCompiler)
+  const planParams = Type.Object({ slug: Type.String(), planId: Type.String({ format: 'uuid' }) })
+  const emptyResponse = { 200: Type.Object({ code: Type.Literal(0), data: Type.Null() }) }
+  fastify.post(
+    '/:slug/review-governance/plans',
+    {
+      schema: {
+        params,
+        body: PlanSchema,
+        response: {
+          200: Type.Object({
+            code: Type.Literal(0),
+            data: Type.Object({ id: Type.String({ format: 'uuid' }) }),
+          }),
+        },
+      },
+    },
+    async (req) => ({
+      code: 0 as const,
+      data: { id: await savePlan(fastify, req.params.slug, req.user.userId, req.body) },
+    }),
+  )
+  fastify.post(
+    '/:slug/review-governance/plans/:planId/confirm',
+    { schema: { params: planParams, body: ConfirmPlan, response: emptyResponse } },
+    async (req) => {
+      await closePlan(fastify, req.params.slug, req.user.userId, req.params.planId, req.body)
+      return { code: 0 as const, data: null }
+    },
+  )
+  fastify.post(
+    '/:slug/review-governance/plans/:planId/cancel',
+    {
+      schema: {
+        params: planParams,
+        body: Type.Object({}, { additionalProperties: false }),
+        response: emptyResponse,
+      },
+    },
+    async (req) => {
+      await closePlan(fastify, req.params.slug, req.user.userId, req.params.planId)
+      return { code: 0 as const, data: null }
+    },
+  )
   fastify.post(
     '/:slug/review-governance/changes/:changeId/retry',
     {
@@ -138,7 +188,23 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             take: 100,
             skip: request.query.offset ?? 0,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            include: { person: { select: { name: true, userId: true, is_active: true } } },
+            include: {
+              person: {
+                select: {
+                  name: true,
+                  userId: true,
+                  is_active: true,
+                  user: {
+                    select: {
+                      institution_memberships: {
+                        where: { institutionId: admin.institutionId },
+                        select: { displayName: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           }),
           fastify.prisma.institution_review_workflows.findMany({
             where: { institutionId: admin.institutionId, key: { startsWith: 'governed-' } },
@@ -188,16 +254,31 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
           return { contentType, mode, pending }
         }),
       )
+      const [plans, drafts] = await Promise.all([
+        listPlans(fastify, admin.institutionId, request.query.offset ?? 0),
+        fastify.prisma.institution_workflow_drafts.findMany({
+          where: { institutionId: admin.institutionId },
+          select: { contentType: true, definition: true, revision: true },
+        }),
+      ])
       return {
         code: 0 as const,
         data: {
           modes,
+          plans,
+          drafts,
           nextOffset:
-            Math.max(grants.length, tasks.length, executionFailures.length) === 100
+            Math.max(grants.length, tasks.length, executionFailures.length, plans.length) === 100
               ? (request.query.offset ?? 0) + 100
               : null,
           executionFailures,
-          grants,
+          grants: grants.map(({ person: { user, ...person }, ...grant }) => ({
+            ...grant,
+            person: {
+              ...person,
+              displayName: user?.institution_memberships[0]?.displayName ?? null,
+            },
+          })),
           workflows,
           nodes,
           notifications,
@@ -279,7 +360,14 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
           ...params.properties,
           contentType: Type.Union([Type.Literal('paper'), Type.Literal('degree_thesis')]),
         }),
-        body: GovernedWorkflowSchema,
+        body: Type.Object(
+          {
+            ...GovernedWorkflowSchema.properties,
+            draftOnly: Type.Optional(Type.Boolean()),
+            draftRevision: Type.Optional(Type.Integer({ minimum: 0 })),
+          },
+          { additionalProperties: false },
+        ),
         response,
       },
     },
@@ -290,6 +378,8 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
         request.user.userId,
         request.params.contentType,
         request.body,
+        request.body.draftOnly,
+        request.body.draftRevision,
       )
       return { code: 0 as const, data: null }
     },

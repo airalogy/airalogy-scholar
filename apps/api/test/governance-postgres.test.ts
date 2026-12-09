@@ -13,6 +13,7 @@ import jwtPlugin from '../src/plugins/global/jwt'
 import { directoryRoutes } from '../src/routes/v1/institutions/routes.directory'
 import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
 import { reviewGovernanceRoutes } from '../src/routes/v1/institutions/routes.review-governance'
+import { memberNameRoutes } from '../src/routes/v1/institutions/routes.member-names'
 import reviewRoutes from '../src/routes/v1/reviews'
 import { submitReviewCase, decideReviewCase } from '../src/review/service'
 import { lockMutationScope } from '../src/utils/advisory-lock'
@@ -131,6 +132,7 @@ const fixture = async (t: TestContext) => {
   await app.register(administratorRoutes, { prefix: '/v1/institutions' })
   await app.register(institutionRoutes, { prefix: '/institutions' })
   await app.register(reviewGovernanceRoutes, { prefix: '/v1/institutions' })
+  await app.register(memberNameRoutes, { prefix: '/v1/institutions' })
   await app.register(outputRoutes, { prefix: '/v1/institutions' })
   await app.register(reviewRoutes, { prefix: '/v1/reviews' })
   await app.register(intakeRoutes, { prefix: '/v1/papers' })
@@ -3386,6 +3388,139 @@ describe(
         false,
       )
     })
+    test('plans wait for verified identity, explicit authorization and independent workflow publication', async (t) => {
+      const f = await fixture(t)
+      const prefix = f.base + '/review-governance'
+      const settings = {
+        name: 'Thesis pilot',
+        steps: [
+          { name: 'Library', groups: [{ kind: 'role', role: 'library_final' }], deadlineHours: 24 },
+        ],
+      }
+      const workflow = (body: object) =>
+        f.app.inject({
+          method: 'PUT',
+          url: prefix + '/workflows/degree_thesis',
+          headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+          payload: { ...settings, ...body },
+        })
+      const dashboard = async () =>
+        (
+          await f.app.inject({
+            method: 'GET',
+            url: prefix,
+            headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+          })
+        ).json().data
+      const plan = {
+        internalId: '0017',
+        role: 'library_final',
+        endsAt: null,
+        notes: 'Approved pilot staffing',
+      }
+      assert.equal((await f.post(prefix + '/plans', plan, f.member.id)).statusCode, 403)
+      const saved = await f.post(prefix + '/plans', plan)
+      assert.equal(saved.statusCode, 200, saved.body)
+      const url = prefix + '/plans/' + saved.json().data.id
+      assert.equal((await f.post(prefix + '/plans', plan)).statusCode, 409)
+      assert.equal((await workflow({ draftOnly: true })).statusCode, 200)
+      assert.equal((await workflow({ draftOnly: true })).statusCode, 409)
+      assert.equal((await workflow({ draftRevision: 1 })).statusCode, 409)
+      assert.equal((await dashboard()).plans[0].candidate, null)
+      await f.sync([personRow('0017')])
+      const matched = (await dashboard()).plans[0].candidate
+      const proof = {
+        personId: matched.personId,
+        identifierId: matched.identifierId,
+        version: matched.version,
+      }
+      assert.deepEqual(
+        await eligibleGrantPeople(prisma, f.institution.id, 'library_final', null),
+        [],
+      )
+      assert.equal(
+        (await f.post(url + '/confirm', { ...proof, personId: randomUUID() })).statusCode,
+        409,
+      )
+      assert.equal(
+        (await f.post(url + '/confirm', { ...proof, version: matched.version + 1 })).statusCode,
+        409,
+      )
+      assert.equal((await f.post(url + '/confirm', proof, f.member.id)).statusCode, 403)
+      const unitPlan = await f.post(prefix + '/plans', { ...plan, role: 'department' })
+      const unitUrl = prefix + '/plans/' + unitPlan.json().data.id
+      assert.equal((await f.post(unitUrl + '/confirm', proof)).statusCode, 400)
+      assert.equal((await f.post(unitUrl + '/cancel', {})).statusCode, 200)
+      assert.equal((await f.post(unitUrl + '/confirm', proof)).statusCode, 404)
+      assert.equal((await f.post(url + '/confirm', proof)).statusCode, 200)
+      assert.equal((await f.post(url + '/confirm', proof)).statusCode, 404)
+      assert.deepEqual(await eligibleGrantPeople(prisma, f.institution.id, 'library_final', null), [
+        { id: proof.personId, userId: null },
+      ])
+      assert.equal(await reviewMode(prisma, f.institution.id, 'degree_thesis'), 'simple')
+      assert.equal((await workflow({ draftRevision: 1 })).statusCode, 200)
+      assert.equal(await reviewMode(prisma, f.institution.id, 'degree_thesis'), 'governed')
+      assert.equal(await reviewMode(prisma, f.institution.id, 'paper'), 'simple')
+      assert.deepEqual((await dashboard()).drafts, [])
+      const blocked = {
+        name: 'Not ready',
+        groups: [{ kind: 'role', role: 'library_intake' }],
+        deadlineHours: 24,
+      }
+      assert.equal(
+        (await workflow({ draftOnly: true, steps: [blocked, ...settings.steps] })).statusCode,
+        200,
+      )
+      assert.equal(
+        (await workflow({ draftRevision: 1, steps: [blocked, ...settings.steps] })).statusCode,
+        409,
+      )
+      const after = await dashboard()
+      assert.equal(after.workflows[0].steps.length, 1)
+      assert.equal(after.drafts[0].definition.steps.length, 2)
+    })
+
+    test('institution member display names can be set and reset without touching identity or permissions', async (t) => {
+      const f = await fixture(t)
+      const rename = (value: string | null, expected: string | null, actor = f.owner.id) =>
+        f.app.inject({
+          method: 'PUT',
+          url: f.base + '/members/' + f.member.id + '/display-name',
+          headers: { authorization: 'Bearer ' + f.token(actor) },
+          payload: {
+            displayName: value,
+            expectedName: expected,
+            reason: 'Official local spelling',
+          },
+        })
+      assert.equal((await rename('Test Member', null, f.member.id)).statusCode, 403)
+      assert.equal((await rename('Test Member', null)).statusCode, 200)
+      assert.equal((await rename('Stale editor', null)).statusCode, 409)
+      const members = await f.app.inject({
+        method: 'GET',
+        url: '/institutions/' + f.institution.slug + '/memberships',
+        headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+      })
+      assert.equal(members.statusCode, 200, members.body)
+      const item = members
+        .json()
+        .items.find((row: { userId: string }) => row.userId === f.member.id)
+      assert.equal(item.name, 'Test Member')
+      assert.equal(item.accountName, f.member.name)
+      assert.equal(item.canReviewContent, false)
+      assert.equal((await rename(null, 'Test Member')).statusCode, 200)
+      assert.equal(
+        (await prisma.users.findUniqueOrThrow({ where: { id: f.member.id } })).name,
+        f.member.name,
+      )
+      assert.equal(
+        await prisma.institution_identity_events.count({
+          where: { institutionId: f.institution.id, action: 'member_display_name_changed' },
+        }),
+        2,
+      )
+    })
+
     test('actual review mode is per material and respects active legacy bindings', async (t) => {
       const f = await fixture(t),
         institutionId = f.institution.id

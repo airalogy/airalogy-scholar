@@ -99,6 +99,10 @@ Matching names or email addresses do not cause people to be merged automatically
 
 ## Granting or revoking review authority
 
+To change how a member is named in the institution membership list, choose **Edit institution display name** on that row and enter a reason. Clear the field to restore the account name. This does not rename the account, source roster or public scholar profile, change account links or grant review authority.
+
+For a reviewer who has never signed in, select their active roster record if available. Otherwise choose **Plan by primary institutional ID**, preserve leading zeroes, select the role and enter a reason. Saving the plan creates no person, account or grant. After the roster changes, choose **Recheck roster**, verify the ID, person and unit, then explicitly confirm the grant. A unit-scoped role still needs a current appointment there. Cancel an incorrect plan and enter the correct ID.
+
 Open **Institution members → People and review governance → Review permissions and workflows**. Only the institution owner or a platform administrator may configure these reviewer grants and workflows. Ordinary institution administrators, import operators and members with only previous content-review permission do not receive this configuration authority. Administrator appointment is covered separately in [administrator authorization and emergency recovery](/en/administration/administrator-governance).
 
 1. Use **Find by name or institutional ID**, then select the correct record in **Person**. If it is missing, check the personnel source or identifier link rather than creating a duplicate with the same name.
@@ -140,14 +144,14 @@ Review paths follow institution policy. Signing in with SSO does not decide them
 
 ### Step 1: Configure the material type's default workflow
 
-First verify personnel, appointments and required relationships, and explicitly authorize intake, final and relevant unit reviewers.
+Use **Save draft only** to prepare stages before reviewers are ready and resume editing later. Drafts never change the live workflow or assign tasks. For a fixed department stage, choose a specific unit or **Select unit later (draft only)**. Verify personnel, appointments, relationships and scoped grants before enabling the workflow.
 
 1. Open **Review permissions and workflows** and locate **Versioned workflow**.
 2. Choose **Paper** or **Degree thesis** under **Content type**, then enter the **Workflow name**. Configure and save each type separately.
 3. Configure 1–10 stages in displayed order. Give each stage a name, a deadline of 1–8760 hours and review groups. Use **Add stage / Remove stage** to change the number of stages.
 4. The default form currently offers library intake, each verified institution author, each verified publication department and library final review. Configure supervisor/responsible-person stages in conditional rules in the next step. The last stage must include library final review.
 5. For CC notices, first load people using the search above the workflow form, then select recipients in the relevant stage. CC recipients do not vote.
-6. Verify the settings and click **Use for future submissions**. Initially displayed example stages do not mean the workflow is enabled. **A successful save enables or updates that material type's new default workflow.** If active reviewer grants are missing, configure them first; an empty review group cannot bypass approval.
+6. Verify the settings and click **Use for future submissions**. Neither the example stages nor saved drafts are active; only this action updates the live default for that material type. Publication units and supervisors that depend on the specific submission are checked when the material is routed.
 
 Stages run sequentially; every approval task generated within a stage must pass. Author confirmation creates tasks for each verified author; publication-unit review creates tasks for each verified unit. A role task needs one eligible reviewer to decide, not separate decisions from every candidate.
 

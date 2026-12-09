@@ -3,6 +3,7 @@ import { identityAdminRoutes } from './routes.identity'
 import { connectorRoutes } from './routes.connectors'
 import { directoryRoutes } from './routes.directory'
 import { rosterRoutes } from './routes.roster'
+import { memberNameRoutes } from './routes.member-names'
 import { outputRoutes } from './routes.output-claims'
 import { reviewGovernanceRoutes } from './routes.review-governance'
 import { administratorRoutes } from './routes.administrators'
@@ -36,6 +37,7 @@ const institutionImportRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   await identityAdminRoutes(fastify, {})
   await fastify.register(directoryRoutes)
   await fastify.register(rosterRoutes)
+  await fastify.register(memberNameRoutes)
   await fastify.register(outputRoutes)
   await fastify.register(connectorRoutes)
   await fastify.register(reviewGovernanceRoutes)

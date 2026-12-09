@@ -212,6 +212,16 @@ export const findIdentityPeople = async (
       ? {
           OR: [
             { name: { contains: query, mode: 'insensitive' } },
+            {
+              user: {
+                institution_memberships: {
+                  some: {
+                    institutionId: admin.institutionId,
+                    displayName: { contains: query, mode: 'insensitive' },
+                  },
+                },
+              },
+            },
             { internalId: { contains: query, mode: 'insensitive' } },
             { email: { contains: query, mode: 'insensitive' } },
             {
@@ -232,6 +242,14 @@ export const findIdentityPeople = async (
       select: {
         id: true,
         internalId: true,
+        user: {
+          select: {
+            institution_memberships: {
+              where: { institutionId: admin.institutionId },
+              select: { displayName: true },
+            },
+          },
+        },
         name: true,
         email: true,
         userId: true,
@@ -240,5 +258,11 @@ export const findIdentityPeople = async (
     }),
     fastify.prisma.institution_people.count({ where }),
   ])
-  return { items, total }
+  return {
+    items: items.map(({ user, ...person }) => ({
+      ...person,
+      displayName: user?.institution_memberships[0]?.displayName ?? null,
+    })),
+    total,
+  }
 }

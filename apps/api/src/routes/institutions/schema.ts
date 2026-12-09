@@ -76,6 +76,8 @@ export const InstitutionLabSchema = Type.Object({
 })
 
 export const InstitutionMembershipSchema = Type.Object({
+  displayName: Type.Union([Type.String(), Type.Null()]),
+  accountName: Type.String(),
   userId: Type.String({ format: 'uuid' }),
   institutionPersonId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   internalId: Type.Union([Type.String(), Type.Null()]),

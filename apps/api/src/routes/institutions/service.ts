@@ -57,6 +57,8 @@ const ANONYMOUS_INSTITUTION_ACCESS = {
 } as const
 
 interface ResolvedInstitutionMember {
+  displayName: string | null
+  accountName: string
   userId: string
   institutionPersonId: string | null
   internalId: string | null
@@ -203,7 +205,9 @@ const resolveInstitutionMembers = async (
         userId: user.id,
         institutionPersonId: personMap.get(user.id)?.id ?? null,
         internalId: personMap.get(user.id)?.internalId ?? null,
-        name: user.name,
+        name: membership.displayName ?? user.name,
+        accountName: user.name,
+        displayName: membership.displayName ?? null,
         email: user.email,
         avatar: await resolveAvatarUrl(fastify, user.avatar),
         degree: user.degree,
@@ -566,6 +570,8 @@ export const listInstitutionMemberships = async (
     items: items.map((item) => ({
       userId: item.userId,
       institutionPersonId: item.institutionPersonId,
+      displayName: item.displayName,
+      accountName: item.accountName,
       internalId: item.internalId,
       name: item.name,
       email: item.email,

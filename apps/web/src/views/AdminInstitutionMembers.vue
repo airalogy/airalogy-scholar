@@ -80,6 +80,7 @@
                   <div>
                     <div class="member-identity"><strong>{{ member.name }}</strong><span class="role-badge">{{ getRoleLabel(member.role) }}</span></div>
                     <div class="search-meta">{{ member.email }}</div>
+                    <div v-if="member.displayName" class="search-meta">{{ $t('memberName.account') }}：{{ member.accountName }}</div>
                     <div class="search-meta">
                       {{ [member.degree, member.major].filter(Boolean).join(' / ') || $t('common.noAdditionalInfo') }}
                     </div>
@@ -93,6 +94,7 @@
                 </div>
 
                 <div class="member-actions">
+                  <a-button v-if="canManageMember(member.role)" size="small" @click="editMemberName(member)">{{ $t('memberName.edit') }}</a-button>
                   <a-button
                     v-if="canManageOwnerRole && member.role === 'member'"
                     type="primary"
@@ -480,6 +482,19 @@
           </div>
           <div v-else class="table-state">{{ $t('adminInstitutionMembers.noLabs') }}</div>
         </section>
+        <a-modal :visible="Boolean(nameTarget)" :title="$t('memberName.edit')" :footer="false" :mask-closable="false" :closable="!nameBusy" :esc-to-close="!nameBusy" width="min(480px, 94vw)" @cancel="nameTarget = null">
+          <form v-if="nameTarget" class="change-form" @submit.prevent="saveMemberName">
+            <strong>{{ nameTarget.accountName || nameTarget.name }} · {{ nameTarget.email }}</strong>
+            <p>{{ $t('memberName.hint') }}</p>
+            <label for="institution-display-name">{{ $t('memberName.label') }}</label>
+            <a-input id="institution-display-name" v-model="nameText" :max-length="100" allow-clear :disabled="nameBusy" :placeholder="nameTarget.accountName || nameTarget.name" />
+            <label for="institution-name-reason">{{ $t('administrators.reason') }}</label>
+            <a-input id="institution-name-reason" v-model="nameReason" :max-length="500" :disabled="nameBusy" />
+            <p v-if="nameError" role="alert">{{ nameError }}</p>
+            <div class="panel-actions"><a-button :disabled="nameBusy" @click="nameTarget = null">{{ $t('common.cancel') }}</a-button>
+              <a-button type="primary" html-type="submit" :loading="nameBusy" :disabled="!canSaveName">{{ $t('common.confirm') }}</a-button></div>
+          </form>
+        </a-modal>
         <a-modal
           :visible="Boolean(pendingChange)"
           :title="$t('adminInstitutionMembers.confirmChange')"
@@ -518,6 +533,7 @@
 
 <script setup lang="ts">
 import { governanceAccess, governancePath } from '@/utils/governanceAccess'
+import { governancePut, governanceBase } from '@/api/governance'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
@@ -555,6 +571,33 @@ const roleGuideUrl = computed<string>(() => `/docs/${locale.value.startsWith('en
 
 const institution = ref<InstitutionDetailResponse | null>(null)
 const memberships = ref<InstitutionMembershipItem[]>([])
+const nameTarget = ref<InstitutionMembershipItem | null>(null)
+const nameText = ref('')
+const nameReason = ref('')
+const nameError = ref('')
+const nameBusy = ref(false)
+const canSaveName = computed(() => Boolean(nameTarget.value && nameReason.value.trim() && (nameText.value.trim() || null) !== (nameTarget.value.displayName ?? null)))
+const editMemberName = (member: InstitutionMembershipItem): void => {
+  nameTarget.value = member
+  nameText.value = member.displayName ?? ''
+  nameReason.value = ''
+  nameError.value = ''
+}
+const saveMemberName = async (): Promise<void> => {
+  const member = nameTarget.value
+  const slug = institution.value?.slug
+  if (!member || !slug || slug !== route.params.slug || !institution.value?.access.can_manage_members || !canManageMember(member.role) || nameBusy.value || !canSaveName.value) return
+  nameBusy.value = true
+  try {
+    await governancePut(`${governanceBase(slug)}/members/${member.userId}/display-name`, { displayName: nameText.value.trim() || null, expectedName: member.displayName ?? null, reason: nameReason.value.trim() })
+    nameTarget.value = null
+    await loadMemberships(slug)
+    Message.success(t('memberName.saved'))
+  } catch (error) {
+    nameError.value = getErrorMessage(error, t('governance.failed'))
+    if (!nameTarget.value) Message.error(nameError.value)
+  } finally { nameBusy.value = false }
+}
 const provisions = ref<InstitutionProvisionItem[]>([])
 const searchResults = ref<UserSearchItem[]>([])
 const searchQuery = ref('')
@@ -603,7 +646,7 @@ const visibleMembers = computed(() => {
   const query = rosterQuery.value.toLocaleLowerCase()
   return memberships.value.filter(member =>
     (!managersOnly.value || member.role === 'admin' || member.role === 'owner') &&
-    [member.name, member.email, member.internalId].some(value => value?.toLocaleLowerCase().includes(query)),
+    [member.name, member.accountName, member.email, member.internalId].some(value => value?.toLocaleLowerCase().includes(query)),
   )
 })
 

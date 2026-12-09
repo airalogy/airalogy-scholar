@@ -5,6 +5,7 @@
       <p>{{ $t('governance.grantNotice') }}</p>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-else-if="feedback" role="status" class="ws-note">{{ feedback }}</p>
     <p v-if="busy" role="status">{{ $t('common.loading') }}</p>
     <template v-if="state">
       <section v-if="state.modes?.length" class="ws-card active-review-modes">
@@ -25,13 +26,33 @@
         <summary>{{ t('delegate.configure') }}</summary>
         <section class="ws-section">
         <h3>{{ $t('workspace.grants') }}</h3>
-        <p v-if="!state.grants.length" class="ws-note">{{ $t('personnel.empty') }}</p>
+        <div class="ws-row"><p class="ws-note">{{ t('reviewPlanning.hint') }}</p><button type="button" :disabled="busy" @click="perform(refresh, false)">{{ t('reviewPlanning.refresh') }}</button></div>
+        <div v-for="plan in state.plans" :key="plan.id" class="plan-row">
+          <strong>{{ plan.internalId }} · {{ t('governance.roles.' + plan.role) }}</strong>
+          <span>{{ plan.candidate ? t('reviewPlanning.matched', { name: plan.candidate.name }) : t('reviewPlanning.waiting') }}</span>
+          <details><summary>{{ t('reviewPlanning.inspect') }}</summary>
+            <p>{{ t('governance.reason') }}：{{ plan.notes }}</p>
+            <p v-if="plan.endsAt">{{ t('governance.expires') }}：{{ new Date(plan.endsAt).toLocaleString() }}</p>
+            <p v-if="plan.nodeId">{{ t('governance.unit') }}：{{ state.nodes.find(n => n.id === plan.nodeId)?.name || plan.nodeId }}</p>
+            <label v-else-if="requiresUnit(plan.role)">{{ t('governance.unit') }}
+              <select v-model="planUnits[plan.id]"><option value="">{{ t('delegate.chooseUnit') }}</option><option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option></select>
+            </label>
+            <div class="ws-actions">
+              <button v-if="plan.candidate" :disabled="busy || (!!plan.endsAt && Date.parse(plan.endsAt) <= Date.now()) || (requiresUnit(plan.role) && !plan.nodeId && !planUnits[plan.id])" @click="confirmPlan(plan)">{{ t('reviewPlanning.confirm') }}</button>
+              <button :disabled="busy" @click="cancelPlan(plan.id)">{{ t('reviewPlanning.cancel') }}</button>
+            </div>
+          </details>
+        </div>
+        <p v-if="!state.grants.length && !state.plans?.length" class="ws-note">{{ $t('personnel.empty') }}</p>
         <ul v-if="state.grants.length" class="grant-list">
           <li v-for="item in state.grants" :key="item.id">
-            {{ item.person.name }} — {{ $t(`governance.roles.${item.role}`) }} ·
+            {{ personLabel(item.person) }} — {{ $t(`governance.roles.${item.role}`) }} ·
             {{
               item.revokedAt
                 ? $t('governance.revoked')
+                : item.endsAt && Date.parse(item.endsAt) <= Date.now() ? t('reviewPlanning.expired')
+                : item.startsAt && Date.parse(item.startsAt) > Date.now() ? t('reviewPlanning.scheduled')
+                : !item.person.is_active ? t('reviewPlanning.inactive')
                 : item.person.userId
                   ? $t('governance.activated')
                   : $t('governance.notActivated')
@@ -50,23 +71,27 @@
         </form>
         <details class="ws-disclosure">
           <summary>{{ $t('governance.grant') }}</summary>
+          <label>{{ t('reviewPlanning.method') }}
+            <select v-model="grantMode"><option value="person">{{ t('reviewPlanning.known') }}</option><option value="plan">{{ t('reviewPlanning.byId') }}</option></select>
+          </label>
           <form class="settings-form" @submit.prevent="perform(refresh)">
             <label
               >{{ $t('governance.searchUnit')
               }}<input v-model="nodeSearch" maxlength="200" /></label
             ><button :disabled="busy">{{ $t('governance.search') }}</button>
           </form>
-          <form class="settings-form" @submit.prevent="searchPeople">
+          <form v-if="grantMode === 'person'" class="settings-form" @submit.prevent="searchPeople">
             <label
               >{{ $t('governance.findPerson') }}<input v-model="search" maxlength="100" /></label
             ><button :disabled="busy">{{ $t('governance.search') }}</button>
           </form>
           <form class="settings-form" @submit.prevent="grant">
-            <label
+            <label v-if="grantMode === 'plan'">{{ t('reviewPlanning.identifier') }}<input v-model.trim="planNumber" maxlength="100" required autocapitalize="off" /></label>
+            <label v-else
               >{{ $t('governance.person')
               }}<select v-model="grantForm.personId" required>
-                <option v-for="person in people" :key="person.id" :value="person.id">
-                  {{ person.name }} · {{ person.internalId }}
+                <option v-for="person in people" :key="person.id" :value="person.id" :disabled="!person.is_active">
+                  {{ personLabel(person) }} · {{ person.internalId }}
                 </option>
               </select></label
             >
@@ -80,8 +105,8 @@
             >
             <label
               >{{ $t('governance.unit')
-              }}<select v-model="grantForm.nodeId" :required="unitRequired" :disabled="institutionOnly">
-                <option value="" :disabled="unitRequired">{{ $t(unitRequired ? 'delegate.chooseUnit' : 'governance.institutionScope') }}</option>
+              }}<select v-model="grantForm.nodeId" :required="unitRequired && grantMode === 'person'" :disabled="institutionOnly">
+                <option value="" :disabled="unitRequired && grantMode === 'person'">{{ $t(unitRequired ? 'delegate.chooseUnit' : 'governance.institutionScope') }}</option>
                 <option v-for="node in state.nodes" :key="node.id" :value="node.id">
                   {{ node.name }}
                 </option>
@@ -96,7 +121,7 @@
               }}<input v-model="grantForm.notes" required maxlength="2000"
             /></label>
             <p v-if="grantForm.role === 'unit_submitter'" class="ws-note">{{ t('delegate.grantHint') }}</p>
-            <button :disabled="busy || !grantForm.personId || (unitRequired && !grantForm.nodeId)">{{ $t('governance.grant') }}</button>
+            <button :disabled="busy || !grantForm.notes.trim() || (grantMode === 'plan' ? !planNumber : !grantForm.personId || (unitRequired && !grantForm.nodeId))">{{ t(grantMode === 'plan' ? 'reviewPlanning.savePlan' : 'governance.grant') }}</button>
           </form>
         </details>
       </section>
@@ -112,7 +137,8 @@
               <option value="degree_thesis">{{ $t('governance.thesis') }}</option>
             </select></label
           >
-          <form class="settings-form" @submit.prevent="saveWorkflow">
+          <p v-if="editingRevision" class="ws-note">{{ t('reviewPlanning.draftActive') }}</p>
+          <form class="settings-form" @submit.prevent="saveWorkflow(false)">
             <label
               >{{ $t('governance.workflowName')
               }}<input v-model="workflowName" required maxlength="100"
@@ -140,6 +166,11 @@
                 />{{ $t(`governance.groups.${choice}`) }}</label
               >
               <label
+                >{{ t('reviewPlanning.fixedUnit') }}
+                <select :value="fixedUnit(step)" @change="setFixedUnit(step, ($event.target as HTMLSelectElement).value)">
+                  <option value="">{{ t('reviewPlanning.noFixedUnit') }}</option><option value="pending">{{ t('reviewPlanning.unitLater') }}</option><option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option>
+                </select></label>
+              <label
                 >{{ $t('governance.ccRecipients')
                 }}<select v-model="step.ccPersonIds" multiple>
                   <option v-for="person in people" :key="person.id" :value="person.id">
@@ -154,7 +185,9 @@
             <button v-if="stages.length < 10" type="button" @click="addStage">
               {{ $t('governance.addStage') }}
             </button>
-            <button class="ws-primary" :disabled="busy">{{ $t('governance.saveWorkflow') }}</button>
+            <p class="ws-note">{{ t('reviewPlanning.draftHint') }}</p>
+            <div class="ws-actions"><button type="button" :disabled="busy" @click="saveWorkflow(true)">{{ t('reviewPlanning.saveDraft') }}</button>
+              <button class="ws-primary" :disabled="busy">{{ $t('governance.saveWorkflow') }}</button></div>
           </form>
         </details>
       </section>
@@ -294,6 +327,7 @@ import {
   type ReviewAdminState,
   type ReviewStage,
   type ReviewGroup,
+  type ReviewerPlan,
 } from '@/api/governance'
 import { listIdentityPeople, type IdentityPerson } from '@/api/identity'
 const props = defineProps<{ slug: string }>()
@@ -303,8 +337,11 @@ const offset = ref(0)
 const nodeSearch = ref('')
 const people = ref<IdentityPerson[]>([])
 const search = ref('')
+const personLabel = (person: { name: string; displayName?: string | null }): string =>
+  person.displayName && person.displayName !== person.name ? `${person.displayName} (${person.name})` : person.name
 const busy = ref(false)
 const error = ref('')
+const feedback = ref('')
 const controller = new AbortController()
 const roles = [
   'unit_submitter',
@@ -324,7 +361,12 @@ const grantForm = reactive({
   notes: '',
 })
 const revoking = ref('')
-const unitRequired = computed(() => ['unit_submitter', 'department'].includes(grantForm.role))
+const grantMode = ref<'plan' | 'person'>('person')
+const planNumber = ref('')
+const planUnits = reactive<Record<string, string>>({})
+const editingRevision = ref(0)
+const requiresUnit = (role: string): boolean => ['unit_submitter', 'department'].includes(role)
+const unitRequired = computed(() => requiresUnit(grantForm.role))
 const institutionOnly = computed(() => ['supervisor', 'responsible'].includes(grantForm.role))
 const revokeNotes = ref('')
 const retryNotes = ref('')
@@ -351,13 +393,14 @@ const page = async (next: number): Promise<void> =>
   perform(async () => {
     offset.value = next
   })
-const perform = async (operation: () => Promise<unknown>): Promise<void> => {
+const perform = async (operation: () => Promise<unknown>, reload = true): Promise<void> => {
   if (busy.value) return
   busy.value = true
   error.value = ''
+  feedback.value = ''
   try {
     await operation()
-    await refresh()
+    if (reload) await refresh()
   } catch (cause) {
     if (!controller.signal.aborted)
       error.value = cause instanceof Error ? cause.message : t('governance.failed')
@@ -368,10 +411,28 @@ const perform = async (operation: () => Promise<unknown>): Promise<void> => {
 const searchPeople = async (): Promise<void> =>
   perform(async () => {
     people.value = (await listIdentityPeople(props.slug, search.value, 0, controller.signal)).items
+    if (!people.value.some(person => person.id === grantForm.personId)) grantForm.personId = ''
   })
-const grant = async (): Promise<void> =>
-  !grantForm.personId || (unitRequired.value && !grantForm.nodeId) ? undefined : perform(() =>
-    governancePost(
+const confirmPlan = async (plan: ReviewerPlan): Promise<void> => {
+  if (!plan.candidate) return
+  const { personId, identifierId, version } = plan.candidate
+  await perform(() => governancePost(`${base()}/plans/${plan.id}/confirm`, {personId, identifierId, version, nodeId: plan.nodeId || planUnits[plan.id] || undefined}, controller.signal))
+}
+const cancelPlan = (id: string): Promise<void> => perform(() => governancePost(`${base()}/plans/${id}/cancel`, {}, controller.signal))
+const grant = async (): Promise<void> => {
+  if (!grantForm.notes.trim()) return
+  if (grantMode.value === 'plan') {
+    if (!planNumber.value) return
+    return perform(async () => {
+      await governancePost(`${base()}/plans`, {internalId: planNumber.value, role: grantForm.role, nodeId: grantForm.nodeId || undefined, endsAt: grantForm.endsAt ? new Date(grantForm.endsAt).toISOString() : null, notes: grantForm.notes}, controller.signal)
+      planNumber.value = ''
+      grantForm.notes = ''
+      offset.value = 0
+    })
+  }
+  if (!people.value.some(person => person.id === grantForm.personId && person.is_active) || (unitRequired.value && !grantForm.nodeId)) return
+  await perform(async () => {
+    await governancePost(
       `${base()}/grants`,
       {
         ...grantForm,
@@ -380,8 +441,11 @@ const grant = async (): Promise<void> =>
         endsAt: grantForm.endsAt ? new Date(grantForm.endsAt).toISOString() : null,
       },
       controller.signal,
-    ),
-  )
+    )
+    grantForm.personId = ''
+    grantForm.notes = ''
+  })
+}
 const revoke = async (): Promise<void> =>
   perform(async () => {
     await governancePost(
@@ -412,13 +476,25 @@ const addStage = (): void => {
     deadlineHours: 168,
   })
 }
+const fixedUnit = (step: ReviewStage): string => {
+  const group = step.groups.find(g => g.kind === 'role' && g.role === 'department')
+  return group ? group.nodeId ?? 'pending' : ''
+}
+const setFixedUnit = (step: ReviewStage, id: string): void => {
+  const original = fixedUnit(step)
+  step.groups = step.groups.filter(g => !(g.kind === 'role' && g.role === 'department' && (g.nodeId ?? 'pending') === original))
+  if (id) step.groups.push({kind:'role', role:'department', ...(id === 'pending' ? {} : { nodeId:id })})
+}
 const selectWorkflow = (): void => {
   const existing = state.value?.workflows.find(
     (item) => item.key === `governed-${contentType.value}`,
   )
-  workflowName.value = existing?.name ?? t('governance.defaultWorkflow')
-  stages.value = existing
-    ? existing.steps.map(({ resolver_config: step }) => ({
+  const draft = state.value?.drafts?.find(item => item.contentType === contentType.value)
+  editingRevision.value = draft?.revision ?? 0
+  workflowName.value = draft?.definition.name ?? existing?.name ?? t('governance.defaultWorkflow')
+  const steps = draft?.definition.steps ?? existing?.steps.map(s => s.resolver_config)
+  stages.value = steps
+    ? steps.map(step => ({
         ...step,
         groups: step.groups.map((item) => ({ ...item })),
         ccPersonIds: [...(step.ccPersonIds ?? [])],
@@ -441,14 +517,17 @@ const selectWorkflow = (): void => {
         },
       ]
 }
-const saveWorkflow = async (): Promise<void> =>
-  perform(() =>
-    governancePut(
+const saveWorkflow = async (draftOnly: boolean): Promise<void> =>
+  perform(async () => {
+    await governancePut(
       `${base()}/workflows/${contentType.value}`,
-      { name: workflowName.value, steps: stages.value },
+      { name: workflowName.value, steps: stages.value, draftOnly, draftRevision: editingRevision.value },
       controller.signal,
-    ),
-  )
+    )
+    await refresh()
+    selectWorkflow()
+    feedback.value = t(draftOnly ? 'reviewPlanning.savedDraft' : 'reviewPlanning.published')
+  }, false)
 const selectParticipants = async (task: ReviewAdminState['tasks'][number]): Promise<void> =>
   perform(async () => {
     const result = await loadReviewParticipants(props.slug, task.caseId, controller.signal)
@@ -536,4 +615,6 @@ onUnmounted(() => controller.abort())
 <style scoped>
 .mode-row { border-top: 1px solid var(--ws-line); padding-top: 12px; }
 .mode-row p { color: var(--ws-muted); }
+.plan-row { display: grid; gap: 6px; border-inline-start: 3px solid var(--ws-line); padding: 8px 14px; margin-block: 10px; }
+.plan-row > span { color: var(--ws-muted); }
 </style>

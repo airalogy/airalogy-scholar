@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { Static } from 'typebox'
+import type { Prisma } from '../../prisma/generated/client'
+import type { IdentityAdmin } from '../identity/service'
 import { requireIdentityAdmin } from '../identity/service'
 import { lockMutationScope } from '../utils/advisory-lock'
 import { personAdmitted, activeAppointmentWhere } from '../directory/policy'
@@ -18,87 +20,97 @@ export const grantReviewer = async (
   const admin = await requireIdentityAdmin(fastify, slug, userId)
   return fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'institution-identity', admin.institutionId)
-    await assertPermissionManager(fastify, tx, admin.institutionId, userId)
-    await permissionContext(tx, {
-      actorUserId: userId,
-      source: 'reviewer_grant',
-      reason: input.notes.slice(0, 1000),
-    })
-    if (!(await personAdmitted(tx, admin.institutionId, input.personId)))
-      throw fastify.httpErrors.conflict('Reviewer must be an active admitted person')
-    const sourcePerson = await tx.institution_people.findFirst({
-      where: {
-        id: input.personId,
-        institutionId: admin.institutionId,
-        is_active: true,
-        lifecycle_status: 'active',
-        manually_suspended: false,
-      },
-    })
-    if (!sourcePerson)
-      throw fastify.httpErrors.conflict(
-        'A temporary login exception cannot receive reviewer authority',
-      )
-    if (['department', 'unit_submitter'].includes(input.role) && !input.nodeId)
-      throw fastify.httpErrors.badRequest('Department grants require a unit scope')
-    if (['supervisor', 'responsible'].includes(input.role) && input.nodeId)
-      throw fastify.httpErrors.badRequest(
-        'Responsible-person grants use institution scope; the relationship limits each task',
-      )
-    const startsAt = new Date(input.startsAt)
-    const endsAt = input.endsAt ? new Date(input.endsAt) : null
-    if (endsAt && endsAt <= startsAt)
-      throw fastify.httpErrors.badRequest('Grant expiry must be later than start')
-    if (input.nodeId) {
-      const node = await tx.institution_org_nodes.findFirst({
-        where: { id: input.nodeId, institutionId: admin.institutionId, is_active: true },
-      })
-      if (!node)
-        throw fastify.httpErrors.badRequest('Review scope must be an active institution unit')
-      const appointment = await tx.institution_org_appointments.findFirst({
-        where: {
-          personId: input.personId,
-          institutionId: admin.institutionId,
-          ...activeAppointmentWhere(),
-          position: { nodeId: node.id, is_active: true },
-        },
-      })
-      if (!appointment)
-        throw fastify.httpErrors.conflict('Reviewer needs a valid appointment in the scoped unit')
-    }
-    const appointments = await tx.institution_org_appointments.findMany({
-      where: {
-        institutionId: admin.institutionId,
-        personId: input.personId,
-        ...activeAppointmentWhere(),
-        ...(input.nodeId
-          ? { position: { nodeId: input.nodeId, is_active: true, node: { is_active: true } } }
-          : {}),
-      },
-      select: { id: true },
-    })
-    const grant = await tx.institution_reviewer_grants.create({
-      data: {
-        ...input,
-        nodeId: input.nodeId ?? null,
-        institutionId: admin.institutionId,
-        startsAt,
-        endsAt,
-        grantedBy: userId,
-        appointmentIds: appointments.map((appointment) => appointment.id),
-      },
-    })
-    await tx.institution_identity_events.create({
-      data: {
-        institutionId: admin.institutionId,
-        personId: input.personId,
-        actorUserId: userId,
-        action: 'reviewer_granted',
-        notes: `${grant.id}: ${input.notes}`.slice(0, 2000),
-      },
-    })
-    return grant.id
+    return createReviewerGrant(fastify, tx, admin, input)
   })
+}
+
+export const createReviewerGrant = async (
+  fastify: FastifyInstance,
+  tx: Prisma.TransactionClient,
+  admin: IdentityAdmin,
+  input: Static<typeof ReviewerGrantSchema>,
+): Promise<string> => {
+  const { userId } = admin
+  await assertPermissionManager(fastify, tx, admin.institutionId, userId)
+  await permissionContext(tx, {
+    actorUserId: userId,
+    source: 'reviewer_grant',
+    reason: input.notes.slice(0, 1000),
+  })
+  if (!(await personAdmitted(tx, admin.institutionId, input.personId)))
+    throw fastify.httpErrors.conflict('Reviewer must be an active admitted person')
+  const sourcePerson = await tx.institution_people.findFirst({
+    where: {
+      id: input.personId,
+      institutionId: admin.institutionId,
+      is_active: true,
+      lifecycle_status: 'active',
+      manually_suspended: false,
+    },
+  })
+  if (!sourcePerson)
+    throw fastify.httpErrors.conflict(
+      'A temporary login exception cannot receive reviewer authority',
+    )
+  if (['department', 'unit_submitter'].includes(input.role) && !input.nodeId)
+    throw fastify.httpErrors.badRequest('Department grants require a unit scope')
+  if (['supervisor', 'responsible'].includes(input.role) && input.nodeId)
+    throw fastify.httpErrors.badRequest(
+      'Responsible-person grants use institution scope; the relationship limits each task',
+    )
+  const startsAt = new Date(input.startsAt)
+  const endsAt = input.endsAt ? new Date(input.endsAt) : null
+  if (endsAt && endsAt <= startsAt)
+    throw fastify.httpErrors.badRequest('Grant expiry must be later than start')
+  if (input.nodeId) {
+    const node = await tx.institution_org_nodes.findFirst({
+      where: { id: input.nodeId, institutionId: admin.institutionId, is_active: true },
+    })
+    if (!node)
+      throw fastify.httpErrors.badRequest('Review scope must be an active institution unit')
+    const appointment = await tx.institution_org_appointments.findFirst({
+      where: {
+        personId: input.personId,
+        institutionId: admin.institutionId,
+        ...activeAppointmentWhere(),
+        position: { nodeId: node.id, is_active: true },
+      },
+    })
+    if (!appointment)
+      throw fastify.httpErrors.conflict('Reviewer needs a valid appointment in the scoped unit')
+  }
+  const appointments = await tx.institution_org_appointments.findMany({
+    where: {
+      institutionId: admin.institutionId,
+      personId: input.personId,
+      ...activeAppointmentWhere(),
+      ...(input.nodeId
+        ? { position: { nodeId: input.nodeId, is_active: true, node: { is_active: true } } }
+        : {}),
+    },
+    select: { id: true },
+  })
+  const grant = await tx.institution_reviewer_grants.create({
+    data: {
+      ...input,
+      nodeId: input.nodeId ?? null,
+      institutionId: admin.institutionId,
+      startsAt,
+      endsAt,
+      grantedBy: userId,
+      appointmentIds: appointments.map((appointment) => appointment.id),
+    },
+  })
+  await tx.institution_identity_events.create({
+    data: {
+      institutionId: admin.institutionId,
+      personId: input.personId,
+      actorUserId: userId,
+      action: 'reviewer_granted',
+      notes: `${grant.id}: ${input.notes}`.slice(0, 2000),
+    },
+  })
+  return grant.id
 }
 
 export const saveGovernedWorkflow = async (
@@ -107,28 +119,75 @@ export const saveGovernedWorkflow = async (
   userId: string,
   contentType: 'paper' | 'degree_thesis',
   input: Static<typeof GovernedWorkflowSchema>,
+  draftOnly = false,
+  expectedRevision?: number,
 ): Promise<void> => {
   const admin = await requireIdentityAdmin(fastify, slug, userId)
   // Every configured workflow retains a human final review. Author confirmation
   // cannot accidentally become the final publishing authority.
   const last = input.steps.at(-1)!
-  if (!last.groups.some((group) => group.kind === 'role' && group.role === 'library_final'))
+  if (
+    !draftOnly &&
+    !last.groups.some((group) => group.kind === 'role' && group.role === 'library_final')
+  )
     throw fastify.httpErrors.badRequest(
       'The final stage must include an explicitly granted library final reviewer',
     )
   await fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'institution-identity', admin.institutionId)
     await assertPermissionManager(fastify, tx, admin.institutionId, userId)
+    const draftKey = { institutionId: admin.institutionId, contentType }
+    const draft = await tx.institution_workflow_drafts.findUnique({
+      where: { institutionId_contentType: draftKey },
+    })
+    if ((expectedRevision ?? 0) !== (draft?.revision ?? 0))
+      throw fastify.httpErrors.conflict('Draft changed; reload before saving or enabling')
+    const ready = new Map<string, boolean>()
+    const hasReviewer = async (role: string, nodeId: string | null): Promise<boolean> => {
+      const key = role + ':' + (nodeId ?? '')
+      if (!ready.has(key))
+        ready.set(
+          key,
+          (await eligibleGrantPeople(tx, admin.institutionId, role, nodeId)).length > 0,
+        )
+      return ready.get(key)!
+    }
     for (const stage of input.steps)
-      for (const group of stage.groups)
+      for (const group of stage.groups) {
+        if (draftOnly) continue
+        if (group.kind === 'departments' && !ready.has('dynamic-units')) {
+          const scopes = await tx.institution_reviewer_grants.findMany({
+            where: {
+              institutionId: admin.institutionId,
+              role: 'department',
+              nodeId: { not: null },
+              revokedAt: null,
+            },
+            distinct: ['nodeId'],
+            select: { nodeId: true },
+          })
+          let found = false
+          for (const scope of scopes)
+            if (await hasReviewer('department', scope.nodeId)) {
+              found = true
+              break
+            }
+          ready.set('dynamic-units', found)
+        }
+        if (!draftOnly && group.kind === 'role' && group.role === 'department' && !group.nodeId)
+          throw fastify.httpErrors.conflict(
+            'Select a unit before enabling this stage: ' + stage.name,
+          )
         if (
-          group.kind === 'role' &&
-          !(await eligibleGrantPeople(tx, admin.institutionId, group.role, group.nodeId ?? null))
-            .length
+          (group.kind === 'role' && !(await hasReviewer(group.role, group.nodeId ?? null))) ||
+          (group.kind === 'departments' && !ready.get('dynamic-units')) ||
+          (group.kind === 'supervisors' && !(await hasReviewer('supervisor', null))) ||
+          (group.kind === 'responsible' && !(await hasReviewer('responsible', null)))
         )
           throw fastify.httpErrors.conflict(
-            'Configure active, scoped reviewer grants before enabling this workflow',
+            'Configure active, scoped reviewer grants before enabling this workflow: ' + stage.name,
           )
+      }
     for (const step of input.steps)
       for (const personId of step.ccPersonIds ?? []) {
         if (
@@ -147,6 +206,27 @@ export const saveGovernedWorkflow = async (
           if (!node)
             throw fastify.httpErrors.badRequest('A workflow scope is outside this institution')
         }
+    if (draftOnly) {
+      const definition = snapshotJson({ name: input.name, steps: input.steps })
+      await tx.institution_workflow_drafts.upsert({
+        where: { institutionId_contentType: draftKey },
+        create: { ...draftKey, definition },
+        update: { definition, revision: { increment: 1 } },
+      })
+      await tx.institution_identity_events.create({
+        data: {
+          institutionId: admin.institutionId,
+          actorUserId: userId,
+          action: 'review_workflow_draft_saved',
+          notes: contentType,
+        },
+      })
+      return
+    }
+    if (draft)
+      await tx.institution_workflow_drafts.delete({
+        where: { institutionId_contentType: draftKey },
+      })
     const key = `governed-${contentType}`
     const workflow = await tx.institution_review_workflows.upsert({
       where: { institutionId_key: { institutionId: admin.institutionId, key } },

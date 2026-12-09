@@ -4,6 +4,8 @@ import { createApp, nextTick, type App } from 'vue'
 import ArcoVue, { Message } from '@arco-design/web-vue'
 import i18n from '@/i18n'
 import Members from '@/views/AdminInstitutionMembers.vue'
+import { governancePut } from '@/api/governance'
+vi.mock('@/api/governance', async original => ({...await original<typeof import('@/api/governance')>(), governancePut: vi.fn()}))
 import {
   getInstitution, listInstitutionMemberships, listInstitutionProvisions, removeInstitutionMembership, upsertInstitutionMembership,
   type InstitutionAccess, type InstitutionMembershipItem, type InstitutionRole,
@@ -74,6 +76,25 @@ afterEach(() => {
   document.body.replaceChildren()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('edits a local display name on a member row, independently of login and permissions', async () => {
+  await mount('admin')
+  const edit = [...document.querySelectorAll<HTMLButtonElement>('.member-actions button')].filter(b => b.textContent?.includes('编辑机构显示名'))
+  expect(edit).toHaveLength(1)
+  edit[0]!.click()
+  await settle()
+  const fields = [...document.querySelectorAll<HTMLInputElement>('.arco-modal form input')]
+  expect(fields).toHaveLength(2)
+  for (const [i, value] of ['示例成员', '机构用名'].entries()) {
+    fields[i]!.value = value
+    fields[i]!.dispatchEvent(new Event('input', {bubbles:true}))
+  }
+  await settle()
+  fields[0]!.form!.dispatchEvent(new Event('submit',{cancelable:true}))
+  await settle()
+  expect(governancePut).toHaveBeenCalledWith('/v1/institutions/example/members/Casey/display-name',{displayName:'示例成员',expectedName:null,reason:'机构用名'})
+  expect(upsertInstitutionMembership).not.toHaveBeenCalled()
 })
 
 it('explains roles in both languages without loading a roster or granting access', async () => {

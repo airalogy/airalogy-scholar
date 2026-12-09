@@ -34,12 +34,15 @@ export interface ReviewApplication {
   rounds: Array<{ id: string; versionId: string; number: number; status: string; executionStatus: string; material: Record<string, unknown>; stages: Array<{ name: string; status: string; tasks: Array<{ id: string; status: string; exception: string | null }> }> }>
 }
 export interface ReviewGrant {
+  startsAt?: string
   id: string; personId: string; role: string; nodeId: string | null; endsAt: string | null; revokedAt: string | null
-  person: { name: string; userId: string | null; is_active: boolean }
+  person: { name: string; displayName?: string | null; userId: string | null; is_active: boolean }
 }
 export interface ReviewGroup { kind: 'role' | 'authors' | 'departments' | 'supervisors' | 'responsible'; role?: string; nodeId?: string }
 export interface ReviewStage { name: string; groups: ReviewGroup[]; deadlineHours: number; ccPersonIds?: string[] }
 export interface ReviewAdminState {
+  plans?: ReviewerPlan[]
+  drafts?: Array<{ contentType: string; revision: number; definition: { name: string; steps: ReviewStage[] } }>
   modes?: Array<{ contentType: 'paper' | 'degree_thesis'; mode: 'simple' | 'bound' | 'governed'; pending: number }>
   nextOffset: number | null
   executionFailures: Array<{ id: string; kind: string; error: string | null; caseId: string }>
@@ -49,6 +52,10 @@ export interface ReviewAdminState {
   notifications: Array<{ status: string; _count: number }>
 }
 interface Page<T> { items: T[]; nextOffset: number | null }
+export interface ReviewerPlan {
+  id: string; internalId: string; role: string; nodeId: string | null; endsAt: string | null; notes: string
+  candidate: { personId: string; identifierId: string; version: number; name: string } | null
+}
 export const governanceBase = (slug: string): string => `/v1/institutions/${encodeURIComponent(slug)}`
 export const loadDirectory = async (slug: string, signal?: AbortSignal): Promise<DirectoryState> => (await apiClient.get<Result<DirectoryState>>(`${governanceBase(slug)}/directory`, { signal })).data.data
 export const loadReviewAdmin = async (slug: string, signal?: AbortSignal, offset = 0, nodeSearch = ''): Promise<ReviewAdminState> => (await apiClient.get<Result<ReviewAdminState>>(`${governanceBase(slug)}/review-governance`, { signal, params: { offset, nodeSearch } })).data.data
