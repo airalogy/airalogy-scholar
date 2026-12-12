@@ -35,7 +35,7 @@ These system credential scopes apply to v6.3.0. See the [adapter capability chec
 | `directory:sync` | Stage and validate personnel facts for one bound source; only the designated writer may apply |
 | `integrations:report` | Dedicated; report adapter health and poll for authorized read-only checks, never import business data |
 | `claims:suggest` | Dedicated; suggest output attribution candidates, never confirm or approve them |
-| `theses:import` | Dedicated; create restricted drafts where degree theses are enabled, never submit or publish |
+| `theses:import` | Thesis imports only. The draft endpoint only stores restricted drafts. [Policy intake](/en/integration/adapter-capabilities#source-specific-collection-and-release) needs separate institutional authorization. No review or release rights are granted by the token. |
 
 Directory credentials cannot combine content-import scopes, change admission policy, grant permissions or approve anything. Large deactivation requires a human owner/platform administrator.
 

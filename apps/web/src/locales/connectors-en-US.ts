@@ -49,7 +49,7 @@ export default {
   unlinked: 'No import credential linked; import history cannot be attributed.',
   directoryPreview: 'Latest directory preview (whole batch)',
   directoryApply: 'Latest directory import (whole batch)',
-  theses: 'Restricted thesis drafts created',
+  theses: 'Thesis records stored',
   drafts: '{count} created, most recent {at} (not a publication count)',
   notImported: 'Not imported',
   never: 'Never checked',

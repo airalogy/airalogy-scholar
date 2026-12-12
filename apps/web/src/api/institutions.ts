@@ -66,16 +66,6 @@ export interface InstitutionListItem {
   memberCount: number
 }
 
-export interface InstitutionCatalogItem {
-  id: string
-  name: string
-  slug: string
-  summary: string | null
-  website: string | null
-  labCount: number
-  collegeCount: number
-}
-
 export interface InstitutionLabItem {
   id: string
   name: string
@@ -166,10 +156,6 @@ export interface InstitutionDetailResponse {
 
 interface InstitutionListResponse {
   items: InstitutionListItem[]
-}
-
-interface InstitutionCatalogResponse {
-  items: InstitutionCatalogItem[]
 }
 
 interface InstitutionMembershipListResponse {
@@ -341,10 +327,6 @@ interface ApiDataResponse<T> {
 
 export const listInstitutions = (): Promise<InstitutionListItem[]> => {
   return apiClient.get<InstitutionListResponse>('/institutions').then((r) => r.data.items)
-}
-
-export const listInstitutionCatalog = (): Promise<InstitutionCatalogItem[]> => {
-  return apiClient.get<InstitutionCatalogResponse>('/institutions/catalog').then((r) => r.data.items)
 }
 
 export const getInstitution = (slug: string): Promise<InstitutionDetailResponse> => {

@@ -157,39 +157,17 @@
       </template>
 
       <template v-else>
-        <div class="login-helper">{{ institutionHelperText }}</div>
-
         <div v-if="isLoadingInstitutions" class="login-helper">
           {{ $t('loginModal.loadingInstitutions') }}
         </div>
 
-        <template v-else-if="selectedInstitution">
-          <div class="institution-block">
-            <div class="institution-label">{{ $t('loginModal.institutionLabel') }}</div>
-            <a-select
-              v-if="authInstitutions.length > 1"
-              v-model="selectedInstitutionSlug"
-              class="institution-select"
-            >
-              <a-option v-for="institution in authInstitutions" :key="institution.slug" :value="institution.slug">
-                {{ institution.name }}
-              </a-option>
-            </a-select>
-            <div v-else class="institution-static">{{ selectedInstitution.name }}</div>
+        <template v-else-if="loginInstitution">
+          <div v-if="!supportsInstitutionSso && !supportsProvisionToken" class="login-error">
+            {{ $t('loginModal.noSupportedMethod', { institution: loginInstitution.name }) }}
           </div>
-
-          <div v-if="selectedInstitution.allowedMethods.length" class="institution-block">
-            <div class="institution-label">{{ $t('loginModal.loginMethodsLabel') }}</div>
-            <div class="method-chip-list">
-              <span v-for="method in selectedInstitution.allowedMethods" :key="method" class="method-chip">
-                {{ getMethodLabel(method) }}
-              </span>
-            </div>
-          </div>
-
           <div v-if="supportsInstitutionSso" class="login-form">
             <button
-              class="oauth-authorize-btn"
+              class="oauth-authorize-btn oauth-authorize-btn--institution"
               :disabled="isRedirectingInstitutionSso"
               type="button"
               @click="handleInstitutionSso"
@@ -201,7 +179,7 @@
               }}
             </button>
             <div class="oauth-helper">
-              {{ $t('loginModal.institutionSsoHelper', { institution: selectedInstitution.name }) }}
+              {{ $t('loginModal.institutionSsoHelper', { institution: loginInstitution.name }) }}
             </div>
             <div
               v-if="supportsInstitutionSsoJitProvisioning"
@@ -209,7 +187,7 @@
             >
               {{
                 $t('loginModal.institutionSsoProvisioningHint', {
-                  institution: selectedInstitution.name,
+                  institution: loginInstitution.name,
                 })
               }}
             </div>
@@ -282,6 +260,7 @@
           </div>
 
           <button
+            v-if="supportsProvisionToken && activationPreview"
             class="login-submit-btn"
             :class="{ 'login-submit-btn--disabled': !canSubmitActivation }"
             :disabled="!canSubmitActivation"
@@ -290,7 +269,7 @@
             {{ isSubmittingActivation ? $t('loginModal.activating') : $t('loginModal.activateAndLogin') }}
           </button>
 
-          <div v-if="activationError" class="login-error">{{ activationError }}</div>
+          <div v-if="supportsProvisionToken && activationError" class="login-error">{{ activationError }}</div>
         </template>
 
         <div v-else class="login-error">{{ $t('loginModal.noInstitutionAvailable') }}</div>
@@ -313,10 +292,10 @@ import {
   signin,
   signup,
   type AuthInstitutionItem,
-  type InstitutionAuthMethod,
   type InstitutionProvisionPreview,
 } from '@/api/auth'
 import { useAuth } from '@/composables/useAuth'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { INSTITUTION_ROLE_LABEL_KEYS } from '@/i18n/helpers'
 
@@ -340,7 +319,8 @@ const AIRALOGY_AUTHORIZE_PATH = '/api/auth/airalogy/authorize'
 
 const activeTab = ref<'institution' | 'airalogy'>('airalogy')
 const platformMode = ref<'signin' | 'signup'>('signin')
-const authInstitutions = ref<AuthInstitutionItem[]>([])
+const site = useSiteInstitution()
+const loginInstitution = ref<AuthInstitutionItem | null>(null)
 const isLoadingInstitutions = ref(false)
 const isSubmittingSignin = ref(false)
 const isSubmittingSignup = ref(false)
@@ -353,7 +333,6 @@ const signupError = ref('')
 const activationError = ref('')
 const activationPreview = ref<InstitutionProvisionPreview | null>(null)
 const loadedToken = ref('')
-const selectedInstitutionSlug = ref('')
 
 const signinForm = reactive({
   account: '',
@@ -418,7 +397,7 @@ const canSubmitSignup = computed(() => {
 
 const canLoadProvision = computed(() => {
   return !isLoadingProvision.value &&
-    Boolean(selectedInstitution.value) &&
+    Boolean(loginInstitution.value) &&
     supportsProvisionToken.value &&
     Boolean(activationForm.token.trim())
 })
@@ -430,7 +409,7 @@ const needsNewCredentials = computed(() => {
 const canSubmitActivation = computed(() => {
   if (
     isSubmittingActivation.value ||
-    !selectedInstitution.value ||
+    !loginInstitution.value ||
     !supportsProvisionToken.value ||
     !activationPreview.value ||
     !activationForm.token.trim()
@@ -448,34 +427,24 @@ const canSubmitActivation = computed(() => {
       activationForm.password === activationForm.confirmPassword)
 })
 
-const selectedInstitution = computed(() => {
-  if (!authInstitutions.value.length) {
-    return null
-  }
-
-  return authInstitutions.value.find((item) => item.slug === selectedInstitutionSlug.value)
-    ?? authInstitutions.value.find((item) => item.isDefault)
-    ?? authInstitutions.value[0]
-})
-
 const supportsProvisionToken = computed(() => {
-  return selectedInstitution.value?.allowedMethods.includes('provision_token') ?? false
+  return loginInstitution.value?.allowedMethods.includes('provision_token') ?? false
 })
 
 const supportsInstitutionSso = computed(() => {
   return Boolean(
-    selectedInstitution.value?.allowedMethods.includes('sso') &&
-    selectedInstitution.value?.ssoAuthorizePath,
+    loginInstitution.value?.allowedMethods.includes('sso') &&
+    loginInstitution.value?.ssoAuthorizePath,
   )
 })
 
 const supportsInstitutionSsoJitProvisioning = computed(() => {
   return supportsInstitutionSso.value &&
-    selectedInstitution.value?.ssoProvisioningMode === 'jit_member'
+    loginInstitution.value?.ssoProvisioningMode === 'jit_member'
 })
 
 const institutionSsoName = computed(() => {
-  return selectedInstitution.value?.ssoDisplayName ?? selectedInstitution.value?.name ?? ''
+  return loginInstitution.value?.ssoDisplayName ?? loginInstitution.value?.name ?? ''
 })
 
 const activationRoleLabel = computed(() => {
@@ -501,26 +470,6 @@ const resolvePreferredTab = (): 'institution' | 'airalogy' => {
 
   return 'institution'
 }
-
-const institutionHelperText = computed(() => {
-  if (isLoadingInstitutions.value) {
-    return t('loginModal.loadingInstitutions')
-  }
-
-  if (!hasInstitutionLoginTab.value) {
-    return t('loginModal.noInstitutionAvailable')
-  }
-
-  if (!selectedInstitution.value) {
-    return t('loginModal.noInstitutionAvailable')
-  }
-
-  if (supportsProvisionToken.value || supportsInstitutionSso.value) {
-    return t('loginModal.institutionHelper', { institution: selectedInstitution.value.name })
-  }
-
-  return t('loginModal.noSupportedMethod', { institution: selectedInstitution.value.name })
-})
 
 const getErrorMessage = (error: unknown, fallback: string): string => {
   if (typeof error === 'object' && error !== null && 'response' in error) {
@@ -578,9 +527,7 @@ const resetAll = (): void => {
   resetSigninForm()
   resetSignupForm()
   resetActivationForm()
-  selectedInstitutionSlug.value = authInstitutions.value.find((item) => item.isDefault)?.slug
-    ?? authInstitutions.value[0]?.slug
-    ?? ''
+  loginInstitution.value = null
 }
 
 const closeModal = (): void => {
@@ -604,7 +551,7 @@ const switchTab = (tab: 'institution' | 'airalogy'): void => {
   signupError.value = ''
   activationError.value = ''
   if (tab === 'institution') {
-    void loadAuthInstitutionOptions()
+    void loadLoginInstitution()
   }
 }
 
@@ -621,40 +568,14 @@ const applyLogin = (token: string, name: string): void => {
   resetAll()
 }
 
-const getMethodLabel = (method: InstitutionAuthMethod): string => {
-  if (method === 'sso') {
-    return t('loginModal.methods.sso')
-  }
-
-  return t('loginModal.methods.provisionToken')
-}
-
-const loadAuthInstitutionOptions = async (): Promise<void> => {
-  if (!hasInstitutionLoginTab.value) {
-    authInstitutions.value = []
-    selectedInstitutionSlug.value = ''
-    return
-  }
-
-  if (isLoadingInstitutions.value) {
-    return
-  }
-
+const loadLoginInstitution = async (): Promise<void> => {
+  if (!hasInstitutionLoginTab.value || !site.slug.value || isLoadingInstitutions.value) return
   isLoadingInstitutions.value = true
   try {
     const items = await listAuthInstitutions()
-    authInstitutions.value = items
-
-    const defaultInstitution = items.find((item) => item.isDefault) ?? items[0]
-    if (
-      defaultInstitution &&
-      !items.some((item) => item.slug === selectedInstitutionSlug.value)
-    ) {
-      selectedInstitutionSlug.value = defaultInstitution.slug
-    }
+    loginInstitution.value = site.match(items) ?? null
   } catch {
-    authInstitutions.value = []
-    selectedInstitutionSlug.value = ''
+    loginInstitution.value = null
   } finally {
     isLoadingInstitutions.value = false
   }
@@ -662,7 +583,7 @@ const loadAuthInstitutionOptions = async (): Promise<void> => {
 
 const loadProvisionPreview = async (): Promise<void> => {
   const token = activationForm.token.trim()
-  const institutionSlug = selectedInstitution.value?.slug
+  const institutionSlug = loginInstitution.value?.slug
   if (!token || !institutionSlug) {
     return
   }
@@ -747,7 +668,7 @@ const handleAiralogyOauth = (): void => {
 }
 
 const handleInstitutionSso = (): void => {
-  const authorizePath = selectedInstitution.value?.ssoAuthorizePath
+  const authorizePath = loginInstitution.value?.ssoAuthorizePath
   if (!authorizePath || isRedirectingInstitutionSso.value) {
     return
   }
@@ -764,7 +685,7 @@ const handleInstitutionSso = (): void => {
 
 const handleActivate = async (): Promise<void> => {
   const token = activationForm.token.trim()
-  const institutionSlug = selectedInstitution.value?.slug
+  const institutionSlug = loginInstitution.value?.slug
   if (!token || !institutionSlug) {
     return
   }
@@ -818,25 +739,19 @@ watch(
 )
 
 watch(
-  () => selectedInstitutionSlug.value,
-  () => {
-    resetActivationForm()
-  },
-)
-
-watch(
   () => props.visible,
   (visible) => {
     if (visible) {
       activeTab.value = resolvePreferredTab()
       platformMode.value = 'signin'
       if (hasInstitutionLoginTab.value) {
-        void loadAuthInstitutionOptions()
+        void loadLoginInstitution()
       }
     } else {
       resetAll()
     }
   },
+  { immediate: true },
 )
 </script>
 
@@ -922,45 +837,6 @@ watch(
   font-size: 13px
   line-height: 1.6
   color: #667085
-
-.institution-block
-  margin-bottom: 16px
-
-.institution-label
-  margin-bottom: 8px
-  font-size: 12px
-  font-weight: 600
-  color: #667085
-
-.institution-select
-  width: 100%
-
-.institution-static
-  min-height: 48px
-  display: flex
-  align-items: center
-  padding: 0 14px
-  border: 1px solid #e5e7eb
-  border-radius: 10px
-  background: #f8fafc
-  font-size: 14px
-  color: #344054
-
-.method-chip-list
-  display: flex
-  flex-wrap: wrap
-  gap: 8px
-
-.method-chip
-  display: inline-flex
-  align-items: center
-  min-height: 30px
-  padding: 0 12px
-  border-radius: 999px
-  background: #eef4ff
-  color: #00498f
-  font-size: 12px
-  font-weight: 600
 
 .login-form
   display: flex
@@ -1110,6 +986,15 @@ watch(
   cursor: pointer
   transition: border-color 0.2s, transform 0.2s
 
+.oauth-authorize-btn--institution
+  height: auto
+  min-height: 46px
+  padding: 10px 16px
+  overflow-wrap: anywhere
+  background: var(--scholar-primary)
+  border-color: var(--scholar-primary)
+  color: white
+
 .oauth-authorize-btn:hover:not(:disabled)
   border-color: #7aa9d8
   transform: translateY(-1px)
@@ -1136,6 +1021,9 @@ watch(
 </style>
 
 <style lang="sass">
+.login-modal
+  max-width: calc(100vw - 32px)
+
 .login-modal .arco-modal-header
   display: none
 

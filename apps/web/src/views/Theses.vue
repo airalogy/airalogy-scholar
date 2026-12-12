@@ -7,6 +7,8 @@
       </template>
     </PaperLibraryNavigation>
 
+    <ThesisManagementSummary />
+
     <form class="search-panel" role="search" :aria-label="$t('paperLibrary.thesisSearch')" @submit.prevent="runSearch">
       <div class="search-row">
         <input id="thesis-search" v-model="query.q" class="search-input" type="search" :aria-label="$t('paperLibrary.thesisSearch')" :placeholder="$t('degreeTheses.searchPlaceholder')" />
@@ -79,8 +81,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import PaperInfoCard from '@/components/PaperInfoCard.vue'
 import PaperLibraryNavigation from '@/components/PaperLibraryNavigation.vue'
+import ThesisManagementSummary from '@/components/ThesisManagementSummary.vue'
 import { getDegreeThesisFacets, listDegreeTheses, type DegreeThesis, type DegreeThesisFacets } from '@/api/theses'
 
 const route = useRoute()
@@ -102,7 +106,17 @@ const thesisByline = (thesis: DegreeThesis): string[] => {
   const v = thesis.published_version
   return v ? [v.author_name, v.training_unit, v.major, v.award_year ? String(v.award_year) : ''].filter((item): item is string => Boolean(item)) : []
 }
-const thesisDetails = (thesis: DegreeThesis): string[] => [thesis.published_version?.degree_category || '', thesis.record_code].filter(Boolean)
+const { t } = useI18n()
+const thesisDetails = (thesis: DegreeThesis): string[] => {
+  const version = thesis.published_version
+  if (!version) return [thesis.record_code]
+  const access = !version.has_file ? t('intake.noFile')
+    : version.fulltext_visibility === 'restricted' ? t('intake.closed')
+      : version.fulltext_embargo_until && new Date(version.fulltext_embargo_until) > new Date()
+        ? t('intake.from', { date: version.fulltext_embargo_until })
+        : t('intake.readable')
+  return [version.degree_category, thesis.record_code, access].filter(Boolean)
+}
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const withSelected = (values: string[], selected: string): string[] => [...new Set([...values, ...(selected ? [selected] : [])])]

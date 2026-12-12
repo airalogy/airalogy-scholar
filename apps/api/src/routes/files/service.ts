@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { fileReleased } from '../../review/intake'
 import { canReadTaskFile } from '../../review/queries'
 import { userAdmitted } from '../../directory/policy'
 import { canReviewContentCase } from '../../review/service'
@@ -22,10 +23,7 @@ import { getInstitutionAccessById } from '../../utils/permissions'
 import { lockMutationScope } from '../../utils/advisory-lock'
 import { assertConfiguredInstitutionId } from '../../utils/institution-scope'
 
-const DOWNLOAD_LIMIT_PER_10_MINUTES = 20
-const DOWNLOAD_LIMIT_PER_DAY = 100
-const TEN_MINUTES_IN_MS = 10 * 60 * 1000
-const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000
+import { reserveAccess } from '../../resource-access/service'
 
 interface UploadOssFileOptions {
   attachInTransaction?: (tx: Prisma.TransactionClient, id: string) => Promise<void>
@@ -256,6 +254,7 @@ const assertCanAccessProtectedOssFile = async (
         thesisVersion.visibility === 'institution' && institutionAccess.institution_role !== null
       const visiblePublished =
         isPublished &&
+        fileReleased(thesisVersion) &&
         !isConfidential &&
         (thesisVersion.visibility === 'public' || visibleToInstitution)
       if (privileged || visiblePublished) {
@@ -326,70 +325,6 @@ const assertCanAccessProtectedOssFile = async (
     claim,
     thesisVersion: null,
   }
-}
-
-const recordFileAccess = async (
-  fastify: FastifyInstance,
-  input: {
-    ossFileId: string
-    userId: string
-    paperId: string | null
-    institutionId: string | null
-    accessType: 'preview' | 'download'
-    watermarked: boolean
-    requestId: string
-    ipAddress: string | null
-    userAgent: string | null
-  },
-): Promise<string> => {
-  const now = new Date()
-  return fastify.prisma.$transaction(async (tx) => {
-    if (input.accessType === 'download') {
-      await lockMutationScope(tx, 'download', input.userId)
-      const [recentDownloads, dailyDownloads] = await Promise.all([
-        tx.file_access_audits.count({
-          where: {
-            userId: input.userId,
-            access_type: 'download',
-            createdAt: { gte: new Date(now.getTime() - TEN_MINUTES_IN_MS) },
-          },
-        }),
-        tx.file_access_audits.count({
-          where: {
-            userId: input.userId,
-            access_type: 'download',
-            createdAt: { gte: new Date(now.getTime() - ONE_DAY_IN_MS) },
-          },
-        }),
-      ])
-
-      if (recentDownloads >= DOWNLOAD_LIMIT_PER_10_MINUTES) {
-        throw fastify.httpErrors.tooManyRequests(
-          'Too many file downloads in a short period, please try again later',
-        )
-      }
-      if (dailyDownloads >= DOWNLOAD_LIMIT_PER_DAY) {
-        throw fastify.httpErrors.tooManyRequests(
-          'Daily download limit reached, please contact an administrator if needed',
-        )
-      }
-    }
-
-    const audit = await tx.file_access_audits.create({
-      data: {
-        ossFileId: input.ossFileId,
-        userId: input.userId,
-        paperId: input.paperId,
-        institutionId: input.institutionId,
-        access_type: input.accessType,
-        watermarked: input.watermarked,
-        request_id: input.requestId,
-        ip_address: input.ipAddress,
-        user_agent: input.userAgent,
-      },
-    })
-    return audit.id
-  })
 }
 
 const buildProtectedUrls = (
@@ -530,95 +465,104 @@ export async function streamProtectedFileAccess(
       }
 
   const ossKey = buildObjectKey(ossFile.prefix ?? '', ossFile.id, ossFile.ext)
-  const auditId = await recordFileAccess(fastify, {
+  const auditId = await reserveAccess(fastify, reply, {
     ossFileId: ossFile.id,
     userId: payload.userId,
     paperId: payload.paperId ?? accessContext.submission?.paperId ?? null,
     institutionId: ossFile.institutionId ?? accessContext.submission?.institutionId ?? null,
     accessType: payload.mode,
-    watermarked: false,
+    thesis: ossFile.prefix === 'scholar/theses',
     requestId: request.id,
     ipAddress: getClientIp(request),
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 1000) || null,
   })
-  let fileBuffer = await fastify.oss.download(ossKey)
-  let watermarked = false
+  try {
+    let fileBuffer = await fastify.oss.download(ossKey)
+    let watermarked = false
 
-  if (isProtectedFile && isPdfFile(ossFile.mime_type, ossFile.ext)) {
-    const [viewer, institution] = await Promise.all([
-      fastify.prisma.users.findUnique({
-        where: { id: payload.userId },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-        },
-      }),
-      ossFile.institutionId
-        ? fastify.prisma.institutions.findUnique({
-            where: { id: ossFile.institutionId },
-            select: {
-              id: true,
-              slug: true,
-              name: true,
-            },
-          })
-        : Promise.resolve(null),
-    ])
+    if (isProtectedFile && isPdfFile(ossFile.mime_type, ossFile.ext)) {
+      const [viewer, institution] = await Promise.all([
+        fastify.prisma.users.findUnique({
+          where: { id: payload.userId },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+          },
+        }),
+        ossFile.institutionId
+          ? fastify.prisma.institutions.findUnique({
+              where: { id: ossFile.institutionId },
+              select: {
+                id: true,
+                slug: true,
+                name: true,
+              },
+            })
+          : Promise.resolve(null),
+      ])
 
-    const requestTimestamp = new Date().toISOString()
-    const traceId = crypto
-      .createHash('sha256')
-      .update(`${id}:${payload.userId}:${request.id}:${requestTimestamp}`)
-      .digest('hex')
-      .slice(0, 16)
+      const requestTimestamp = new Date().toISOString()
+      const traceId = crypto
+        .createHash('sha256')
+        .update(`${id}:${payload.userId}:${request.id}:${requestTimestamp}`)
+        .digest('hex')
+        .slice(0, 16)
 
-    const institutionMarker =
-      sanitizeAscii(
-        institution?.slug ??
-          institution?.name ??
-          accessContext.claim?.institutionId ??
-          accessContext.submission?.institutionId ??
-          ossFile.institutionId ??
-          null,
-      ) || 'unknown'
-    const viewerMarker =
-      sanitizeAscii(viewer?.email ?? viewer?.name ?? viewer?.id ?? payload.userId) || payload.userId
+      const institutionMarker =
+        sanitizeAscii(
+          institution?.slug ??
+            institution?.name ??
+            accessContext.claim?.institutionId ??
+            accessContext.submission?.institutionId ??
+            ossFile.institutionId ??
+            null,
+        ) || 'unknown'
+      const viewerMarker =
+        sanitizeAscii(viewer?.email ?? viewer?.name ?? viewer?.id ?? payload.userId) ||
+        payload.userId
 
-    fileBuffer = await applyPdfWatermark(fileBuffer, {
-      visibleTextLines: [
-        'AIRALOGY SCHOLAR CONFIDENTIAL',
-        `inst:${institutionMarker} user:${viewerMarker}`,
-        `mode:${payload.mode} time:${requestTimestamp.slice(0, 19)} trace:${traceId}`,
-      ],
-      metadataFingerprint: [
-        `file=${id}`,
-        `user=${payload.userId}`,
-        `paper=${payload.paperId ?? accessContext.submission?.paperId ?? ''}`,
-        `mode=${payload.mode}`,
-        `trace=${traceId}`,
-        `ts=${requestTimestamp}`,
-      ].join('|'),
-      mode: payload.mode,
-    })
-    watermarked = true
-  }
+      fileBuffer = await applyPdfWatermark(fileBuffer, {
+        visibleTextLines: [
+          'AIRALOGY SCHOLAR CONFIDENTIAL',
+          `inst:${institutionMarker} user:${viewerMarker}`,
+          `mode:${payload.mode} time:${requestTimestamp.slice(0, 19)} trace:${traceId}`,
+        ],
+        metadataFingerprint: [
+          `file=${id}`,
+          `user=${payload.userId}`,
+          `paper=${payload.paperId ?? accessContext.submission?.paperId ?? ''}`,
+          `mode=${payload.mode}`,
+          `trace=${traceId}`,
+          `ts=${requestTimestamp}`,
+        ].join('|'),
+        mode: payload.mode,
+      })
+      watermarked = true
+    }
 
-  if (watermarked) {
     await fastify.prisma.file_access_audits.update({
       where: { id: auditId },
-      data: { watermarked: true },
+      data: { outcome: 'served', watermarked },
     })
+    reply.header('Cache-Control', 'private, no-store')
+    reply.header('Referrer-Policy', 'no-referrer')
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('Content-Type', ossFile.mime_type || 'application/octet-stream')
+    reply.header(
+      'Content-Disposition',
+      buildContentDisposition(payload.mode, ossFile.original_name),
+    )
+    reply.header('Content-Length', String(fileBuffer.length))
+
+    return reply.send(fileBuffer)
+  } catch (error) {
+    await fastify.prisma.file_access_audits.update({
+      where: { id: auditId },
+      data: { outcome: 'failed' },
+    })
+    throw error
   }
-
-  reply.header('Cache-Control', 'private, no-store')
-  reply.header('Referrer-Policy', 'no-referrer')
-  reply.header('X-Content-Type-Options', 'nosniff')
-  reply.header('Content-Type', ossFile.mime_type || 'application/octet-stream')
-  reply.header('Content-Disposition', buildContentDisposition(payload.mode, ossFile.original_name))
-  reply.header('Content-Length', String(fileBuffer.length))
-
-  return reply.send(fileBuffer)
 }
 
 export async function streamSignedStorageAccess(

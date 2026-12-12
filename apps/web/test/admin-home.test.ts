@@ -14,6 +14,7 @@ vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ updateAdminAccess })
 vi.mock('@/composables/usePublicConfig', () => ({
   usePublicConfig: () => ({
     publicConfig: config,
+    loadError: ref(''),
     features: computed(() => config.value.features),
     scholarTimeline: computed(() => config.value.scholarTimeline),
   }),
@@ -98,8 +99,9 @@ const originalLinks = (data: UserProfile, items: InstitutionListItem[], settings
     result.push(`/admin/institutions/${item.slug}`)
     const membership = data.institution_memberships.find((entry) => entry.slug === item.slug)
     if (access.manage_platform || membership?.role === 'owner' || membership?.role === 'admin') {
+      result.push('/admin/resource-access')
       if (access.manage_platform || membership?.role === 'owner') result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance`)
-      result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=people`, `/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=integrations`, `/admin/institutions/${item.slug}/members`, `/admin/academic-subjects?institution=${encodeURIComponent(item.slug)}`)
+      result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=people`, `/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=integrations`, `/admin/institutions/${item.slug}/members`, '/admin/academic-subjects?scope=institution')
     }
   }
   for (const lab of data.manageable_labs) result.push(`/admin/labs/${lab.slug}/settings`)
@@ -140,7 +142,7 @@ describe('single-institution admin workspace', () => {
       i18n.global.t('adminHome.contentTitle'), i18n.global.t('adminHome.institutionsTitle'), i18n.global.t('adminHome.systemTitle'),
     ])
     expect(sectionLinks('content')).toEqual(['/admin/institutions/example-university', '/admin/papers', '/admin/theses', '/admin/scholar-timelines'])
-    expect(sectionLinks('institution')).toEqual(['/admin/institutions/example-university/governance', '/admin/institutions/example-university/governance?tab=people', '/admin/institutions/example-university/governance?tab=integrations', '/admin/institutions/example-university/members', '/admin/academic-subjects?institution=example-university', '/admin/labs/example-lab/settings'])
+    expect(sectionLinks('institution')).toEqual(['/admin/institutions/example-university/governance', '/admin/resource-access', '/admin/institutions/example-university/governance?tab=people', '/admin/institutions/example-university/governance?tab=integrations', '/admin/institutions/example-university/members', '/admin/academic-subjects?scope=institution', '/admin/labs/example-lab/settings'])
     expect(sectionLinks('system')).toEqual(['/admin/feedback', '/admin/academic-subjects', '/admin/journals'])
     expect(links()).toEqual(originalLinks(data, [item], config.value))
     expect(document.querySelector('.role-list')?.textContent).toContain(i18n.global.t('common.roles.platformAdmin'))
@@ -231,7 +233,7 @@ describe('single-institution admin workspace', () => {
     expect(links()).toEqual(originalLinks(data, [item], config.value))
   })
 
-  it('uses the configured institution instead of the first item and keeps the institution subject scope encoded', async (): Promise<void> => {
+  it('uses the configured institution instead of the first item without putting a school identifier in the catalog link', async (): Promise<void> => {
     const item = { ...institution(), slug: '示例机构', name: 'Example Institute with a deliberately long name for layout testing' }
     config.value.institution.slug = item.slug
     const data = profile()
@@ -242,7 +244,7 @@ describe('single-institution admin workspace', () => {
     expect(document.querySelector('.institution-name')?.textContent).toContain(item.name)
     expect(document.body.textContent).not.toContain('Unrelated institution')
     expect(links()).toEqual(originalLinks(data, [item], config.value))
-    expect(links()).toContain('/admin/academic-subjects?institution=' + encodeURIComponent(item.slug))
+    expect(links()).toContain('/admin/academic-subjects?scope=institution')
   })
 
   it('does not fall back to another institution or invent unavailable totals', async (): Promise<void> => {

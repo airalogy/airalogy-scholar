@@ -48,7 +48,7 @@ export default {
   unlinked: '未关联导入凭证，无法归属导入记录。',
   directoryPreview: '最近人员目录预览（整批）',
   directoryApply: '最近人员目录导入（整批）',
-  theses: '已创建的受限论文草稿',
+  theses: '已入库的学位论文',
   drafts: '累计 {count} 份，最近创建于 {at}（不代表已发布）',
   notImported: '尚未导入',
   never: '从未检测',

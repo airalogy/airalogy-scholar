@@ -56,6 +56,10 @@
             <p>{{ credential.lastUsedAt ? $t('adminInstitutionContent.credentialLastUsed', {
               date: date(credential.lastUsedAt), ip: credential.lastUsedIp || '—',
             }) : $t('adminInstitutionContent.credentialNeverUsed') }}</p>
+            <template v-if="credential.status === 'active'">
+              <IntakePolicy v-if="credential.scopes.includes('theses:import')" :credential-id="credential.id" kind="degree_thesis" />
+              <IntakePolicy v-if="credential.scopes.includes('papers:import')" :credential-id="credential.id" kind="paper" />
+            </template>
           </div>
           <div v-if="credential.status !== 'revoked'" class="inline-actions">
             <a-button type="outline" size="small" :disabled="Boolean(busy || secret)" @click="openRotation(credential)">
@@ -92,6 +96,7 @@ import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import InstitutionCredentialForm from './InstitutionCredentialForm.vue'
+import IntakePolicy from './IntakePolicy.vue'
 import {
   createInstitutionApiCredential, listInstitutionApiCredentials, revokeInstitutionApiCredential,
   rotateInstitutionApiCredential, type InstitutionApiCredential, type InstitutionApiCredentialScope,
@@ -238,7 +243,7 @@ h3 { font-size: 16px; }
 .existing { border-top: 1px solid var(--scholar-divider); margin-top: 22px; padding-top: 18px; }
 .credential-list { list-style: none; display: grid; gap: 10px; margin-top: 10px; }
 .credential-card, .state { border: 1px solid var(--scholar-divider); background: var(--scholar-bg-sidebar); }
-.credential-main { min-width: 0; }
+.credential-main { min-width: 0; flex: 1; width: 100%; }
 .credential-card p { font-size: 13px; }
 .credential-card .scopes { color: var(--scholar-primary); }
 .title-row, .id-row, .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

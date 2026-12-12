@@ -86,6 +86,8 @@
             @papers-imported="refreshPaperContent"
           />
 
+          <IntakeQueue v-if="institution.access.can_edit_content" :key="'intake-' + institution.id" />
+
           <InstitutionCredentialsPanel
             v-if="canManageCredentials"
             :key="institution.id"
@@ -382,6 +384,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import InstitutionCredentialsPanel from '@/components/InstitutionCredentialsPanel.vue'
+import IntakeQueue from '@/components/IntakeQueue.vue'
 import InstitutionImportPanel from '@/components/InstitutionImportPanel.vue'
 import {
   bindInstitutionPaperAuthor,

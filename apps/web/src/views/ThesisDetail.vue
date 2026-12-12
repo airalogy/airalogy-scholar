@@ -8,7 +8,7 @@
         <div class="header-main">
           <div class="badges">
             <span class="status-badge" :class="`status-badge--${thesis.status}`">
-              {{ $t(`degreeTheses.status.${thesis.status}`) }}
+              {{ thesis.collected_at && !thesis.published_version && thesis.status === 'draft' ? $t('intake.collected') : $t(`degreeTheses.status.${thesis.status}`) }}
             </span>
             <span class="meta-badge">{{ displayVersion.degree_category }}</span>
             <span class="meta-badge">{{ displayVersion.award_year }}</span>
@@ -68,6 +68,7 @@
               <div><dt>{{ $t('degreeTheses.advisorsLabel') }}</dt><dd>{{ displayVersion.advisors.join('、') || $t('common.notFilled') }}</dd></div>
               <div><dt>{{ $t('degreeTheses.languageLabel') }}</dt><dd>{{ displayVersion.language }}</dd></div>
               <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t(`degreeTheses.visibility.${displayVersion.visibility}`) }}</dd></div>
+              <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="displayVersion" /></dd></div>
               <div><dt>{{ $t('degreeTheses.versionLabel') }}</dt><dd>v{{ displayVersion.version_number }}</dd></div>
             </dl>
           </section>
@@ -104,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import ThesisFileScope from '@/components/ThesisFileScope.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'

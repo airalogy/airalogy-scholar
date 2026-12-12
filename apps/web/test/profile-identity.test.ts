@@ -20,7 +20,7 @@ const profile = (): UserProfile => ({
   project_experiences: [], publications: [], platform_role: 'platform_admin',
   admin_access: { can_access: true, manage_platform: true, manage_institutions: true, manage_labs: true, review_content: true, import_data: true },
   manageable_labs: [], manageable_institutions: [], lab_memberships: [],
-  institution_memberships: [{ id: 'institution', name: 'Example University', slug: 'example', role: 'admin', can_import_data: false, can_review_content: false }],
+  institution_memberships: [{ id: 'institution', name: 'Example University', slug: 'example-university', role: 'admin', can_import_data: false, can_review_content: false }],
   institution_identity: {
     id: 'person', institutionId: 'institution', institutionName: 'Example University', internalId: 'FORMAL-001', scholarId: 'scholar',
     identifiers: [

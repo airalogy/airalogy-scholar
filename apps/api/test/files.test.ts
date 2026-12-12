@@ -78,6 +78,23 @@ const buildApp = async (
       update: async () => ({}),
     },
     $queryRawUnsafe: async () => [],
+    resource_access_policies: { findUnique: async () => null },
+    resource_access_actions: { findFirst: async () => null },
+    $queryRaw: async () => [
+      {
+        requests1: 0,
+        parallel: 0,
+        downloads10: 0,
+        downloads24: 0,
+        unique10: 0,
+        unique24: 0,
+        theses24: 0,
+        seen10: false,
+        seen24: false,
+        cooling: null,
+        strikes: 0,
+      },
+    ],
     $transaction: async (operation: (client: unknown) => Promise<unknown>) => operation(prisma),
   }
   app.decorate('prisma', prisma as never)

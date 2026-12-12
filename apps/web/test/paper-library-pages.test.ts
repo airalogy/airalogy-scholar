@@ -11,17 +11,21 @@ import { listPapers, type PaperResponse } from '@/api/papers'
 import { searchAuthors } from '@/api/authors'
 import { getInstitution } from '@/api/institutions'
 import { getLab } from '@/api/labs'
+import { getThesisManagementSummary } from '@/api/theses'
 
-vi.mock('@/api/theses', () => ({ getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
+vi.mock('@/api/theses', () => ({ getThesisManagementSummary: vi.fn(), getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
 vi.mock('@/api/papers', () => ({ listPapers: vi.fn() }))
 vi.mock('@/api/authors', () => ({ searchAuthors: vi.fn() }))
 vi.mock('@/api/bookmarks', () => ({ listBookmarks: vi.fn(), addBookmark: vi.fn(), removeBookmark: vi.fn() }))
 vi.mock('@/api/labs', () => ({ getLab: vi.fn() }))
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false), token: ref(null) }) }))
+const token = ref('')
+const adminAccess = ref({ manage_institutions: false })
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false), token, adminAccess }) }))
 vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ features: ref({ degreeTheses: true }), paperLibrary: ref({ defaultPath: '/papers' }) }) }))
 vi.mock('@/api/institutions', () => ({ getInstitution: vi.fn() }))
 
 const version: DegreeThesisVersion = {
+  fulltext_visibility: 'restricted', fulltext_embargo_until: null, has_file: false,
   id: 'version-demo', version_number: 1, title: '示例细胞研究', title_en: 'Example cell study',
   author_name: '示例学者', student_id: null, training_unit: '示例学院', major: '示例专业',
   degree_category: '博士', award_year: 2026, advisors: ['示例导师'], abstract: 'Fictional research abstract.',
@@ -29,6 +33,7 @@ const version: DegreeThesisVersion = {
   file_id: null, preview_url: null, download_url: null, created_at: '2026-01-01', submitted_at: null,
 }
 const thesis = (overrides: Partial<DegreeThesis> = {}): DegreeThesis => ({
+  collected_at: null, intake_issue: null,
   id: 'thesis-demo', record_code: 'TH-DEMO-001', institution_reference: null, institution_id: 'institution-demo',
   institution_name: '示例大学', submitted_by: null, status: 'approved', current_step: null, decision_notes: null,
   submitted_at: null, published_at: '2026-01-01', created_at: '2026-01-01', updated_at: '2026-01-01',
@@ -95,6 +100,8 @@ const clickText = async (text: string): Promise<void> => {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  token.value = ''
+  adminAccess.value = { manage_institutions: false }
   i18n.global.locale.value = 'zh-CN'
   vi.mocked(getDegreeThesisFacets).mockResolvedValue({ training_units: ['示例学院'], majors: ['示例专业'], degree_categories: ['博士'], award_years: [2026] })
   vi.mocked(listDegreeTheses).mockResolvedValue({ items: [thesis()], total: 45 })
@@ -109,6 +116,43 @@ afterEach(() => {
 })
 
 describe('paper library pages', () => {
+  it('keeps private counts separate from published search results and clears them on logout', async () => {
+    vi.mocked(listDegreeTheses).mockResolvedValue({ items: [], total: 0 })
+    vi.mocked(getThesisManagementSummary).mockResolvedValue({ total: 1, imported_drafts: 1, pending_review: 0, published: 0, collected: 0, needs_attention: 0 })
+    await mount('/theses')
+    token.value = 'reader'
+    await settle()
+    expect(getThesisManagementSummary).not.toHaveBeenCalled()
+    adminAccess.value.manage_institutions = true
+    await settle()
+    expect(Array.from(document.querySelectorAll('.thesis-summary dd'), el => el.textContent)).toEqual(['1', '1', '0', '0', '0', '0'])
+    expect(document.querySelector('a[href="/admin/theses?queue=imported"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('暂无已发布的学位论文')
+    await router.push('/theses?q=test')
+    await settle()
+    expect(getThesisManagementSummary).toHaveBeenCalledTimes(1)
+    token.value = ''
+    await settle()
+    expect(document.querySelector('.thesis-summary')).toBeNull()
+  })
+
+  it('does not show a late private result after access changes', async () => {
+    token.value = 'manager'
+    adminAccess.value.manage_institutions = true
+    let finish!: () => void
+    vi.mocked(getThesisManagementSummary).mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ total: 2, imported_drafts: 2, pending_review: 0, published: 0, collected: 0, needs_attention: 0 })
+    }))
+    await mount('/theses')
+    adminAccess.value.manage_institutions = false
+    await settle()
+    finish()
+    await settle()
+    adminAccess.value.manage_institutions = true
+    await settle()
+    expect(document.querySelector('.thesis-summary')).toBeNull()
+  })
+
   it.each(['/papers', '/theses'])('has one library heading, no initial reset and collapsed advanced filters on %s', async (path): Promise<void> => {
     await mount(path)
     expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual([i18n.global.t('nav.papers')])

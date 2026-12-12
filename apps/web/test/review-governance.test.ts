@@ -177,6 +177,10 @@ it('distinguishes the active paper mode from the thesis mode and prevents unscop
   expect(document.body.textContent).toContain('Single-stage content review')
   expect(document.querySelector('a[href*="status=pending_review"]')).not.toBeNull()
   const role=[...document.querySelectorAll('select')].find(select=>[...select.options].some(o=>o.value==='unit_submitter'))!
+  role.value = 'supervisor'
+  role.dispatchEvent(new Event('change'))
+  await settle()
+  expect(role.closest('form')!.querySelector('option[value="u"]')).toBeNull()
   role.value='unit_submitter';role.dispatchEvent(new Event('change'));await settle()
   expect(role.closest('form')!.querySelector('select[required] option[value=""]:disabled')).not.toBeNull()
   role.closest('form')!.dispatchEvent(new Event('submit',{cancelable:true}));await settle()

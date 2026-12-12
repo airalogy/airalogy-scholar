@@ -278,6 +278,76 @@ test('degree thesis routes honor the feature flag and reject integration JWTs', 
   assert.equal(denied.statusCode, 403)
 })
 
+test('thesis management totals are private, scoped to the site and count records independently', async (t) => {
+  const app = Fastify({ logger: false })
+  t.after(async () => app.close())
+  await app.register(sensible)
+  app.decorate('config', { JWT_SECRET } as never)
+  app.decorate('deployment', {
+    institution: { slug: 'example-university' },
+    features: { degreeTheses: true },
+  } as never)
+  const filters: unknown[] = []
+  let role = 'member'
+  app.decorate('prisma', {
+    users: { findUnique: async () => ({ id: SUBMITTER_ID, platform_role: 'member' }) },
+    institutions: { findUnique: async () => ({ id: INSTITUTION_ID }) },
+    institution_memberships: {
+      findUnique: async () => ({ role, can_review_content: true, can_import_data: true }),
+    },
+    degree_theses: {
+      count: async ({ where }: { where: unknown }) => {
+        filters.push(where)
+        return [7, 1, 2, 3, 4, 1][filters.length - 1]
+      },
+    },
+    $transaction: async (counts: Promise<number>[]) => Promise.all(counts),
+  } as never)
+  addDirectoryMocks(app)
+  await app.register(jwtPlugin)
+  await app.register(degreeThesisRoutes, { prefix: '/v1/theses' })
+  const url = '/v1/theses/management-summary'
+  const access = app.jwt.sign({ userId: SUBMITTER_ID, token_type: 'access' })
+  const integration = app.jwt.sign({
+    userId: 'integration:test',
+    token_type: 'integration',
+    scopes: ['theses:import'],
+  })
+  const read = (token: string) => app.inject({ url, headers: { authorization: 'Bearer ' + token } })
+  assert.equal((await app.inject({ url })).statusCode, 401)
+  assert.equal((await read(integration)).statusCode, 403)
+  assert.equal((await read(access)).statusCode, 403)
+  assert.equal(filters.length, 0)
+  role = 'admin'
+  const response = await read(access)
+  assert.equal(response.statusCode, 200, response.body)
+  assert.equal(response.headers['cache-control'], 'private, no-store')
+  assert.deepEqual(response.json(), {
+    code: 0,
+    data: {
+      total: 7,
+      imported_drafts: 1,
+      pending_review: 2,
+      published: 3,
+      collected: 4,
+      needs_attention: 1,
+    },
+  })
+  assert.deepEqual(filters.slice(0, 3), [
+    { institutionId: INSTITUTION_ID },
+    {
+      institutionId: INSTITUTION_ID,
+      importCredentialId: { not: null },
+      publishedVersionId: null,
+      review_case: { is: { status: 'draft' } },
+    },
+    { institutionId: INSTITUTION_ID, review_case: { is: { status: 'pending_review' } } },
+  ])
+  assert.ok(
+    filters.every((where) => (where as { institutionId: string }).institutionId === INSTITUTION_ID),
+  )
+})
+
 test('an approved degree thesis requires a new draft before it can be resubmitted', async (t) => {
   const app = Fastify({ logger: false })
   await app.register(sensible)

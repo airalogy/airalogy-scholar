@@ -58,6 +58,8 @@ it('previews without upload, and retries the same submission without uploading t
     .mockResolvedValueOnce({ data: {} })
   upload.mockResolvedValue({ id: 'file-id' })
   await choose()
+  expect(node.querySelector('select')).toBeNull()
+  expect(node.querySelector('.delegate-unit')?.textContent).toContain('Test unit')
   expect(node.textContent).toContain('Author A')
   expect(upload).not.toHaveBeenCalled()
   expect(post.mock.calls.map((c) => c[0])).toEqual(['/v1/papers/delegated/preview'])

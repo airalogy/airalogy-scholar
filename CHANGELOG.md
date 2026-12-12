@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.4.0] - 2026-12-13
+
+- Resolve the configured institution automatically across thesis, submission, identity and administration screens.
+- Separate intake, internal collection, catalog publication and full-text access. Add source policies, an intake queue and a thesis management overview. Upgrades do not publish existing drafts.
+- Add full-text usage reporting, per-account rate and concurrency controls, temporary interventions and auditing. Institution admins see summaries; owners and platform admins manage protection.
+
 ## [6.3.0] - 2026-12-12
 
 - A dedicated institutional credential can import restricted degree-thesis drafts. Retrying the same archive reference and content with the same credential does not create another draft. Enabling the feature, issuing a credential and importing data remain separate steps.

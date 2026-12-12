@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { fileReleased } from '../../../review/intake'
 import type { FastifyInstance } from 'fastify'
 import { markReviewApplied } from '../../../review/rounds'
 import { Prisma } from '../../../../prisma/generated/client'
@@ -93,6 +94,11 @@ const versionData = (
   keywords: normalizeStringArray(body.keywords),
   language: body.language.trim(),
   visibility: body.visibility,
+  fulltext_visibility:
+    body.fulltext_visibility === body.visibility ? body.visibility : 'restricted',
+  fulltext_embargo_until: body.fulltext_embargo_until
+    ? new Date(body.fulltext_embargo_until)
+    : null,
   confidentiality_until: body.confidentiality_until
     ? new Date(`${body.confidentiality_until}T00:00:00.000Z`)
     : null,
@@ -212,8 +218,9 @@ const formatVersion = (
   userId: string | null,
   includePrivateMetadata: boolean,
 ) => {
+  const readable = includePrivateMetadata || (!isConfidential(version) && fileReleased(version))
   const urls =
-    version.fileId && userId
+    version.fileId && userId && readable
       ? buildProtectedFileAccessUrls(fastify, {
           fileId: version.fileId,
           userId,
@@ -239,7 +246,13 @@ const formatVersion = (
     confidentiality_until: version.confidentiality_until
       ? version.confidentiality_until.toISOString().slice(0, 10)
       : null,
-    file_id: version.fileId,
+    fulltext_visibility: (version.fulltext_visibility ?? version.visibility) as
+      | 'public'
+      | 'institution'
+      | 'restricted',
+    fulltext_embargo_until: version.fulltext_embargo_until?.toISOString().slice(0, 10) ?? null,
+    has_file: Boolean(version.fileId),
+    file_id: readable ? version.fileId : null,
     preview_url: urls?.previewUrl ?? null,
     download_url: urls?.downloadUrl ?? null,
     created_at: version.createdAt.toISOString(),
@@ -266,6 +279,12 @@ const formatThesis = async (
     institution_name: thesis.institution.name,
     submitted_by: showPrivate ? thesis.submittedBy : null,
     status: (showPrivate ? thesis.review_case.status : 'approved') as ReviewCaseStatus,
+    collected_at:
+      (showPrivate
+        ? (thesis.review_case.collectedAt ?? thesis.publishedAt)
+        : thesis.publishedAt
+      )?.toISOString() ?? null,
+    intake_issue: showPrivate ? thesis.review_case.intakeIssue : null,
     current_step: showPrivate ? thesis.review_case.currentStep : null,
     decision_notes: showPrivate ? thesis.review_case.decision_notes : null,
     submitted_at:
@@ -341,6 +360,8 @@ const formatPublishedThesis = (
     institution_name: thesis.institution.name,
     submitted_by: null,
     status: 'approved' as const,
+    collected_at: thesis.publishedAt?.toISOString() ?? null,
+    intake_issue: null,
     current_step: null,
     decision_notes: null,
     submitted_at: publishedVersion.submittedAt?.toISOString() ?? null,
@@ -567,6 +588,8 @@ export const updateDegreeThesis = async (
         data: {
           currentVersionId: version.id,
           status: nextStatus,
+          intakeIssue: null,
+          ...(!thesis.publishedVersionId ? { collectedAt: null } : {}),
           currentStep: nextStatus === 'draft' ? null : current.review_case.currentStep,
           decision_notes: nextStatus === 'draft' ? null : current.review_case.decision_notes,
           decidedBy: nextStatus === 'draft' ? null : current.review_case.decidedBy,
@@ -646,6 +669,10 @@ export const submitDegreeThesis = async (
       })
       await tx.degree_theses.update({ where: { id }, data: { submittedBy: userId } })
     }
+    await tx.content_review_cases.update({
+      where: { id: current.reviewCaseId },
+      data: { intakeIssue: null },
+    })
     await submitReviewCase(fastify, tx, {
       caseId: current.reviewCaseId,
       actorId: userId,
@@ -684,11 +711,16 @@ export const reviewDegreeThesis = async (
       ...audit,
     })
     if (updatedCase.status === 'approved' && updatedCase.currentVersionId) {
+      const approved = await tx.degree_thesis_versions.findUniqueOrThrow({
+        where: { id: updatedCase.currentVersionId, thesisId: id },
+        select: { visibility: true },
+      })
+      const listed = approved.visibility === 'institution' || approved.visibility === 'public'
       await tx.degree_theses.update({
         where: { id },
         data: {
-          publishedVersionId: updatedCase.currentVersionId,
-          publishedAt: new Date(),
+          publishedVersionId: listed ? updatedCase.currentVersionId : null,
+          publishedAt: listed ? new Date() : null,
           updatedAt: new Date(),
         },
       })
@@ -718,25 +750,27 @@ const publishedWhere = async (
       ])
     : (['member', []] as const)
   const institutionIds = memberships.map((membership) => membership.institutionId)
-  const visibility: Prisma.degree_thesis_versionsWhereInput =
-    platformRole === 'platform_admin'
-      ? {}
-      : {
-          AND: [
-            {
-              OR: [
-                { visibility: 'public' },
-                {
-                  visibility: 'institution',
-                  thesis: { institutionId: { in: institutionIds } },
-                },
-              ],
+  // Administrators use the management queue for closed records, never the reader catalog.
+  const visibility: Prisma.degree_thesis_versionsWhereInput = {
+    AND: [
+      {
+        OR: [
+          { visibility: 'public' },
+          {
+            visibility: 'institution',
+            thesis: {
+              institutionId: {
+                in: platformRole === 'platform_admin' ? [configuredInstitutionId] : institutionIds,
+              },
             },
-            {
-              OR: [{ confidentiality_until: null }, { confidentiality_until: { lte: new Date() } }],
-            },
-          ],
-        }
+          },
+        ],
+      },
+      {
+        OR: [{ confidentiality_until: null }, { confidentiality_until: { lte: new Date() } }],
+      },
+    ],
+  }
 
   const q = query.q?.trim()
   return {

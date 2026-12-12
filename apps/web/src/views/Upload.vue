@@ -81,26 +81,19 @@
               </select>
             </div>
 
-            <div class="form-row">
-              <span class="form-label">{{ $t('upload.institutionLabel') }} <span class="required">*</span></span>
-              <div v-if="selectedInstitutionMembership" class="form-static-value">
-                {{ selectedInstitutionMembership.name }}
-              </div>
-              <div v-else class="form-hint form-hint--warning">
-                {{ $t('upload.noInstitutionMembership') }}
-              </div>
+            <div v-if="scopeLoadError" class="form-error" role="alert">{{ scopeLoadError }}</div>
+            <div v-else-if="!isScopeLoading && !institutionId" class="form-hint form-hint--warning" role="status">
+              {{ $t('upload.noInstitutionMembership') }}
             </div>
-
-            <div class="form-row">
+            <div v-if="allowedLabOptions.length" class="form-row">
               <label class="form-label" for="upload-lab-id">{{ $t('upload.labLabel') }}</label>
-              <select id="upload-lab-id" v-model="form.lab_id" class="form-select" :disabled="!form.institution_id || isScopeLoading">
+              <select id="upload-lab-id" v-model="form.lab_id" class="form-select">
                 <option value="">{{ $t('upload.noLab') }}</option>
                 <option v-for="lab in allowedLabOptions" :key="lab.id" :value="lab.id">
                   {{ lab.name }}
                 </option>
               </select>
               <div class="form-hint">{{ $t('upload.labPlaceholder') }}</div>
-              <div v-if="scopeLoadError" class="form-error">{{ scopeLoadError }}</div>
             </div>
 
             <div class="form-row">
@@ -166,22 +159,15 @@
 
 <script setup lang="ts">
 import DelegatedIntakePanel from '@/components/DelegatedIntakePanel.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { IconCheckCircle, IconFile, IconUpload } from '@arco-design/web-vue/es/icon'
 import { useI18n } from 'vue-i18n'
 import { uploadPaper, type PaperResponse } from '@/api/papers'
 import { MAX_DOCUMENT_BYTES } from '@/api/files'
-import {
-  getInstitution,
-  listInstitutionCatalog,
-  type InstitutionLabItem,
-} from '@/api/institutions'
+import type { InstitutionLabItem } from '@/api/institutions'
+import { useSubmissionInstitution } from '@/composables/useSubmissionInstitution'
 import { LANGUAGE_LABEL_KEYS, PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'
-import {
-  getMyProfile,
-  type UserInstitutionMembershipItem,
-  type UserLabMembershipItem,
-} from '@/api/users'
+import { getMyProfile } from '@/api/users'
 
 const { t } = useI18n()
 const PAPER_TYPE_MAP = computed<Record<number, string>>(() => {
@@ -210,10 +196,10 @@ onBeforeUnmount(() => {
 })
 const keywordInput = ref('')
 const keywords = ref<string[]>([])
-const institutionMemberships = ref<UserInstitutionMembershipItem[]>([])
-const labMemberships = ref<UserLabMembershipItem[]>([])
-const availableLabs = ref<InstitutionLabItem[]>([])
-const isScopeLoading = ref(false)
+const { resolveInstitution } = useSubmissionInstitution()
+const institutionId = ref('')
+const allowedLabOptions = ref<InstitutionLabItem[]>([])
+const isScopeLoading = ref(true)
 const scopeLoadError = ref('')
 
 const form = ref({
@@ -222,7 +208,6 @@ const form = ref({
   publish_year: new Date().getFullYear(),
   paper_type: 0,
   language: 0,
-  institution_id: '',
   lab_id: '',
   journal_name: '',
   citation_count: undefined as number | undefined,
@@ -230,40 +215,12 @@ const form = ref({
   abstract: '',
 })
 
-const selectedInstitutionMembership = computed(() => {
-  return institutionMemberships.value.find((item) => item.id === form.value.institution_id) ?? null
-})
-
-const allowedLabOptions = computed(() => {
-  const institutionId = form.value.institution_id
-  if (!institutionId) {
-    return []
-  }
-
-  const selectedMembership = selectedInstitutionMembership.value
-  if (!selectedMembership) {
-    return []
-  }
-
-  if (selectedMembership.role === 'owner' || selectedMembership.role === 'admin') {
-    return availableLabs.value
-  }
-
-  const allowedLabIds = new Set(
-    labMemberships.value
-      .filter((membership) => membership.institutionId === institutionId)
-      .map((membership) => membership.id),
-  )
-
-  return availableLabs.value.filter((lab) => allowedLabIds.has(lab.id))
-})
-
 const canSubmit = computed(() =>
   selectedFile.value !== null &&
   form.value.title.trim() !== '' &&
   form.value.doi.trim() !== '' &&
   form.value.publish_year > 0 &&
-  form.value.institution_id !== '',
+  !isScopeLoading.value && institutionId.value !== '',
 )
 
 const getErrorMessage = (error: unknown, fallback: string): string => {
@@ -340,54 +297,12 @@ function removeKeyword(index: number) {
   keywords.value.splice(index, 1)
 }
 
-async function loadInstitutionLabs(institutionId: string) {
-  const membership = institutionMemberships.value.find((item) => item.id === institutionId)
-  if (!membership) {
-    availableLabs.value = []
-    scopeLoadError.value = ''
-    return
-  }
-
-  isScopeLoading.value = true
-  scopeLoadError.value = ''
-
+const loadSubmissionScope = async (): Promise<void> => {
   try {
-    const institution = await getInstitution(membership.slug)
-    availableLabs.value = institution.labs
-
-    if (form.value.lab_id && !allowedLabOptions.value.some((lab) => lab.id === form.value.lab_id)) {
-      form.value.lab_id = ''
-    }
-  } catch (error) {
-    availableLabs.value = []
-    scopeLoadError.value = getErrorMessage(error, t('upload.institutionLoadFailed'))
-  } finally {
-    isScopeLoading.value = false
-  }
-}
-
-async function loadSubmissionScopes() {
-  isScopeLoading.value = true
-  scopeLoadError.value = ''
-
-  try {
-    const profile = await getMyProfile()
-    institutionMemberships.value = profile.institution_memberships
-    labMemberships.value = profile.lab_memberships
-
-    if (profile.platform_role === 'platform_admin' && profile.institution_memberships.length === 0) {
-      const catalog = await listInstitutionCatalog()
-      institutionMemberships.value = catalog.map((institution) => ({
-        id: institution.id,
-        name: institution.name,
-        slug: institution.slug,
-        role: 'admin',
-        can_review_content: true,
-        can_import_data: true,
-      }))
-    }
-
-    form.value.institution_id = institutionMemberships.value[0]?.id ?? ''
+    const institution = await resolveInstitution(await getMyProfile())
+    if (!institution) return
+    institutionId.value = institution.id
+    allowedLabOptions.value = await institution.loadLabs()
   } catch (error) {
     scopeLoadError.value = getErrorMessage(error, t('upload.institutionLoadFailed'))
   } finally {
@@ -403,16 +318,11 @@ async function handleSubmit() {
     errorMsg.value = t('upload.invalidDoi')
     return
   }
-  if (!form.value.institution_id) {
-    errorMsg.value = t('upload.institutionRequired')
-    return
-  }
 
   errorMsg.value = ''
   isUploading.value = true
   uploadController = new AbortController()
   try {
-    const institutionId = form.value.institution_id
     const labId = form.value.lab_id
     const paper = await uploadPaper(selectedFile.value!, {
       title: form.value.title.trim(),
@@ -420,7 +330,7 @@ async function handleSubmit() {
       publish_year: form.value.publish_year,
       paper_type: form.value.paper_type,
       language: form.value.language,
-      institution_id: institutionId,
+      institution_id: institutionId.value,
       abstract: form.value.abstract.trim() || undefined,
       journal_name: form.value.journal_name.trim() || undefined,
       citation_count: form.value.citation_count,
@@ -439,7 +349,6 @@ async function handleSubmit() {
       publish_year: new Date().getFullYear(),
       paper_type: 0,
       language: 0,
-      institution_id: institutionId,
       lab_id: labId,
       journal_name: '',
       citation_count: undefined, pages: '', abstract: '',
@@ -460,28 +369,7 @@ async function handleSubmit() {
   }
 }
 
-watch(
-  () => form.value.institution_id,
-  (institutionId, previousInstitutionId) => {
-    if (institutionId === previousInstitutionId) {
-      return
-    }
-
-    form.value.lab_id = ''
-
-    if (!institutionId) {
-      availableLabs.value = []
-      scopeLoadError.value = ''
-      return
-    }
-
-    void loadInstitutionLabs(institutionId)
-  },
-)
-
-onMounted(() => {
-  void loadSubmissionScopes()
-})
+onMounted(loadSubmissionScope)
 </script>
 
 <style lang="sass" scoped>
@@ -663,17 +551,6 @@ onMounted(() => {
 
 .form-hint--warning
   color: #b45309
-
-.form-static-value
-  min-height: 38px
-  box-sizing: border-box
-  display: flex
-  align-items: center
-  padding: 0 12px
-  border: 1px solid var(--scholar-border-light)
-  border-radius: 10px
-  color: var(--scholar-text-1)
-  background: var(--scholar-bg-sidebar)
 
 .required
   color: #ef4444

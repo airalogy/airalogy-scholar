@@ -7,6 +7,7 @@ export const lockMutationScope = async (
     | 'institution-identity'
     | 'lab'
     | 'credentials'
+    | 'intake-policy'
     | 'download'
     | 'upload'
     | 'paper-claim'

@@ -6,7 +6,10 @@
       t('delegate.template')
     }}</a>
     <div class="delegate-fields">
-      <label
+      <p v-if="units.length === 1" class="delegate-unit">
+        {{ t('governance.unit') }} · <strong>{{ units[0].name }}</strong>
+      </p>
+      <label v-else
         >{{ t('governance.unit') }}
         <select v-model="unitId" :disabled="busy || started" @change="clearBatch()">
           <option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.name }}</option>
@@ -215,7 +218,11 @@ const submit = async (): Promise<void> => {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.delegate-panel .delegate-fields {
+.delegate-panel .delegate-unit {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.delegate-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 12px;

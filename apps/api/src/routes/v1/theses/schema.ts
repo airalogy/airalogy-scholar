@@ -31,6 +31,8 @@ const DegreeThesisFieldsSchema = Type.Object({
   keywords: Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 50 }),
   language: Type.String({ minLength: 2, maxLength: 16, default: 'zh-CN' }),
   visibility: DegreeThesisVisibilitySchema,
+  fulltext_visibility: Type.Optional(DegreeThesisVisibilitySchema),
+  fulltext_embargo_until: Type.Optional(Type.Union([Type.String({ format: 'date' }), Type.Null()])),
   confidentiality_until: Type.Optional(Type.String({ format: 'date' })),
   file_id: Type.Optional(Type.String({ format: 'uuid' })),
 })
@@ -39,6 +41,8 @@ export const ImportThesisBodySchema = Type.Object(
   {
     ...Type.Omit(DegreeThesisFieldsSchema, [
       'visibility',
+      'fulltext_visibility',
+      'fulltext_embargo_until',
       'institution_reference',
       'file_id',
       'confidentiality_until',
@@ -46,6 +50,24 @@ export const ImportThesisBodySchema = Type.Object(
     institution_reference: Type.String({ minLength: 1, maxLength: 100, pattern: '\\S' }),
     language: Type.String({ minLength: 2, maxLength: 16, pattern: '\\S' }),
     pdf: Type.Optional(Type.String({ minLength: 8, maxLength: 22369624 })),
+  },
+  { additionalProperties: false },
+)
+
+export const ThesisIntakeSchema = Type.Object(
+  {
+    ...ImportThesisBodySchema.properties,
+    release: Type.Optional(
+      Type.Object(
+        {
+          metadata: DegreeThesisVisibilitySchema,
+          fulltext: DegreeThesisVisibilitySchema,
+          reference: Type.String({ minLength: 1, maxLength: 240 }),
+          embargoUntil: Type.Optional(Type.String({ format: 'date' })),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 )
@@ -111,6 +133,9 @@ export const DegreeThesisVersionSchema = Type.Object({
   keywords: Type.Array(Type.String()),
   language: Type.String(),
   visibility: DegreeThesisVisibilitySchema,
+  fulltext_visibility: DegreeThesisVisibilitySchema,
+  fulltext_embargo_until: Type.Union([Type.String(), Type.Null()]),
+  has_file: Type.Boolean(),
   confidentiality_until: Type.Union([Type.String(), Type.Null()]),
   file_id: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   preview_url: Type.Union([Type.String(), Type.Null()]),
@@ -153,6 +178,8 @@ export const DegreeThesisSchema = Type.Object({
   institution_name: Type.String(),
   submitted_by: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   status: DegreeThesisStatusSchema,
+  collected_at: Type.Union([Type.String(), Type.Null()]),
+  intake_issue: Type.Union([Type.String(), Type.Null()]),
   current_step: Type.Union([Type.Integer(), Type.Null()]),
   decision_notes: Type.Union([Type.String(), Type.Null()]),
   submitted_at: Type.Union([Type.String(), Type.Null()]),
@@ -178,6 +205,18 @@ export const DegreeThesisListResponseSchema = Type.Object({
   data: Type.Object({
     items: Type.Array(DegreeThesisSchema),
     total: Type.Integer(),
+  }),
+})
+
+export const DegreeThesisManagementSummarySchema = Type.Object({
+  code: Type.Literal(0),
+  data: Type.Object({
+    total: Type.Integer({ minimum: 0 }),
+    imported_drafts: Type.Integer({ minimum: 0 }),
+    collected: Type.Integer({ minimum: 0 }),
+    needs_attention: Type.Integer({ minimum: 0 }),
+    pending_review: Type.Integer({ minimum: 0 }),
+    published: Type.Integer({ minimum: 0 }),
   }),
 })
 

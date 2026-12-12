@@ -103,9 +103,12 @@
                 </option>
               </select></label
             >
-            <label
+            <p v-if="institutionOnly" class="ws-note">
+              {{ t('governance.unit') }} · {{ t('governance.institutionScope') }}
+            </p>
+            <label v-else
               >{{ $t('governance.unit')
-              }}<select v-model="grantForm.nodeId" :required="unitRequired && grantMode === 'person'" :disabled="institutionOnly">
+              }}<select v-model="grantForm.nodeId" :required="unitRequired && grantMode === 'person'">
                 <option value="" :disabled="unitRequired && grantMode === 'person'">{{ $t(unitRequired ? 'delegate.chooseUnit' : 'governance.institutionScope') }}</option>
                 <option v-for="node in state.nodes" :key="node.id" :value="node.id">
                   {{ node.name }}
@@ -424,7 +427,7 @@ const grant = async (): Promise<void> => {
   if (grantMode.value === 'plan') {
     if (!planNumber.value) return
     return perform(async () => {
-      await governancePost(`${base()}/plans`, {internalId: planNumber.value, role: grantForm.role, nodeId: grantForm.nodeId || undefined, endsAt: grantForm.endsAt ? new Date(grantForm.endsAt).toISOString() : null, notes: grantForm.notes}, controller.signal)
+      await governancePost(`${base()}/plans`, {internalId: planNumber.value, role: grantForm.role, nodeId: institutionOnly.value ? undefined : grantForm.nodeId || undefined, endsAt: grantForm.endsAt ? new Date(grantForm.endsAt).toISOString() : null, notes: grantForm.notes}, controller.signal)
       planNumber.value = ''
       grantForm.notes = ''
       offset.value = 0

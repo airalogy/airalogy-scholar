@@ -143,7 +143,32 @@ model oss_files {
   @@index([security_profile])
 }
 
+model resource_access_policies {
+  institutionId String   @id @db.Uuid
+  revision      Int
+  settings      Json
+  updatedAt     DateTime @default(now()) @db.Timestamp(6)
+}
+
+model resource_access_actions {
+  id            Int       @id @default(autoincrement())
+  institutionId String    @db.Uuid
+  actorId       String    @db.Uuid
+  targetId      String?   @db.Uuid
+  action        String    @db.VarChar(32)
+  reason        String    @db.VarChar(500)
+  until         DateTime? @db.Timestamp(6)
+  settings      Json?
+  createdAt     DateTime  @default(now()) @db.Timestamp(6)
+
+  @@index([institutionId, targetId, id])
+}
+
 model file_access_audits {
+  outcome       String        @default("legacy") @db.VarChar(16)
+  signal        String?       @db.VarChar(32)
+  cooldownUntil DateTime?     @db.Timestamp(6)
+  purgeAfter    DateTime?     @db.Timestamp(6)
   id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ossFileId     String        @db.Uuid
   userId        String        @db.Uuid
@@ -161,6 +186,8 @@ model file_access_audits {
   institution   institutions? @relation(fields: [institutionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "file_access_audits_institutionId_fkey")
 
   @@index([ossFileId, createdAt])
+  @@index([institutionId, userId, createdAt])
+  @@index([purgeAfter])
   @@index([userId, createdAt])
   @@index([institutionId, createdAt])
   @@index([access_type, createdAt])
@@ -744,6 +771,7 @@ model institution_connector_reports {
 }
 
 model institution_api_credentials {
+  intakePolicies     institution_intake_policies[]
   thesisImports      degree_theses[]
   thesisActions      content_review_actions[]
   directoryWriters   institution_directory_writers[]
@@ -1717,7 +1745,30 @@ model review_inbox_events {
   @@index([status, availableAt])
 }
 
+model institution_intake_policies {
+  id            String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String                      @db.Uuid
+  credentialId  String                      @db.Uuid
+  credential    institution_api_credentials @relation(fields: [credentialId, institutionId], references: [id, institutionId], onDelete: Restrict, onUpdate: NoAction)
+  kind          String                      @db.VarChar(32)
+  revision      Int
+  mode          String                      @db.VarChar(32)
+  metadata      String                      @db.VarChar(32)
+  fulltext      String                      @db.VarChar(32)
+  reason        String                      @db.VarChar(1000)
+  actorId       String                      @db.Uuid
+  createdAt     DateTime                    @default(now()) @db.Timestamp(6)
+  cases         content_review_cases[]
+
+  @@unique([credentialId, kind, revision])
+  @@unique([id, institutionId, kind])
+}
+
 model content_review_cases {
+  intakePolicyId     String?                             @db.Uuid
+  intakePolicy       institution_intake_policies?        @relation(fields: [intakePolicyId, institutionId, content_type], references: [id, institutionId, kind], onDelete: Restrict, onUpdate: NoAction)
+  intakeIssue        String?                             @db.VarChar(64)
+  collectedAt        DateTime?                           @db.Timestamp(6)
   change_request     content_review_changes?
   participant_scopes content_review_participant_scopes[]
   currentRound       Int                                 @default(0)
@@ -1884,32 +1935,35 @@ model degree_theses {
 }
 
 model degree_thesis_versions {
-  id                    String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  thesisId              String         @db.Uuid
-  version_number        Int
-  title                 String         @db.VarChar(500)
-  title_en              String?        @db.VarChar(500)
-  author_name           String         @db.VarChar(100)
-  student_id            String?        @db.VarChar(100)
-  training_unit         String         @db.VarChar(200)
-  major                 String         @db.VarChar(200)
-  degree_category       String         @db.VarChar(64)
-  award_year            Int            @db.SmallInt
-  advisors              String[]       @default([]) @db.VarChar(100)
-  abstract              String?        @db.VarChar
-  keywords              String[]       @default([]) @db.VarChar(100)
-  language              String         @default("zh-CN") @db.VarChar(16)
-  visibility            String         @default("public") @db.VarChar(32)
-  confidentiality_until DateTime?      @db.Date
-  fileId                String?        @db.Uuid
-  createdBy             String?        @db.Uuid
-  createdAt             DateTime       @default(now()) @db.Timestamp(6)
-  submittedAt           DateTime?      @db.Timestamp(6)
-  thesis                degree_theses  @relation("DegreeThesisVersions", fields: [thesisId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_thesis_versions_thesisId_fkey")
-  file                  oss_files?     @relation(fields: [fileId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_thesis_versions_fileId_fkey")
-  created_by            users?         @relation("DegreeThesisVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_thesis_versions_createdBy_fkey")
-  current_for           degree_theses? @relation("DegreeThesisCurrentVersion")
-  published_for         degree_theses? @relation("DegreeThesisPublishedVersion")
+  fulltext_visibility    String?        @db.VarChar(32)
+  fulltext_embargo_until DateTime?      @db.Date
+  release_reference      String?        @db.VarChar(240)
+  id                     String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  thesisId               String         @db.Uuid
+  version_number         Int
+  title                  String         @db.VarChar(500)
+  title_en               String?        @db.VarChar(500)
+  author_name            String         @db.VarChar(100)
+  student_id             String?        @db.VarChar(100)
+  training_unit          String         @db.VarChar(200)
+  major                  String         @db.VarChar(200)
+  degree_category        String         @db.VarChar(64)
+  award_year             Int            @db.SmallInt
+  advisors               String[]       @default([]) @db.VarChar(100)
+  abstract               String?        @db.VarChar
+  keywords               String[]       @default([]) @db.VarChar(100)
+  language               String         @default("zh-CN") @db.VarChar(16)
+  visibility             String         @default("public") @db.VarChar(32)
+  confidentiality_until  DateTime?      @db.Date
+  fileId                 String?        @db.Uuid
+  createdBy              String?        @db.Uuid
+  createdAt              DateTime       @default(now()) @db.Timestamp(6)
+  submittedAt            DateTime?      @db.Timestamp(6)
+  thesis                 degree_theses  @relation("DegreeThesisVersions", fields: [thesisId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_thesis_versions_thesisId_fkey")
+  file                   oss_files?     @relation(fields: [fileId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_thesis_versions_fileId_fkey")
+  created_by             users?         @relation("DegreeThesisVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_thesis_versions_createdBy_fkey")
+  current_for            degree_theses? @relation("DegreeThesisCurrentVersion")
+  published_for          degree_theses? @relation("DegreeThesisPublishedVersion")
 
   @@unique([thesisId, version_number], map: "degree_thesis_versions_thesis_version_idx")
   @@index([training_unit, award_year], map: "degree_thesis_versions_unit_year_idx")

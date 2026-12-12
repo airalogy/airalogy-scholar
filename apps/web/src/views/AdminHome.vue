@@ -90,6 +90,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getMyProfile, type UserProfile } from '@/api/users'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { listInstitutions, type InstitutionListItem } from '@/api/institutions'
 import { governanceAccess, governancePath } from '@/utils/governanceAccess'
 import { useAuth } from '@/composables/useAuth'
@@ -122,15 +123,9 @@ const { t } = useI18n()
 const { updateAdminAccess } = useAuth()
 const { publicConfig, features, scholarTimeline } = usePublicConfig()
 
-const currentInstitution = computed((): InstitutionListItem | undefined => {
-  return institutions.value.find((institution) => institution.slug === publicConfig.value.institution.slug)
-})
-const institutionMembershipBySlug = computed((): Map<string, UserProfile['institution_memberships'][number]> => {
-  return new Map(
-    (profile.value?.institution_memberships ?? []).map((membership) => [membership.slug, membership]),
-  )
-})
-const currentMembership = computed((): UserProfile['institution_memberships'][number] | undefined => institutionMembershipBySlug.value.get(publicConfig.value.institution.slug))
+const site = useSiteInstitution()
+const currentInstitution = computed(() => site.match(institutions.value))
+const currentMembership = computed(() => site.match(profile.value?.institution_memberships ?? []))
 const institutionName = computed((): string => currentInstitution.value?.name ?? currentMembership.value?.name ?? '')
 const institutionRole = computed((): string => {
   if (currentMembership.value) return currentMembership.value.role
@@ -155,11 +150,10 @@ const canManageScholarTimelines = computed((): boolean => {
 })
 const canAccessDegreeThesisAdmin = computed((): boolean => features.value.degreeTheses && canReviewContent.value)
 
-const canManageInstitution = (institution: InstitutionListItem): boolean => {
-  if (isPlatformAdmin.value) return true
-  const membership = institutionMembershipBySlug.value.get(institution.slug)
-  return membership?.role === 'owner' || membership?.role === 'admin'
-}
+const canManageInstitution = computed(() => {
+  const role = currentMembership.value?.role
+  return isPlatformAdmin.value || role === 'owner' || role === 'admin'
+})
 
 const delegatedCapabilities = computed((): string[] => {
   const membership = currentMembership.value
@@ -192,16 +186,17 @@ const sections = computed((): WorkspaceSection[] => {
   if (institution) {
     const basePath = '/admin/institutions/' + institution.slug
     contentLinks.push(workspaceLink('content', basePath, 'adminHome.enterInstitutionContent', 'adminHome.institutionContentDescription'))
-    if (canManageInstitution(institution)) {
+    if (canManageInstitution.value) {
       const access = governanceAccess(isPlatformAdmin.value, currentMembership.value?.role)
       if (access === 'manage') {
         institutionLinks.push(workspaceLink('governance', governancePath(institution.slug), 'governance.title', 'workspace.governanceHint'))
       }
       institutionLinks.push(
+        workspaceLink('access', '/admin/resource-access', 'resourceAccess.title', 'resourceAccess.hint'),
         workspaceLink('roster', governancePath(institution.slug) + '?tab=people', 'roster.title', 'roster.hint'),
         workspaceLink('connections', governancePath(institution.slug, true), 'connectors.title', 'workspace.connectionsHint'),
         workspaceLink('members', basePath + '/members', 'adminHome.enterInstitutionMembers', 'adminHome.membersDescription'),
-        workspaceLink('institution-subjects', '/admin/academic-subjects?institution=' + encodeURIComponent(institution.slug), 'adminHome.enterInstitutionSubjects', 'adminHome.institutionSubjectsDescription'),
+        workspaceLink('institution-subjects', '/admin/academic-subjects?scope=institution', 'adminHome.enterInstitutionSubjects', 'adminHome.institutionSubjectsDescription'),
       )
     }
   }

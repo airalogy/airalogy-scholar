@@ -9,7 +9,7 @@ import { getInstitution } from '@/api/institutions'
 
 vi.mock('@/api/papers', () => ({ uploadPaper: vi.fn() }))
 vi.mock('@/api/users', () => ({ getMyProfile: vi.fn() }))
-vi.mock('@/api/institutions', () => ({ getInstitution: vi.fn(), listInstitutionCatalog: vi.fn() }))
+vi.mock('@/api/institutions', () => ({ getInstitution: vi.fn() }))
 let app: App | undefined
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) { await Promise.resolve(); await nextTick() } }
 const setInput = (index: number, value: string): void => {
@@ -31,7 +31,10 @@ const submit = async (): Promise<void> => {
 beforeEach(async () => {
   vi.resetAllMocks()
   i18n.global.locale.value = 'zh-CN'
-  vi.mocked(getMyProfile).mockResolvedValue({ institution_memberships: [{ id: 'institution', slug: 'example', name: 'Example', role: 'member' }], lab_memberships: [] } as never)
+  vi.mocked(getMyProfile).mockResolvedValue({ institution_memberships: [
+    { id: 'other', slug: 'elsewhere', name: 'Other', role: 'owner' },
+    { id: 'institution', slug: 'example-university', name: 'Example', role: 'member' },
+  ], lab_memberships: [] } as never)
   vi.mocked(getInstitution).mockResolvedValue({ labs: [] } as never)
   const root = document.createElement('div')
   document.body.append(root)
@@ -47,6 +50,13 @@ beforeEach(async () => {
 afterEach(() => { app?.unmount(); app = undefined; document.body.replaceChildren() })
 
 describe('paper upload', () => {
+  it('pins the submission to the site without a school field or empty lab picker', async () => {
+    expect(document.querySelector('.form-static-value, #upload-lab-id')).toBeNull()
+    expect(getInstitution).not.toHaveBeenCalled()
+    await submit()
+    expect(vi.mocked(uploadPaper).mock.calls[0][1].institution_id).toBe('institution')
+  })
+
   it('associates each metadata control with its visible label', () => {
     const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('.meta-form input, .meta-form select, .meta-form textarea')
     expect(fields.length).toBeGreaterThan(0)

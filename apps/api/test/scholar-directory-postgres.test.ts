@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { exerciseRoster } from './helpers/roster-integration'
+import { exerciseAccess } from './helpers/resource-access'
 import { after, before, describe, test } from 'node:test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -17,6 +18,7 @@ import { applyScholarImportItem } from '../src/routes/v1/institutions/service.sc
 import institutionRoutes from '../src/routes/institutions'
 import v1Institutions from '../src/routes/v1/institutions'
 import thesisRoutes from '../src/routes/v1/theses'
+import { getPreviewUrl } from '../src/routes/files/service'
 import directoryRoutes from '../src/routes/v1/scholars'
 import type { ScholarDirectoryData } from '../src/routes/v1/scholars/schema.directory'
 import type { DeploymentRuntimeConfig } from '../src/utils/deployment'
@@ -270,9 +272,11 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     app = Fastify()
     await app.register(sensible)
     app.decorate('prisma', prisma)
+    app.decorate('oss', { upload: async () => {}, delete: async () => {} } as never)
     app.decorate('deployment', {
       institution: { slug: institution.slug },
       contentAccess: 'public',
+      managementMode: 'self_hosted',
       features: { degreeTheses: true },
     } as DeploymentRuntimeConfig)
     app.decorate('config', {
@@ -861,6 +865,12 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     const queue = await inbox(admin)
     assert.equal(queue.statusCode, 200, queue.body)
     assert.equal(queue.json().data.total, 2)
+    const summary = await app.inject({
+      url: '/v1/theses/management-summary',
+      headers: headers(admin),
+    })
+    assert.equal(summary.statusCode, 200, summary.body)
+    assert.equal(summary.json().data.imported_drafts, queue.json().data.total)
     const history = queue.json().data.items[0].review_history
     assert.equal(history.length, 1)
     assert.equal(history[0].actor_id, null)
@@ -902,6 +912,237 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
         .submittedBy,
       admin,
     )
+    const intake = '/v1/institutions/intake'
+    const policyUrl = intake + '/policies/' + writerId + '/degree_thesis'
+    const configure = (revision: number, mode: string, user = owner, fulltext = 'restricted') =>
+      app.inject({
+        method: 'PUT',
+        url: policyUrl,
+        headers: headers(user),
+        payload: {
+          revision,
+          mode,
+          metadata: mode === 'publish' ? 'public' : 'restricted',
+          fulltext,
+          reason: 'Synthetic grant',
+          confirmRelease: mode === 'publish',
+        },
+      })
+    const receive = (ref: string, release?: object) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/theses/intake',
+        headers: writer,
+        payload: { ...thesis, institution_reference: ref, student_id: 'PRIVATE-STUDENT', release },
+      })
+    const publicList = async () => (await app.inject({ url: '/v1/theses' })).json().data
+    const queueUrl = intake + '/queue?filter=all&offset=0'
+    assert.equal((await receive('unconfigured')).statusCode, 409)
+    assert.equal((await configure(0, 'publish', admin)).statusCode, 403)
+    assert.equal((await app.inject({ url: policyUrl, headers: writer })).statusCode, 403)
+    const saved = await configure(0, 'collect')
+    assert.equal(saved.statusCode, 200, saved.body)
+    assert.equal((await configure(0, 'publish')).statusCode, 409)
+    const collected = await receive('internal')
+    assert.equal(collected.statusCode, 200, collected.body)
+    assert.equal(collected.json().data.outcome, 'collected')
+    assert.equal((await publicList()).total, 0)
+    assert.equal((await configure(1, 'publish')).statusCode, 200)
+    const grant = { metadata: 'public', fulltext: 'restricted', reference: 'LIBRARY-1' }
+    assert.equal((await receive('internal')).json().data.created, false)
+    assert.equal((await receive('internal', grant)).statusCode, 409)
+    assert.equal((await receive('missing')).statusCode, 200)
+    assert.equal((await receive('limited', { ...grant, metadata: 'institution' })).statusCode, 200)
+    assert.equal((await publicList()).total, 0)
+    const released = await receive('publicTheses', grant)
+    assert.equal(released.statusCode, 200, released.body)
+    assert.equal(released.json().data.outcome, 'listed')
+    assert.equal((await receive('publicTheses', grant)).json().data.created, false)
+    const publicTheses = await publicList()
+    assert.equal(publicTheses.total, 1)
+    assert.equal(publicTheses.items[0].published_version.fulltext_visibility, 'restricted')
+    assert.equal(publicTheses.items[0].published_version.student_id, null)
+    assert.doesNotMatch(JSON.stringify(publicTheses), /LIBRARY-1|PRIVATE-STUDENT|Synthetic grant/)
+    assert.equal((await configure(2, 'publish', owner, 'public')).statusCode, 200)
+    assert.equal((await receive('no-pdf', { ...grant, fulltext: 'public' })).statusCode, 200)
+    assert.equal((await publicList()).total, 1)
+    assert.equal((await configure(3, 'review')).statusCode, 200)
+    const routed = await receive('routed')
+    assert.equal(routed.statusCode, 200, routed.body)
+    assert.equal(routed.json().data.outcome, 'pending_review')
+    const review = await prisma.degree_theses.findUniqueOrThrow({
+      where: { id: routed.json().data.id },
+      include: { review_case: true },
+    })
+    assert.equal(review.review_case.status, 'pending_review')
+    assert.equal(review.submittedBy, null)
+    assert.equal((await app.inject({ url: queueUrl, headers: headers(reader) })).statusCode, 403)
+    const desk = await app.inject({ url: queueUrl, headers: headers(admin) })
+    assert.equal(desk.statusCode, 200, desk.body)
+    assert.equal(desk.json().data.total, 5)
+    const issues = await app.inject({
+      url: queueUrl.replace('all', 'issues'),
+      headers: headers(admin),
+    })
+    assert.equal(issues.json().data.total, 3)
+    const item = issues.json().data.items[0]
+    const accept = () =>
+      app.inject({
+        method: 'POST',
+        url: intake + '/queue/' + item.caseId,
+        headers: headers(admin),
+        payload: {
+          versionId: item.versionId,
+          action: 'collect',
+          reason: 'Verified catalog record',
+        },
+      })
+    const manuallyAccepted = await accept()
+    assert.equal(manuallyAccepted.statusCode, 200, manuallyAccepted.body)
+    assert.equal((await accept()).statusCode, 409)
+    assert.equal((await publicList()).total, 1)
+    const withPdf = async (ref: string, file: string, embargoUntil?: string): Promise<string> => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/theses/intake',
+        headers: writer,
+        payload: {
+          ...thesis,
+          institution_reference: ref,
+          release: { ...grant, fulltext: file, embargoUntil },
+          pdf: Buffer.from('%PDF-1.4 synthetic fixture').toString('base64'),
+        },
+      })
+      assert.equal(response.statusCode, 200, response.body)
+      const storedPdf = await prisma.degree_thesis_versions.findFirstOrThrow({
+        where: { thesisId: response.json().data.id },
+      })
+      return storedPdf.fileId!
+    }
+    assert.equal((await configure(4, 'publish')).statusCode, 200)
+    const closed = await withPdf('restricted-file', 'public')
+    await assert.rejects(getPreviewUrl(app, closed, reader), { statusCode: 403 })
+    assert.equal((await configure(5, 'publish', owner, 'public')).statusCode, 200)
+    const later = await withPdf('later-file', 'public', '2099-01-01')
+    await assert.rejects(getPreviewUrl(app, later, reader), { statusCode: 403 })
+    const granted = await withPdf('released-file', 'public')
+    assert.equal((await getPreviewUrl(app, granted, reader)).id, granted)
+    const approve = await app.inject({
+      method: 'POST',
+      url: '/v1/theses/' + review.id + '/review',
+      headers: headers(admin),
+      payload: { decision: 'approve', expectedVersionId: review.currentVersionId },
+    })
+    assert.equal(approve.statusCode, 200, approve.body)
+    assert.equal(approve.json().data.status, 'approved')
+    assert.ok(approve.json().data.collected_at)
+    assert.equal(approve.json().data.published_version, null)
+    const internal = await app.inject({
+      url: queueUrl.replace('all', 'collected'),
+      headers: headers(admin),
+    })
+    assert.ok(
+      internal
+        .json()
+        .data.items.some((entry: { subjectId: string }) => entry.subjectId === review.id),
+    )
+    const memberPolicy = await app.inject({
+      method: 'PUT',
+      url: policyUrl,
+      headers: headers(owner),
+      payload: {
+        revision: 6,
+        mode: 'publish',
+        metadata: 'institution',
+        fulltext: 'restricted',
+        reason: 'Institution catalog',
+        confirmRelease: true,
+      },
+    })
+    assert.equal(memberPolicy.statusCode, 200, memberPolicy.body)
+    const campus = await receive('institution', { ...grant, metadata: 'institution' })
+    assert.equal(campus.statusCode, 200, campus.body)
+    const detail = '/v1/theses/' + campus.json().data.id
+    assert.equal((await app.inject({ url: detail, headers: headers(reader) })).statusCode, 200)
+    assert.notEqual((await app.inject({ url: detail, headers: headers(external) })).statusCode, 200)
+    assert.equal((await publicList()).total, 4)
+    const paperWriter = await create(owner, ['papers:import'])
+    assert.equal(paperWriter.statusCode, 200, paperWriter.body)
+    const paperSource = paperWriter.json().data
+    const paperKey = await exchangeIntegrationToken(
+      app,
+      { protocol: 'https', ip: '127.0.0.1' } as import('fastify').FastifyRequest,
+      {
+        client_id: paperSource.credential.clientId,
+        client_secret: paperSource.clientSecret,
+      },
+    )
+    const paperUrl = intake + '/policies/' + paperSource.credential.id + '/paper'
+    for (const [i, mode] of ['draft', 'collect', 'review', 'publish'].entries()) {
+      const configured = await app.inject({
+        method: 'PUT',
+        url: paperUrl,
+        headers: headers(owner),
+        payload: {
+          revision: i,
+          mode,
+          reason: 'Approved metadata source',
+          confirmRelease: mode === 'publish',
+          metadata: mode === 'publish' ? 'public' : 'restricted',
+          fulltext: 'restricted',
+        },
+      })
+      assert.equal(configured.statusCode, 200, configured.body)
+      const doi = '10.1234/intake-' + mode
+      const result = await app.inject({
+        method: 'POST',
+        url: api + '/imports/papers',
+        headers: {
+          authorization: 'Bearer ' + paperKey.access_token,
+          'idempotency-key': 'test-intake-' + mode,
+        },
+        payload: { items: [{ title: 'Test ' + mode, doi, publish_year: 2025 }] },
+      })
+      assert.equal(result.statusCode, 200, result.body)
+      const row = await prisma.paper_claims.findFirst({
+        where: { institutionId, paper: { doi } },
+        include: { review_case: true },
+      })
+      assert.ok(row, result.body)
+      assert.equal(
+        row.review_case.status,
+        mode === 'publish' ? 'approved' : mode === 'review' ? 'pending_review' : 'draft',
+      )
+      assert.equal(Boolean(row.review_case.collectedAt), ['collect', 'publish'].includes(mode))
+      assert.equal(row.fullTextRestricted, true)
+    }
+    const workflow = await prisma.institution_review_workflows.create({
+      data: {
+        institutionId,
+        key: 'test-intake',
+        name: 'Intake review',
+        is_active: true,
+      },
+    })
+    await prisma.institution_review_workflow_bindings.create({
+      data: {
+        institutionId,
+        workflowId: workflow.id,
+        binding_type: 'institution_default',
+        content_type: 'degree_thesis',
+        is_active: true,
+      },
+    })
+    assert.equal((await configure(7, 'publish')).statusCode, 409)
+    const blocked = await receive('workflow-required', { ...grant, metadata: 'institution' })
+    assert.equal(blocked.statusCode, 200, blocked.body)
+    assert.equal(blocked.json().data.outcome, 'held')
+    const held = await prisma.degree_theses.findUniqueOrThrow({
+      where: { id: blocked.json().data.id },
+      include: { review_case: true },
+    })
+    assert.equal(held.review_case.intakeIssue, 'review_required')
+    assert.equal(held.publishedVersionId, null)
     const dirKey = 'd'.repeat(64)
     const stage = await prisma.institution_directory_runs.create({
       data: {
@@ -950,6 +1191,8 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await report(endpoint, payload)).statusCode, 401)
     assert.equal((await list(admin)).json().data.items[0].credentialStatus, 'revoked')
   })
+  test('resource access: deduplication, atomic reservations, privacy, expiry and interventions', async () =>
+    exerciseAccess(app, institutionId))
   test('roster: preview, scope, verified works, batch selection and no source writes', async () =>
     exerciseRoster(app, prisma, institutionId))
 })

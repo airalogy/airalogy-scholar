@@ -105,7 +105,13 @@ const applyThesisChange = async (
   })
   const patch =
     change.kind === 'access'
-      ? { visibility: change.restricted ? 'restricted' : 'institution' }
+      ? {
+          visibility: change.restricted ? 'restricted' : 'institution',
+          fulltext_visibility:
+            change.restricted || base.fulltext_visibility === 'restricted'
+              ? 'restricted'
+              : 'institution',
+        }
       : {
           title: change.title ?? base.title,
           abstract: change.abstract === undefined ? base.abstract : change.abstract,

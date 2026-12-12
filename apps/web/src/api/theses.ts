@@ -25,6 +25,9 @@ export interface DegreeThesisVersion {
   keywords: string[]
   language: string
   visibility: DegreeThesisVisibility
+  fulltext_visibility: DegreeThesisVisibility
+  fulltext_embargo_until: string | null
+  has_file: boolean
   confidentiality_until: string | null
   file_id: string | null
   preview_url: string | null
@@ -67,6 +70,8 @@ export interface DegreeThesis {
   institution_name: string
   submitted_by: string | null
   status: DegreeThesisStatus
+  intake_issue: string | null
+  collected_at: string | null
   current_step: number | null
   decision_notes: string | null
   submitted_at: string | null
@@ -97,6 +102,8 @@ export interface DegreeThesisInput {
   keywords: string[]
   language: string
   visibility: DegreeThesisVisibility
+  fulltext_visibility?: DegreeThesisVisibility
+  fulltext_embargo_until?: string | null
   confidentiality_until?: string
   file_id?: string
 }
@@ -108,7 +115,6 @@ export interface CreateDegreeThesisInput extends DegreeThesisInput {
 
 export interface DegreeThesisListQuery {
   q?: string
-  institution_id?: string
   training_unit?: string
   major?: string
   degree_category?: string
@@ -126,6 +132,22 @@ interface ApiEnvelope<T> {
 export interface DegreeThesisList {
   items: DegreeThesis[]
   total: number
+}
+
+export interface ThesisManagementSummary {
+  total: number
+  imported_drafts: number
+  collected: number
+  needs_attention: number
+  pending_review: number
+  published: number
+}
+
+export const getThesisManagementSummary = async (signal: AbortSignal): Promise<ThesisManagementSummary> => {
+  const response = await apiClient.get<ApiEnvelope<ThesisManagementSummary>>(
+    '/v1/theses/management-summary', { signal, promptOnUnauthorized: false },
+  )
+  return response.data.data
 }
 
 export interface DegreeThesisFacets {
@@ -155,7 +177,7 @@ export const listMyDegreeTheses = async (): Promise<DegreeThesisList> => {
 }
 
 export const listDegreeThesisReviewQueue = async (
-  query: Pick<DegreeThesisListQuery, 'q' | 'institution_id' | 'limit' | 'offset'> & { queue?: 'pending' | 'imported' },
+  query: Pick<DegreeThesisListQuery, 'q' | 'limit' | 'offset'> & { queue?: 'pending' | 'imported' },
 ): Promise<DegreeThesisList> => {
   const response = await apiClient.get<ApiEnvelope<DegreeThesisList>>(
     '/v1/theses/review-queue',

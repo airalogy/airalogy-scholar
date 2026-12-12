@@ -30,7 +30,8 @@ interface ReviewAuditContext {
 
 interface SubmitReviewCaseInput extends ReviewAuditContext {
   caseId: string
-  actorId: string
+  actorId: string | null
+  importCredentialId?: string
   versionId: string
   reviewNodeId?: string | null
 }
@@ -317,7 +318,12 @@ export const submitReviewCase = async (
       roundNumber,
       institutionId: existing.institutionId,
       actorId: input.actorId,
-      action: previousStatus === 'draft' ? 'submitted' : 'resubmitted',
+      importCredentialId: input.importCredentialId,
+      action: input.importCredentialId
+        ? 'intake_submitted'
+        : previousStatus === 'draft'
+          ? 'submitted'
+          : 'resubmitted',
       from_status: previousStatus,
       to_status: 'pending_review',
       versionId: input.versionId,
@@ -533,6 +539,9 @@ export const decideReviewCase = async (
     where: { id: reviewCase.id },
     data: {
       status: finalApproval ? 'approved' : 'pending_review',
+      ...(finalApproval && reviewCase.content_type !== 'change_request'
+        ? { collectedAt: reviewCase.collectedAt ?? now, intakeIssue: null }
+        : {}),
       currentStep: nextStep?.step_order ?? null,
       decision_notes: finalApproval ? input.notes?.trim() || null : null,
       decidedBy: finalApproval ? input.actorId : null,

@@ -4,13 +4,13 @@ For personnel lifecycle, routing simulation, handover and controlled corrections
 
 For administrator appointment, permission auditing, departure handoff and host-only emergency recovery, see [Administrator Governance and Recovery](/en/administration/administrator-governance).
 
-Scholar provides layered administration in the same product. After sign-in, the application retrieves the current access summary from the server and shows only the tools and institutions assigned to that account.
+Each Scholar site serves one institution. Sign-in, submissions and reviews use the site’s institution automatically. The console shows only the tools the current account can access.
 
 ## Administration levels
 
 ### Platform console
 
-Platform administrators can manage the global subject catalog, user feedback, cross-institution review queues, and administration entry points for every institution.
+Platform administrators can manage feedback, review queues and institution settings on this site. The subject catalog distinguishes platform subjects from institution-specific extensions. These are two catalogs, not a choice of schools.
 
 ### Institution console
 
@@ -60,6 +60,14 @@ Notification failures do not undo an approval or cause publication. Administrato
 ## Access and security
 
 Browser menus and route checks provide a clear user experience. Every server API still enforces the actual authorization boundary independently. When an account lacks a required capability, Scholar displays a restricted-access page and does not expose administration data from another institution.
+
+### Resource access
+
+Open Administration → Resource access to review authenticated protected paper and thesis full text. Catalog browsing and external links are excluded. Counts reflect generated responses, not completed transfers; legacy audits count requests. Files and readers are distinct within the rolling period. Trend dates are UTC.
+
+- Institution admins see totals only. Owners and platform admins can inspect accounts, files and alerts and log a reason to suspend full text, double quotas temporarily or restore defaults. Self-adjustment is prohibited. A suspension lasts at most seven days and does not disable login. An alert is not evidence of abuse.
+- Defaults per account: 30 requests/minute, 5 concurrent; 20/100 downloads and 30/150 distinct files over 10 minutes/24 hours respectively, including up to 60 thesis files per day. Previewing a file again does not consume another file slot. Quota use at 80% triggers a warning. Excess requests receive 429 with Retry-After. Exceeding file or download quotas starts a 10-minute cooldown; rolling limits still apply afterward.
+- Doubling never overrides minute limits, concurrency, authorization or watermarking. Resetting does not erase usage. Retention defaults to 0 (no automatic cleanup). A value of 7–3650 days expires only subsequent events in batches, not older events or the intervention log.
 
 ## Data import
 

@@ -7,6 +7,9 @@
     </header>
 
     <div v-if="loading" class="state-card">{{ $t('common.loading') }}</div>
+    <div v-else-if="!institutionId" class="state-card" role="alert">
+      {{ errorMessage || $t('upload.noInstitutionMembership') }}
+    </div>
     <form v-else ref="editorForm" class="editor-form" @submit.prevent="save(false)">
       <section class="form-section">
         <h2>{{ $t('degreeTheses.basicInfo') }}</h2>
@@ -26,11 +29,6 @@
           <label class="field">
             <span>{{ $t('degreeTheses.studentIdLabel') }}</span>
             <input v-model="form.student_id" maxlength="100" />
-          </label>
-          <label class="field field--wide" v-if="!isEditing">
-            <span>{{ $t('degreeTheses.institutionLabel') }} *</span>
-            <div v-if="institution" class="field-static-value">{{ institution.name }}</div>
-            <small v-else>{{ $t('upload.noInstitutionMembership') }}</small>
           </label>
           <label class="field">
             <span>{{ $t('degreeTheses.institutionReferenceLabel') }}</span>
@@ -91,7 +89,7 @@
           </label>
           <label class="field">
             <span>{{ $t('degreeTheses.visibilityLabel') }}</span>
-            <select v-model="form.visibility">
+            <select v-model="form.visibility" @change="form.fulltext_visibility = 'restricted'">
               <option value="public">{{ $t('degreeTheses.visibilityPublic') }}</option>
               <option value="institution">{{ $t('degreeTheses.visibilityInstitution') }}</option>
               <option value="restricted">{{ $t('degreeTheses.visibilityRestricted') }}</option>
@@ -108,6 +106,20 @@
             <small v-else-if="form.file_id">{{ $t('degreeTheses.keepExistingFile') }}</small>
             <small>{{ $t('degreeTheses.fileHint') }}</small>
           </label>
+          <template v-if="selectedFile || form.file_id">
+            <label class="field">
+              <span>{{ $t('intake.fulltext') }}</span>
+              <select v-model="form.fulltext_visibility" :disabled="form.visibility === 'restricted'">
+                <option value="restricted">{{ $t('intake.closed') }}</option>
+                <option v-if="form.visibility !== 'restricted'" :value="form.visibility">{{ $t('intake.follow') }}</option>
+              </select>
+            </label>
+            <label v-if="form.fulltext_visibility !== 'restricted'" class="field">
+              <span>{{ $t('intake.embargo') }}</span>
+              <input v-model="form.fulltext_embargo_until" type="date" />
+            </label>
+          </template>
+          <small class="field--wide">{{ $t('intake.editorHint') }}</small>
         </div>
       </section>
 
@@ -129,7 +141,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { getMyProfile, type UserInstitutionMembershipItem } from '@/api/users'
+import { getMyProfile } from '@/api/users'
+import { useSubmissionInstitution } from '@/composables/useSubmissionInstitution'
 import {
   createDegreeThesis,
   getDegreeThesis,
@@ -146,11 +159,10 @@ const { t } = useI18n()
 const thesisId = computed(() => String(route.params.id ?? ''))
 const isEditing = computed(() => Boolean(thesisId.value))
 const backPath = computed(() => (isEditing.value ? `/theses/${thesisId.value}` : '/theses/mine'))
-const loading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
 const errorMessage = ref('')
-const institutions = ref<UserInstitutionMembershipItem[]>([])
-const institution = computed(() => institutions.value[0] ?? null)
+const { resolveInstitution } = useSubmissionInstitution()
 const institutionId = ref('')
 const selectedFile = ref<File | null>(null)
 const editorForm = ref<HTMLFormElement | null>(null)
@@ -172,6 +184,8 @@ const form = reactive<DegreeThesisInput>({
   keywords: [],
   language: 'zh-CN',
   visibility: 'public' as DegreeThesisVisibility,
+  fulltext_visibility: 'restricted',
+  fulltext_embargo_until: '',
   confidentiality_until: '',
   file_id: undefined,
 })
@@ -209,15 +223,15 @@ const onFileChange = (event: Event): void => {
   }
   errorMessage.value = ''
   selectedFile.value = file
+  form.fulltext_visibility = 'restricted'
 }
 
 const load = async (): Promise<void> => {
   loading.value = true
   try {
-    const profile = await getMyProfile()
-    institutions.value = profile.institution_memberships
     if (!isEditing.value) {
-      institutionId.value = institutions.value[0]?.id ?? ''
+      const institution = await resolveInstitution(await getMyProfile())
+      institutionId.value = institution?.id ?? ''
       return
     }
     const thesis = await getDegreeThesis(thesisId.value)
@@ -241,6 +255,8 @@ const load = async (): Promise<void> => {
       abstract: version.abstract ?? '',
       language: version.language,
       visibility: version.visibility,
+      fulltext_visibility: version.fulltext_visibility ?? version.visibility,
+      fulltext_embargo_until: version.fulltext_embargo_until ?? '',
       confidentiality_until: version.confidentiality_until ?? '',
       file_id: version.file_id ?? undefined,
     })
@@ -282,6 +298,8 @@ const save = async (submitAfterSave: boolean): Promise<void> => {
       student_id: form.student_id?.trim() || undefined,
       abstract: form.abstract?.trim() || undefined,
       confidentiality_until: form.confidentiality_until || undefined,
+      fulltext_visibility: fileId ? form.fulltext_visibility : 'restricted',
+      fulltext_embargo_until: form.fulltext_embargo_until || null,
       file_id: fileId,
       advisors: splitValues(advisorsText.value),
       keywords: splitValues(keywordsText.value),
@@ -317,7 +335,6 @@ h1 { margin: 0 0 10px; font-size: 32px; }
 .field { display: grid; gap: 8px; color: var(--scholar-text-secondary); font-size: 14px; }
 .field--wide { grid-column: 1 / -1; }
 .field input, .field select, .field textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--scholar-border-input); border-radius: 8px; padding: 10px 12px; color: var(--scholar-text-primary); background: #fff; font: inherit; }
-.field-static-value { width: 100%; box-sizing: border-box; border: 1px solid var(--scholar-border-light); border-radius: 8px; padding: 10px 12px; color: var(--scholar-text-primary); background: var(--scholar-bg-sidebar); }
 .field textarea { resize: vertical; }
 .file-field small { color: var(--scholar-text-secondary); }
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; }

@@ -1,5 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { identityAdminRoutes } from './routes.identity'
+import { intakeRoutes } from './routes.intake'
+import { resourceAccessRoutes } from './routes.resource-access'
 import { connectorRoutes } from './routes.connectors'
 import { directoryRoutes } from './routes.directory'
 import { rosterRoutes } from './routes.roster'
@@ -42,6 +44,8 @@ const institutionImportRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   await fastify.register(connectorRoutes)
   await fastify.register(reviewGovernanceRoutes)
   await fastify.register(administratorRoutes)
+  await fastify.register(intakeRoutes)
+  await fastify.register(resourceAccessRoutes)
   fastify.get(
     '/:slug/review-workflows/:contentType',
     {

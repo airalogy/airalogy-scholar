@@ -5,6 +5,7 @@ import type { PaperMetadataInput } from './schema'
 import type { ImportActor } from '../utils/integration-auth'
 import type { PaperScope } from '../routes/papers/service.shared'
 import { ensureBibliographyClaim } from './claims'
+import { getIntakePolicy } from '../review/intake'
 import { hasGovernedReview } from '../review/configuration'
 import { normalizePaperMetadata, fingerprint } from './normalize'
 import { resolveBibliographyIdentity } from './identity'
@@ -20,6 +21,7 @@ export interface DirectPaperImportResult {
 }
 
 export interface BibliographyApplyOptions {
+  intakeCredentialId?: string | null
   source?: string
   expectedFingerprint?: string
   reviewRequired?: boolean
@@ -50,6 +52,11 @@ export const applyPaperBibliography = async (
   options: BibliographyApplyOptions = {},
 ): Promise<DirectPaperImportResult> => {
   const now = new Date()
+  const credentialId =
+    options.intakeCredentialId === undefined ? actor.credentialId : options.intakeCredentialId
+  const policy = credentialId
+    ? await getIntakePolicy(tx, institutionId, credentialId, 'paper')
+    : null
   if (await hasGovernedReview(tx, institutionId, 'paper')) {
     const normalized = normalizePaperMetadata(item)
     if (!normalized.item) throw fastify.httpErrors.badRequest('Invalid bibliographic metadata')
@@ -68,6 +75,7 @@ export const applyPaperBibliography = async (
         tx,
         {
           paperId: existingId,
+          policy,
           institutionId,
           userId,
           scope,
@@ -118,9 +126,15 @@ export const applyPaperBibliography = async (
     expectedFingerprint: options.expectedFingerprint,
     importItemId,
   })
+  // A source policy authorizes new claims only. Roll back any in-place change to
+  // canonical metadata: existing versions need the normal correction procedure.
+  if (policy && write.action === 'updated')
+    throw fastify.httpErrors.conflict('Existing metadata changed; submit a correction for review')
   const { claim, reviewPending } = await ensureBibliographyClaim(
     tx,
     {
+      policy,
+      intakeWarnings: Boolean(write.issues.length),
       paperId: write.paperId,
       institutionId,
       userId: options.claimSubmittedBy ?? actor.userId,

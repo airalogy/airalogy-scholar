@@ -150,6 +150,7 @@ export const applyBibliographyImport = async (
               row.id,
               {
                 source: record.sourceName!,
+                intakeCredentialId: record.credentialId,
                 expectedFingerprint: row.baseFingerprint,
                 reviewRequired: managed,
                 // Claim ownership stays with the submitter; write/review audit stays with the operator.

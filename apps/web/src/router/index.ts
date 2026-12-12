@@ -45,6 +45,7 @@ const createAdminRoute = ({
 })
 
 export const adminRoutes: RouteRecordRaw[] = [
+  createAdminRoute({ path: '/admin/resource-access', name: 'AdminResourceAccess', component: () => import('../views/AdminResourceAccess.vue'), capabilities: ['manage_platform', 'manage_institutions'] }),
   createAdminRoute({ path: '/admin/institutions/:slug/governance', name: 'AdminGovernance', component: () => import('../views/AdminGovernance.vue'), capabilities: ['manage_platform', 'manage_institutions'] }),
   createAdminRoute({
     path: '/admin',
@@ -355,7 +356,7 @@ router.beforeEach(async (to) => {
 
   if (
     typeof to.name === 'string' &&
-    (to.name === 'InstitutionPapers' || to.name === 'InstitutionCollegePapers') &&
+    (to.name === 'InstitutionPapers' || to.name === 'InstitutionCollegePapers' || to.name === 'OutputCatalogue') &&
     String(to.params.slug ?? '') !== fixedInstitutionSlug
   ) {
     return {
@@ -377,6 +378,17 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin === true) {
+    if (
+      (to.name === 'AdminInstitutionContent' || to.name === 'AdminInstitutionMembers' || to.name === 'AdminGovernance') &&
+      to.params.slug !== fixedInstitutionSlug
+    ) {
+      return { name: 'AdminAccessDenied' }
+    }
+    if (to.name === 'AdminAcademicSubjects' && 'institution' in to.query) {
+      if (to.query.institution !== fixedInstitutionSlug) return { name: 'AdminAccessDenied' }
+      return { name: to.name, query: { scope: 'institution' }, replace: true }
+    }
+
     if (!adminAccessResolved.value) {
       try {
         const profile = await getMyProfile()

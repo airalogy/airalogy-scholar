@@ -8,24 +8,13 @@
       <router-link to="/admin" class="secondary-btn">{{ $t('degreeTheses.backToAdmin') }}</router-link>
     </header>
 
-    <section class="institution-bar">
-      <label>
-        <span>{{ $t('degreeTheses.institutionLabel') }}</span>
-        <select v-model="selectedInstitutionId" @change="onInstitutionChange">
-          <option v-for="institution in institutions" :key="institution.id" :value="institution.id">
-            {{ institution.name }}
-          </option>
-        </select>
-      </label>
-    </section>
-
     <nav v-if="canConfigureWorkflow" class="queue-switch" :aria-label="$t('degreeTheses.adminTitle')">
       <button v-for="kind in queueKinds" :key="kind" type="button" :aria-pressed="queueKind === kind"
         :disabled="reviewing" @click="switchQueue(kind)">
         {{ $t(kind === 'pending' ? 'degreeTheses.reviewQueue' : 'degreeTheses.importedDrafts') }}
       </button>
     </nav>
-    <div class="admin-grid">
+    <div class="admin-grid" :class="{ 'admin-grid--empty': !queue.length }">
       <section class="panel queue-panel">
         <div class="panel-heading">
           <div>
@@ -49,7 +38,7 @@
             <strong>{{ thesis.current_version?.title }}</strong>
             <small>{{ thesis.record_code }}</small>
             <span>{{ thesis.current_version?.author_name }} · {{ thesis.current_version?.training_unit }}</span>
-            <small v-if="imported">{{ $t('degreeTheses.visibilityRestricted') }} · {{ thesis.current_version?.award_year }}</small>
+            <small v-if="imported">{{ $t(thesis.intake_issue ? 'intake.issues' : thesis.collected_at ? 'intake.collected' : 'intake.draft') }} · {{ thesis.current_version?.award_year }}</small>
             <small v-else>{{ $t('degreeTheses.currentStep', { step: thesis.current_step || 1 }) }}</small>
           </button>
         </template>
@@ -64,7 +53,7 @@
         </nav>
       </section>
 
-      <section class="panel review-panel">
+      <section v-if="queue.length" class="panel review-panel">
         <template v-if="selectedThesis?.current_version">
           <div class="panel-heading">
             <div>
@@ -78,9 +67,12 @@
             <div><dt>{{ $t('degreeTheses.majorLabel') }}</dt><dd>{{ selectedThesis.current_version.major }}</dd></div>
             <div><dt>{{ $t('degreeTheses.awardYearLabel') }}</dt><dd>{{ selectedThesis.current_version.award_year }}</dd></div>
             <div><dt>{{ $t('degreeTheses.versionLabel') }}</dt><dd>v{{ selectedThesis.current_version.version_number }}</dd></div>
+            <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t('degreeTheses.visibility.' + selectedThesis.current_version.visibility) }}</dd></div>
+            <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="selectedThesis.current_version" /></dd></div>
           </dl>
           <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t('common.noAbstract') }}</p>
           <div v-if="imported" class="import-origin">
+            <span v-if="selectedThesis.intake_issue">{{ $t('intake.' + selectedThesis.intake_issue) }}</span>
             <strong>{{ $t('degreeTheses.actions.draft_imported') }}</strong>
             <span>{{ originName }} · {{ new Date(selectedThesis.created_at).toLocaleString() }}</span>
             <router-link v-if="selectedThesis.can_edit" class="secondary-btn" :to="`/theses/${selectedThesis.id}/edit`">{{ $t('degreeTheses.checkDraft') }}</router-link>
@@ -147,13 +139,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import ThesisFileScope from '@/components/ThesisFileScope.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { getMyProfile } from '@/api/users'
 import {
   getReviewWorkflow,
-  listInstitutions,
   saveReviewWorkflow as saveInstitutionReviewWorkflow,
   type ReviewWorkflowContentType,
 } from '@/api/institutions'
@@ -165,17 +159,12 @@ import {
 
 type RoleGroup = 'admins' | 'reviewers' | 'all'
 interface EditableStep { name: string; roleGroup: RoleGroup }
-interface InstitutionOption {
-  id: string
-  name: string
-  slug: string
-  role: string
-  canConfigureWorkflow: boolean
-}
 
 const { t } = useI18n()
-const institutions = ref<InstitutionOption[]>([])
-const selectedInstitutionId = ref('')
+const route = useRoute()
+const router = useRouter()
+const site = useSiteInstitution()
+const canConfigureWorkflow = ref(false)
 const queue = ref<DegreeThesis[]>([])
 const queueKinds = ['pending', 'imported'] as const
 type QueueKind = typeof queueKinds[number]
@@ -196,13 +185,6 @@ const workflowName = ref('')
 const workflowSteps = ref<EditableStep[]>([{ name: '', roleGroup: 'admins' }])
 const workflowSaving = ref(false)
 
-const selectedInstitution = (): InstitutionOption | undefined => {
-  return institutions.value.find((institution) => institution.id === selectedInstitutionId.value)
-}
-
-const canConfigureWorkflow = computed(() => {
-  return selectedInstitution()?.canConfigureWorkflow === true
-})
 const queuePage = computed(() => Math.floor(queueOffset.value / queuePageSize) + 1)
 const queuePageCount = computed(() => Math.max(1, Math.ceil(queueTotal.value / queuePageSize)))
 
@@ -224,7 +206,6 @@ const loadQueue = async (): Promise<void> => {
   try {
     const result = await listDegreeThesisReviewQueue({
       queue: queueKind.value,
-      institution_id: selectedInstitutionId.value || undefined,
       q: searchQuery.value.trim() || undefined,
       limit: queuePageSize,
       offset: queueOffset.value,
@@ -253,13 +234,22 @@ const runQueueSearch = (): void => {
   void loadQueue()
 }
 
+const requestedQueue = (): QueueKind =>
+  canConfigureWorkflow.value && route.query.queue === 'imported' ? 'imported' : 'pending'
+
 const switchQueue = (kind: QueueKind): void => {
-  if (queueKind.value === kind || reviewing.value) return
+  if (!canConfigureWorkflow.value || queueKind.value === kind || reviewing.value) return
+  void router.replace({ query: { ...route.query, queue: kind === 'imported' ? kind : undefined } })
+}
+
+watch(() => route.query.queue, () => {
+  const kind = requestedQueue()
+  if (kind === queueKind.value) return
   queueKind.value = kind
   searchQuery.value = ''
   queue.value = []
   runQueueSearch()
-}
+})
 
 const changeQueuePage = (direction: -1 | 1): void => {
   const nextOffset = queueOffset.value + direction * queuePageSize
@@ -276,10 +266,9 @@ const selectThesis = (thesis: DegreeThesis): void => {
 }
 
 const loadWorkflow = async (): Promise<void> => {
-  const institution = selectedInstitution()
-  if (!institution?.canConfigureWorkflow) return
+  if (!canConfigureWorkflow.value) return
   try {
-    const workflow = await getReviewWorkflow(institution.slug, workflowContentType.value)
+    const workflow = await getReviewWorkflow(site.slug.value, workflowContentType.value)
     workflowName.value = workflow?.name || t('degreeTheses.defaultWorkflowName')
     workflowSteps.value = workflow?.steps.length
       ? workflow.steps.map((step) => ({
@@ -290,16 +279,6 @@ const loadWorkflow = async (): Promise<void> => {
   } catch {
     Message.error(t('degreeTheses.workflowLoadFailed'))
   }
-}
-
-const onInstitutionChange = async (): Promise<void> => {
-  queueKind.value = 'pending'
-  queue.value = []
-  searchQuery.value = ''
-  queueOffset.value = 0
-  selectedThesis.value = null
-  reviewNotes.value = ''
-  await Promise.all([loadQueue(), loadWorkflow()])
 }
 
 const review = async (decision: 'approve' | 'request_changes'): Promise<void> => {
@@ -334,14 +313,14 @@ const removeStep = (index: number): void => {
 }
 
 const saveWorkflow = async (): Promise<void> => {
-  const institution = selectedInstitution()
-  if (!institution || workflowSteps.value.some((step) => !step.name.trim())) {
+  if (!canConfigureWorkflow.value) return
+  if (workflowSteps.value.some((step) => !step.name.trim())) {
     Message.warning(t('degreeTheses.workflowRequired'))
     return
   }
   workflowSaving.value = true
   try {
-    await saveInstitutionReviewWorkflow(institution.slug, workflowContentType.value, {
+    await saveInstitutionReviewWorkflow(site.slug.value, workflowContentType.value, {
       name: workflowName.value.trim() || t('degreeTheses.defaultWorkflowName'),
       steps: workflowSteps.value.map((step) => ({
         name: step.name.trim(),
@@ -359,40 +338,8 @@ const saveWorkflow = async (): Promise<void> => {
 onMounted(async () => {
   try {
     const profile = await getMyProfile()
-    if (profile.platform_role === 'platform_admin') {
-      institutions.value = (await listInstitutions()).map((institution) => ({
-        id: institution.id,
-        name: institution.name,
-        slug: institution.slug,
-        role: institution.role,
-        canConfigureWorkflow: true,
-      }))
-    } else {
-      const manageableIds = new Set(
-        profile.manageable_institutions
-          .filter((institution) => institution.role === 'owner' || institution.role === 'admin')
-          .map((institution) => institution.id),
-      )
-      institutions.value = profile.institution_memberships
-        .filter((membership) => manageableIds.has(membership.id) || membership.can_review_content)
-        .map((membership) => ({
-          id: membership.id,
-          name: membership.name,
-          slug: membership.slug,
-          role: membership.role,
-          canConfigureWorkflow: manageableIds.has(membership.id),
-        }))
-      for (const institution of profile.manageable_institutions) {
-        if (!institutions.value.some((item) => item.id === institution.id)) {
-          institutions.value.push({
-            ...institution,
-            canConfigureWorkflow:
-              institution.role === 'owner' || institution.role === 'admin',
-          })
-        }
-      }
-    }
-    selectedInstitutionId.value = institutions.value[0]?.id ?? ''
+    canConfigureWorkflow.value = site.canManage(profile)
+    queueKind.value = requestedQueue()
     await Promise.all([loadQueue(), loadWorkflow()])
   } catch {
     Message.error(t('degreeTheses.loadFailed'))
@@ -410,11 +357,10 @@ onMounted(async () => {
 .admin-header { display: flex; justify-content: space-between; gap: 24px; align-items: flex-end; margin-bottom: 24px; }
 .admin-header h1 { margin: 0 0 8px; font-size: 32px; }
 .admin-header span { color: var(--scholar-text-secondary); }
-.institution-bar, .panel { border: 1px solid var(--scholar-border-light); border-radius: 12px; background: #fff; }
-.institution-bar { padding: 16px 20px; margin-bottom: 18px; }
-.institution-bar label { display: flex; gap: 12px; align-items: center; }
+.panel { border: 1px solid var(--scholar-border-light); border-radius: 12px; background: #fff; }
 select, input, textarea { border: 1px solid var(--scholar-border-input); border-radius: 8px; padding: 9px 11px; background: #fff; font: inherit; }
 .admin-grid { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 18px; }
+.admin-grid--empty { grid-template-columns: minmax(0, 1fr); }
 .panel { padding: 22px; }
 .panel-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
 .panel-heading > div, .queue-item > *, .review-metadata dd { min-width: 0; overflow-wrap: anywhere; }
@@ -463,8 +409,8 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .workflow-step { display: grid; grid-template-columns: 34px minmax(220px, 1fr) 220px 36px; gap: 10px; align-items: center; }
 .step-number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--scholar-primary-light); color: var(--scholar-primary); }
 .remove-btn { border: 0; background: transparent; color: #b42318; font-size: 22px; cursor: pointer; }
-.workflow-step > :is(input, select), .institution-bar select { min-width: 0; max-width: 100%; }
-.review-actions, .workflow-actions, .institution-bar label { flex-wrap: wrap; }
+.workflow-step > :is(input, select) { min-width: 0; max-width: 100%; }
+.review-actions, .workflow-actions { flex-wrap: wrap; }
 .admin-page { container: thesis-console / inline-size; }
 @container thesis-console (max-width: 860px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); }

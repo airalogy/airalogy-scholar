@@ -8,25 +8,22 @@
         </div>
         <div class="header-actions">
           <router-link to="/admin" class="text-link">{{ $t('academicSubjects.back') }}</router-link>
-          <a-button type="primary" :disabled="!selectedScope" @click="openCreate">
+          <a-button type="primary" :disabled="!selectedScope || isLoading || !!loadError" @click="openCreate">
             {{ $t('academicSubjects.create') }}
           </a-button>
         </div>
       </header>
 
-      <section class="catalog-toolbar">
-        <label for="subject-scope">{{ $t('academicSubjects.scope') }}</label>
-        <a-select
-          id="subject-scope"
-          v-model="selectedScope"
-          class="scope-select"
-          :placeholder="$t('academicSubjects.selectScope')"
-          @change="onScopeChange"
-        >
-          <a-option v-for="scope in scopes" :key="scope.value" :value="scope.value">
-            {{ scope.label }}
-          </a-option>
-        </a-select>
+      <section v-if="selectedScope" class="catalog-toolbar">
+        <nav v-if="isPlatformAdmin" class="catalog-tabs" :aria-label="$t('academicSubjects.scope')">
+          <router-link to="/admin/academic-subjects" :aria-current="isGlobalScope ? 'page' : undefined">
+            {{ $t('academicSubjects.platformScope') }}
+          </router-link>
+          <router-link to="/admin/academic-subjects?scope=institution" :aria-current="!isGlobalScope ? 'page' : undefined">
+            {{ $t('academicSubjects.siteScope') }}
+          </router-link>
+        </nav>
+        <strong v-else>{{ $t('academicSubjects.siteScope') }}</strong>
         <span class="catalog-count">{{ $t('academicSubjects.count', { count: subjects.length }) }}</span>
       </section>
 
@@ -69,7 +66,7 @@
       :ok-loading="isSaving"
       :ok-text="$t('common.save')"
       :cancel-text="$t('common.cancel')"
-      @ok="save"
+      :on-before-ok="save"
     >
       <a-form :model="form" layout="vertical">
         <a-form-item :label="$t('academicSubjects.nameZh')" required>
@@ -114,31 +111,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import {
   createAcademicSubject,
   listAcademicSubjects,
   updateAcademicSubject,
   type AcademicSubjectItem,
 } from '@/api/academic-subjects'
-import { listInstitutions, type InstitutionListItem } from '@/api/institutions'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { getMyProfile, type UserProfile } from '@/api/users'
 
-interface ScopeOption {
-  value: string
-  label: string
-}
-
-const GLOBAL_SCOPE = '__global__'
+const site = useSiteInstitution()
 const { t, locale } = useI18n()
 const route = useRoute()
-const router = useRouter()
 const profile = ref<UserProfile | null>(null)
-const institutions = ref<InstitutionListItem[]>([])
-const selectedScope = ref('')
+let requestId = 0
 const subjects = ref<AcademicSubjectItem[]>([])
 const isLoading = ref(true)
 const loadError = ref('')
@@ -156,24 +146,14 @@ const form = ref({
   isActive: true,
 })
 
-const scopes = computed<ScopeOption[]>(() => {
-  const result: ScopeOption[] = []
-  if (profile.value?.platform_role === 'platform_admin') {
-    result.push({ value: GLOBAL_SCOPE, label: t('academicSubjects.platformScope') })
-  }
-  for (const institution of institutions.value) {
-    if (
-      profile.value?.platform_role === 'platform_admin' ||
-      institution.role === 'owner' ||
-      institution.role === 'admin'
-    ) {
-      result.push({ value: institution.slug, label: institution.name })
-    }
-  }
-  return result
+const isPlatformAdmin = computed(() => profile.value?.platform_role === 'platform_admin')
+const selectedScope = computed((): 'platform' | 'institution' | null => {
+  if (!profile.value || !site.canManage(profile.value)) return null
+  if (route.query.scope === 'institution') return 'institution'
+  if (route.query.scope !== undefined) return null
+  return isPlatformAdmin.value ? 'platform' : 'institution'
 })
-
-const isGlobalScope = computed(() => selectedScope.value === GLOBAL_SCOPE)
+const isGlobalScope = computed(() => selectedScope.value === 'platform')
 const parentOptions = computed(() => subjects.value.filter((item) => item.id !== editingId.value && item.is_active))
 
 const subjectDepth = (subject: AcademicSubjectItem): number => {
@@ -198,25 +178,29 @@ const aliasSummary = (subject: AcademicSubjectItem): string => {
 }
 
 const scopeInstitutionSlug = (): string | undefined => {
-  return isGlobalScope.value ? undefined : selectedScope.value || undefined
+  return isGlobalScope.value ? undefined : site.slug.value
 }
 
 const loadSubjects = async (): Promise<void> => {
+  const id = ++requestId
+  subjects.value = []
   if (!selectedScope.value) {
-    subjects.value = []
+    isLoading.value = false
+    loadError.value = t('adminHome.noInstitutionAccess')
     return
   }
   isLoading.value = true
   loadError.value = ''
   try {
-    subjects.value = await listAcademicSubjects({
+    const result = await listAcademicSubjects({
       institutionSlug: scopeInstitutionSlug(),
       includeInactive: true,
     })
+    if (id === requestId) subjects.value = result
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : t('academicSubjects.loadFailed')
+    if (id === requestId) loadError.value = error instanceof Error ? error.message : t('academicSubjects.loadFailed')
   } finally {
-    isLoading.value = false
+    if (id === requestId) isLoading.value = false
   }
 }
 
@@ -263,6 +247,7 @@ const parseAliases = (): Array<{ alias: string }> => {
 }
 
 const save = async (): Promise<boolean> => {
+  if (!selectedScope.value || !modalVisible.value || isLoading.value || isSaving.value) return false
   if (!form.value.nameZh.trim() || (isGlobalScope.value && !editingId.value && !form.value.code.trim())) {
     Message.warning(t('academicSubjects.requiredFields'))
     return false
@@ -299,27 +284,14 @@ const save = async (): Promise<boolean> => {
   }
 }
 
-const onScopeChange = async (): Promise<void> => {
-  await router.replace({
-    query: selectedScope.value === GLOBAL_SCOPE ? {} : { institution: selectedScope.value },
-  })
-  await loadSubjects()
-}
+watch(() => route.query.scope, () => {
+  modalVisible.value = false
+  if (profile.value) void loadSubjects()
+})
 
 const load = async (): Promise<void> => {
-  isLoading.value = true
-  loadError.value = ''
   try {
-    const [profileData, institutionItems] = await Promise.all([
-      getMyProfile(),
-      listInstitutions(),
-    ])
-    profile.value = profileData
-    institutions.value = institutionItems
-    const requestedScope = typeof route.query.institution === 'string' ? route.query.institution : ''
-    selectedScope.value = scopes.value.some((scope) => scope.value === requestedScope)
-      ? requestedScope
-      : (scopes.value[0]?.value ?? '')
+    profile.value = await getMyProfile()
     await loadSubjects()
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : t('academicSubjects.loadFailed')
@@ -376,13 +348,24 @@ onMounted(() => {
   border-radius: 14px
   background: #fff
 
-.catalog-toolbar label,
-.catalog-count
-  white-space: nowrap
-  flex-shrink: 0
+.catalog-tabs
+  display: flex
+  flex-wrap: wrap
+  gap: 4px
 
-.scope-select
-  width: 260px
+.catalog-tabs a
+  padding: 8px 12px
+  border-radius: 8px
+  color: var(--scholar-text-2)
+  text-decoration: none
+
+.catalog-tabs a:hover,
+.catalog-tabs a[aria-current="page"]
+  background: var(--scholar-primary-light)
+  color: var(--scholar-primary)
+
+.catalog-tabs a[aria-current="page"]
+  font-weight: 600
 
 .catalog-count
   margin-left: auto
@@ -453,9 +436,6 @@ onMounted(() => {
 
   .header-actions
     justify-content: space-between
-
-  .scope-select
-    width: 100%
 
   .catalog-count
     margin-left: 0

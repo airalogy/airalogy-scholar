@@ -7,6 +7,7 @@ import { resolvePaperScope } from '../../papers/service.paper'
 import { syncDirectPaperImportItem } from '../../../bibliography/apply'
 import { ensureSubmittedPaper } from '../../../bibliography/legacy'
 import { ensureBibliographyClaim } from '../../../bibliography/claims'
+import { getIntakePolicy } from '../../../review/intake'
 import { previewPaperBibliography } from '../../../bibliography/preview'
 import { bibliographySnapshotFingerprint } from '../../../bibliography/snapshot'
 import { BibliographyConflict } from '../../../bibliography/identity'
@@ -62,7 +63,7 @@ export const syncPaperImportItem = async (
           '',
           'A metadata review requires a persisted import record',
         )
-      const { claim } = await ensureBibliographyClaim(
+      const { claim, reviewPending } = await ensureBibliographyClaim(
         tx,
         {
           paperId: paper.id,
@@ -70,6 +71,9 @@ export const syncPaperImportItem = async (
           userId: actor.userId,
           scope,
           reviewRequired: true,
+          policy: actor.credentialId
+            ? await getIntakePolicy(tx, institutionId, actor.credentialId, 'paper')
+            : null,
           snapshot: {
             ...item,
             source: context.source,
@@ -85,7 +89,7 @@ export const syncPaperImportItem = async (
       const result: PaperImportResult = {
         action: preview.action,
         targetId: claim.id,
-        status: !existingClaim || independentReview ? 'pending' : 'completed',
+        status: reviewPending || independentReview ? 'pending' : 'completed',
         message: metadataPending
           ? 'Metadata differences await platform administrator review'
           : null,

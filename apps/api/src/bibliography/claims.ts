@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import { Prisma, type paper_claims } from '../../prisma/generated/client'
+import {
+  Prisma,
+  type paper_claims,
+  type institution_intake_policies,
+} from '../../prisma/generated/client'
+import { requiresReview, intakeIssue } from '../review/intake'
 import type { PaperScope } from '../routes/papers/service.shared'
 import { submitReviewCase } from '../review/service'
 import { enqueuePaperIndex } from './index-queue'
@@ -13,6 +18,8 @@ interface ClaimInput {
   scope: PaperScope
   snapshot: Prisma.InputJsonObject
   reviewRequired?: boolean
+  policy?: institution_intake_policies | null
+  intakeWarnings?: boolean
 }
 
 // Imports create a claim only when the institution has none. Never replace an
@@ -32,6 +39,19 @@ export const ensureBibliographyClaim = async (
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
   if (existing) return { claim: existing, created: false, reviewPending: false }
+  const policy = input.policy
+  const mandatory =
+    policy && fastify
+      ? reviewRequired || (await requiresReview(fastify, tx, institutionId, 'paper'))
+      : reviewRequired
+  const issue = policy
+    ? input.intakeWarnings
+      ? 'metadata_warning'
+      : intakeIssue(policy, Boolean(mandatory))
+    : null
+  const submit = policy ? policy.mode === 'review' && !issue : reviewRequired
+  const publish = policy ? policy.mode === 'publish' && !issue : !reviewRequired
+  const collected = publish || (policy?.mode === 'collect' && !issue)
   const now = new Date()
   const claimId = randomUUID()
   const submission = await tx.paper_submissions.create({
@@ -53,10 +73,13 @@ export const ensureBibliographyClaim = async (
       currentVersionId: submission.id,
       submittedBy: userId,
       reviewNodeId: scope.reviewNodeId,
-      status: reviewRequired ? 'draft' : 'approved',
-      decidedBy: reviewRequired ? null : userId,
-      submittedAt: now,
-      decidedAt: reviewRequired ? null : now,
+      status: publish ? 'approved' : 'draft',
+      intakePolicyId: policy?.id,
+      intakeIssue: issue,
+      collectedAt: collected ? now : null,
+      decidedBy: publish && !policy ? userId : null,
+      submittedAt: publish ? now : null,
+      decidedAt: publish ? now : null,
     },
   })
   const claim = await tx.paper_claims.create({
@@ -69,10 +92,11 @@ export const ensureBibliographyClaim = async (
       reviewCaseId: review.id,
       submittedBy: userId,
       submissionId: submission.id,
+      fullTextRestricted: Boolean(policy),
     },
   })
   await tx.paper_submissions.update({ where: { id: submission.id }, data: { claimId } })
-  if (reviewRequired && fastify) {
+  if (submit && fastify) {
     await submitReviewCase(fastify, tx, {
       caseId: review.id,
       actorId: userId,
@@ -85,14 +109,16 @@ export const ensureBibliographyClaim = async (
         caseId: review.id,
         institutionId,
         actorId: userId,
-        action: 'auto_approved',
+        action: publish ? 'auto_approved' : collected ? 'policy_collected' : 'policy_held',
         from_status: 'draft',
-        to_status: 'approved',
+        to_status: publish ? 'approved' : 'draft',
         versionId: submission.id,
-        notes: 'New claim approved by the self-hosted import policy.',
+        notes: policy
+          ? 'Source policy #' + policy.revision + ': ' + (issue ?? policy.mode)
+          : 'New claim approved by the self-hosted import policy.',
       },
     })
   }
   await enqueuePaperIndex(tx, paperId)
-  return { claim, created: true, reviewPending: Boolean(reviewRequired) }
+  return { claim, created: true, reviewPending: Boolean(submit) }
 }

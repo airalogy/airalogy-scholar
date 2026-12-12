@@ -58,6 +58,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import type { UserInstitutionIdentifier, UserInstitutionIdentity, UserInstitutionMembershipItem } from '@/api/users'
 
 const props = defineProps<{
@@ -65,9 +66,10 @@ const props = defineProps<{
   memberships: UserInstitutionMembershipItem[]
 }>()
 const { t } = useI18n()
+const site = useSiteInstitution()
 const membership = computed(() => props.identity
   ? props.memberships.find(item => item.id === props.identity?.institutionId)
-  : props.memberships[0])
+  : site.match(props.memberships))
 const institutionName = computed(() => props.identity?.institutionName ?? membership.value?.name)
 const roleLabel = computed(() => {
   const role = membership.value?.role

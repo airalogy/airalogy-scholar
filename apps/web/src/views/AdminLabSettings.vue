@@ -17,10 +17,6 @@
       <template v-else-if="lab">
         <section class="stats-grid">
           <div class="stat-card">
-            <div class="stat-label">{{ $t('adminLabSettings.institutionLabel') }}</div>
-            <div class="stat-value stat-value--small">{{ lab.institutionName || $t('adminLabSettings.noInstitution') }}</div>
-          </div>
-          <div class="stat-card">
             <div class="stat-label">{{ $t('adminLabSettings.scholarCountLabel') }}</div>
             <div class="stat-value">{{ lab.scholarCount }}</div>
           </div>
@@ -480,10 +476,6 @@ watch(
   font-size: 30px
   font-weight: 700
   color: #0f2f57
-
-.stat-value--small
-  font-size: 18px
-  line-height: 1.4
 
 .admin-panel
   padding: 24px

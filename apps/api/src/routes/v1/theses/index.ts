@@ -4,6 +4,7 @@ import {
   DegreeThesisFacetsResponseSchema,
   DegreeThesisListQuerySchema,
   DegreeThesisListResponseSchema,
+  DegreeThesisManagementSummarySchema,
   DegreeThesisParamsSchema,
   DegreeThesisRecordCodeParamsSchema,
   DegreeThesisResponseSchema,
@@ -24,6 +25,7 @@ import {
   updateDegreeThesis,
 } from './service'
 import { thesisImportRoutes } from './import-routes'
+import { getThesisManagementSummary } from './management-summary'
 import { assertFeatureEnabled } from '../../../utils/deployment'
 import { resolveOptionalAccessTokenUserId } from '../../../utils/auth'
 
@@ -60,6 +62,20 @@ const degreeThesisRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
       },
     },
     async (request) => listMyDegreeTheses(fastify, request.user.userId),
+  )
+
+  fastify.get(
+    '/management-summary',
+    {
+      schema: {
+        tags: ['degree-theses-v1'],
+        response: { 200: DegreeThesisManagementSummarySchema },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      return getThesisManagementSummary(fastify, request.user.userId)
+    },
   )
 
   fastify.get(
