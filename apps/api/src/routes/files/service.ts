@@ -28,6 +28,7 @@ const TEN_MINUTES_IN_MS = 10 * 60 * 1000
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000
 
 interface UploadOssFileOptions {
+  attachInTransaction?: (tx: Prisma.TransactionClient, id: string) => Promise<void>
   purpose: 'paper' | 'thesis' | 'avatar'
   institutionId?: string | null
 }
@@ -59,11 +60,16 @@ const isSupportedImageBuffer = (buffer: Buffer): boolean => {
 
 const resolveUploadPolicy = async (
   fastify: FastifyInstance,
-  userId: string,
+  userId: string | null,
   fileBuffer: Buffer,
   mimeType: string,
   options: UploadOssFileOptions,
 ): Promise<{ prefix: string; securityProfile: string; institutionId: string | null }> => {
+  // Null ownership is reserved for the credential-only thesis endpoint. The file
+  // and the restricted draft must be attached in the same transaction.
+  if (!userId && (options.purpose !== 'thesis' || !options.attachInTransaction)) {
+    throw fastify.httpErrors.forbidden('An institutional draft attachment is required')
+  }
   if (fileBuffer.length === 0) {
     throw fastify.httpErrors.badRequest('Uploaded file is empty')
   }
@@ -74,9 +80,11 @@ const resolveUploadPolicy = async (
       throw fastify.httpErrors.badRequest('A valid institution_id is required for document uploads')
     }
     await assertConfiguredInstitutionId(fastify, institutionId)
-    const access = await getInstitutionAccessById(fastify, userId, institutionId)
-    if (access.platform_role !== 'platform_admin' && access.institution_role === null) {
-      throw fastify.httpErrors.forbidden('You can only upload documents for your institution')
+    if (userId) {
+      const access = await getInstitutionAccessById(fastify, userId, institutionId)
+      if (access.platform_role !== 'platform_admin' && access.institution_role === null) {
+        throw fastify.httpErrors.forbidden('You can only upload documents for your institution')
+      }
     }
     if (fileBuffer.length > PAPER_UPLOAD_LIMIT) {
       throw fastify.httpErrors.payloadTooLarge('Document files must not exceed 25 MB')
@@ -109,15 +117,17 @@ const resolveUploadPolicy = async (
 const assertWithinStorageQuota = async (
   fastify: FastifyInstance,
   client: Pick<Prisma.TransactionClient, 'oss_files'>,
-  userId: string,
+  userId: string | null,
   incomingSize: number,
+  institutionId: string | null,
 ): Promise<void> => {
+  const where = userId ? { userId } : { userId: null, institutionId, prefix: 'scholar/theses' }
   const [totals, count] = await Promise.all([
     client.oss_files.aggregate({
-      where: { userId },
+      where,
       _sum: { file_size: true },
     }),
-    client.oss_files.count({ where: { userId } }),
+    client.oss_files.count({ where }),
   ])
 
   if (
@@ -400,7 +410,7 @@ export async function uploadOssFile(
   fileBuffer: Buffer,
   filename: string,
   mimeType: string,
-  userId: string,
+  userId: string | null,
   options: UploadOssFileOptions,
 ) {
   const policy = await resolveUploadPolicy(fastify, userId, fileBuffer, mimeType, options)
@@ -417,9 +427,9 @@ export async function uploadOssFile(
   let ossFile
   try {
     ossFile = await fastify.prisma.$transaction(async (tx) => {
-      await lockMutationScope(tx, 'upload', userId)
-      await assertWithinStorageQuota(fastify, tx, userId, fileBuffer.length)
-      return tx.oss_files.create({
+      await lockMutationScope(tx, 'upload', userId ?? 'integration:' + policy.institutionId)
+      await assertWithinStorageQuota(fastify, tx, userId, fileBuffer.length, policy.institutionId)
+      const file = await tx.oss_files.create({
         data: {
           id,
           original_name: filename,
@@ -435,6 +445,8 @@ export async function uploadOssFile(
           watermark_enabled: watermarkEnabled,
         },
       })
+      await options.attachInTransaction?.(tx, id)
+      return file
     })
   } catch (error) {
     await fastify.oss.delete(ossKey).catch((cleanupError) => {
@@ -443,9 +455,11 @@ export async function uploadOssFile(
     throw error
   }
 
-  const signatureUrl = isProtectedSecurityProfile(ossFile.security_profile)
-    ? buildProtectedUrls(fastify, ossFile.id, userId).previewUrl
-    : fastify.oss.getSignedUrl(ossKey)
+  const signatureUrl = !userId
+    ? ''
+    : isProtectedSecurityProfile(ossFile.security_profile)
+      ? buildProtectedUrls(fastify, ossFile.id, userId).previewUrl
+      : fastify.oss.getSignedUrl(ossKey)
 
   return {
     id: ossFile.id,

@@ -155,6 +155,14 @@ export const createInstitutionApiCredential = async (
       : !!body.reporting
   )
     throw fastify.httpErrors.badRequest('Reporting requires its own credential and configuration')
+  if (scopes.includes('theses:import')) {
+    if (scopes.length !== 1)
+      throw fastify.httpErrors.badRequest('Thesis draft imports require a dedicated credential')
+    if ((await getConfiguredInstitution(fastify)).id !== institution.id)
+      throw fastify.httpErrors.notFound('Institution not found')
+    if (!fastify.deployment.features.degreeTheses)
+      throw fastify.httpErrors.badRequest('Degree theses are not enabled')
+  }
   if (scopes.includes('claims:suggest') && scopes.length !== 1)
     throw fastify.httpErrors.badRequest('Candidate suggestions require a dedicated credential')
   if (scopes.includes('directory:sync')) {
@@ -227,6 +235,31 @@ export const createInstitutionApiCredential = async (
         })
       }
     }
+    if (reporting?.thesisCredentialId) {
+      const linked = await tx.institution_api_credentials.findFirst({
+        where: {
+          id: reporting.thesisCredentialId,
+          institutionId: institution.id,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          scopes: { equals: ['theses:import'] },
+        },
+        select: {
+          connectorThesis: {
+            select: { credentialId: true, reporter: { select: { revokedAt: true } } },
+          },
+        },
+      })
+      if (!linked) throw fastify.httpErrors.badRequest('Thesis credential is not eligible')
+      if (linked.connectorThesis) {
+        if (!linked.connectorThesis.reporter.revokedAt)
+          throw fastify.httpErrors.conflict('Thesis credential already linked to an adapter')
+        await tx.institution_connector_reports.update({
+          where: { credentialId: linked.connectorThesis.credentialId },
+          data: { thesisCredentialId: null },
+        })
+      }
+    }
     return tx.institution_api_credentials.create({
       data: {
         institutionId: institution.id,
@@ -240,6 +273,9 @@ export const createInstitutionApiCredential = async (
               connectorReport: {
                 create: {
                   expectedHours: reporting.expectedHours,
+                  ...(reporting.thesisCredentialId
+                    ? { thesis: { connect: { id: reporting.thesisCredentialId } } }
+                    : {}),
                   ...(reporting.directoryCredentialId
                     ? { directory: { connect: { id: reporting.directoryCredentialId } } }
                     : {}),

@@ -1,6 +1,8 @@
 # Integration Overview
 
-Scholar supports two institution data import paths. Both call the same JSON import service, so validation, idempotency, review, and auditing behave consistently.
+Start with the [adapter capability checklist](/en/integration/adapter-capabilities) to choose an API by data type and confirm permissions, previews, end states and minimum releases. Health reporting and business imports are authorized separately.
+
+For bulk paper and scholar content imports, both paths below call the corresponding JSON import service. Personnel synchronization has its own directory source and batch protocol.
 
 | Scenario | Recommended path | Identity | Intended user |
 | --- | --- | --- | --- |

@@ -78,7 +78,7 @@ curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university
   -d '{"item_ids":["ITEM_ID"],"acknowledge_warnings":true}'
 ```
 
-Omit `item_ids` to confirm all eligible rows. Acknowledge warnings only after inspecting them. Self-hosted instances apply confirmed valid rows; an Airalogy Managed tenant queues them for platform review. The review request uses `decision: "approve" | "reject"`, nonempty `notes`, and optionally `item_ids` and `acknowledge_warnings`. System credentials cannot review.
+Omit `item_ids` to confirm all eligible rows. Acknowledge warnings only after inspecting them. Self-hosted instances without governed paper review apply confirmed valid rows directly. Airalogy Managed deployments and self-hosted institutions with governed paper review queue them for review. The review request uses `decision: "approve" | "reject"`, nonempty `notes`, and optionally `item_ids` and `acknowledge_warnings`. System credentials cannot review.
 
 New managed claims still go through the institution's content review before publication. Existing claims keep their files, submitter, scope and review decisions in both modes. A metadata update never implicitly re-approves rejected content.
 

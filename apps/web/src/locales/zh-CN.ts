@@ -1,3 +1,4 @@
+import initialImport from './initial-import-zh-CN'
 import connectors from './connectors-zh-CN'
 import roster from './roster-zh-CN'
 import outputs from './outputs-zh-CN'
@@ -7,6 +8,7 @@ import administrators from './administrators-zh-CN'
 
 const zhCN = {
   connectors,
+  initialImport,
   roster,
   memberDesk: {
     navigation: '页面导航', sections: '工作台分区', members: '成员名单', identity: '身份核验',
@@ -1005,6 +1007,7 @@ const zhCN = {
       cancelled: '已取消',
     },
     actions: {
+      draft_imported: '通过机构接口自动导入（受限草稿）',
       draft_created: '创建草稿',
       draft_saved: '保存新版本',
       submitted: '提交审核',
@@ -1019,6 +1022,11 @@ const zhCN = {
     adminSubtitle: '学位论文与普通论文共用审核流程、权限解析和全量操作记录。',
     backToAdmin: '返回管理台',
     reviewQueue: '待审队列',
+    importedDrafts: '接口导入草稿',
+    importedHint: '草稿尚未送审，也未公开。核对信息后可手动送审。',
+    importedEmpty: '没有符合条件的导入草稿',
+    selectDraft: '选择一篇草稿，核对来源和论文信息',
+    checkDraft: '核对与编辑',
     reviewQueueHint: '只显示当前账号可处理的内容。',
     reviewSearch: '搜索论文编号、题目、作者或学号',
     reviewQueueEmpty: '当前没有待审学位论文',

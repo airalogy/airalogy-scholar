@@ -84,6 +84,12 @@ it('starts with status-only access, explains freshness, and keeps its secret mas
   await settle()
   expect(host.textContent).not.toContain('fixture-only-secret')
   expect(host.querySelector('.status-active')).not.toBeNull()
+  const next = host.querySelector('aside')!
+  expect(document.activeElement).toBe(next)
+  expect(next.querySelector('a')?.getAttribute('href')).toContain('?tab=integrations')
+  next.querySelector('button')!.click()
+  await settle()
+  expect(host.querySelector('aside')).toBeNull()
   expect(document.activeElement).toBe(host.querySelector('input[id$="-name"]'))
 })
 it('switches to directory with only enabled sources and submits only its bound permission', async () => {

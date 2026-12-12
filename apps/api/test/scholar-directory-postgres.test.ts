@@ -11,10 +11,12 @@ import sensible from '@fastify/sensible'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient, type Prisma } from '../prisma/generated/client'
 import jwtPlugin from '../src/plugins/global/jwt'
+import { exchangeIntegrationToken } from '../src/routes/auth/service.integration'
 import { getScholar } from '../src/routes/scholars/service'
 import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
 import institutionRoutes from '../src/routes/institutions'
 import v1Institutions from '../src/routes/v1/institutions'
+import thesisRoutes from '../src/routes/v1/theses'
 import directoryRoutes from '../src/routes/v1/scholars'
 import type { ScholarDirectoryData } from '../src/routes/v1/scholars/schema.directory'
 import type { DeploymentRuntimeConfig } from '../src/utils/deployment'
@@ -271,11 +273,13 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     app.decorate('deployment', {
       institution: { slug: institution.slug },
       contentAccess: 'public',
+      features: { degreeTheses: true },
     } as DeploymentRuntimeConfig)
     app.decorate('config', {
       JWT_SECRET: randomBytes(48).toString('hex'),
     } as FastifyInstance['config'])
     await app.register(jwtPlugin)
+    await app.register(thesisRoutes, { prefix: '/v1/theses' })
     await app.register(directoryRoutes, { prefix: '/v1/scholars' })
     await app.register(institutionRoutes, { prefix: '/institutions' })
     await app.register(v1Institutions, { prefix: '/v1/institutions' })
@@ -628,7 +632,11 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     const create = (
       user: string,
       scopes: string[],
-      reporting?: { expectedHours: number; directoryCredentialId?: string },
+      reporting?: {
+        expectedHours: number
+        directoryCredentialId?: string
+        thesisCredentialId?: string
+      },
     ) =>
       app.inject({
         method: 'POST',
@@ -640,7 +648,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       expectedHours: 2,
     })
     assert.equal(noMixed.statusCode, 400, noMixed.body)
-    assert.equal((await create(owner, ['theses:import'])).statusCode, 400)
+    assert.equal((await create(owner, ['theses:import', 'integrations:report'])).statusCode, 400)
     assert.equal(
       (await create(admin, ['integrations:report'], { expectedHours: 2 })).statusCode,
       403,
@@ -659,7 +667,11 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       },
     })
     assert.equal(dir.statusCode, 200, dir.body)
+    const thesisWriter = await create(owner, ['theses:import'])
+    assert.equal(thesisWriter.statusCode, 200, thesisWriter.body)
+    const writerId = thesisWriter.json().data.credential.id
     const created = await create(owner, ['integrations:report'], {
+      thesisCredentialId: writerId,
       expectedHours: 2,
       directoryCredentialId: dir.json().data.credential.id,
     })
@@ -744,13 +756,191 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     const listed = await list(admin)
     const row = listed.json().data.items[0]
     assert.deepEqual(row.items, payload.items)
-    assert.equal(row.theses, null)
+    assert.deepEqual(row.theses, { lastDraftAt: null, draftsCreated: 0 })
+    assert.deepEqual(row.coverage, [])
     assert.deepEqual(row.directory, { latest: null, preview: null, applied: null })
     assert.equal(listed.body.includes(clientSecret), false)
     assert.equal(listed.body.includes(credential.clientId), false)
     assert.equal(listed.body.includes('secretHash'), false)
     const count = await prisma.institution_directory_runs.count({ where: { institutionId } })
     assert.equal(count, 0)
+    const batchKey = 'e'.repeat(64)
+    const observedAt = new Date(Date.now() - 60000).toISOString()
+    const progressPayload = {
+      ...payload,
+      schemaVersion: 2,
+      policy: {},
+      checkedAt: new Date(Date.now() + 1200).toISOString(),
+      snapshots: [{ kind: 'theses', batchKey, observedAt, total: 2, held: 0, omitted: 0 }],
+    }
+    const sendReport = (data: typeof progressPayload) =>
+      app.inject({ method: 'PUT', url: endpoint, headers: reporter, payload: data })
+    assert.equal(
+      (
+        await sendReport({
+          ...progressPayload,
+          snapshots: [{ ...progressPayload.snapshots[0]!, held: 3 }],
+        })
+      ).statusCode,
+      400,
+    )
+    assert.equal(
+      (
+        await sendReport({
+          ...progressPayload,
+          snapshots: [...progressPayload.snapshots, ...progressPayload.snapshots],
+        })
+      ).statusCode,
+      400,
+    )
+    const progressAck = await sendReport(progressPayload)
+    assert.equal(progressAck.statusCode, 200, progressAck.body)
+    const snapshot = async () => (await list(admin)).json().data.items[0].coverage[0]
+    assert.equal((await snapshot()).state, 'not_started')
+    const token = await exchangeIntegrationToken(
+      app,
+      { protocol: 'https', ip: '127.0.0.1' } as import('fastify').FastifyRequest,
+      {
+        client_id: thesisWriter.json().data.credential.clientId,
+        client_secret: thesisWriter.json().data.clientSecret,
+      },
+    )
+    assert.equal(token.scope, 'theses:import')
+    assert.notEqual(app.jwt.decode<{ userId: string }>(token.access_token)?.userId, owner)
+    const writer = { authorization: 'Bearer ' + token.access_token }
+    const thesis = {
+      institution_reference: 'test-ref-001',
+      title: 'Synthetic thesis',
+      author_name: 'Test Author',
+      training_unit: 'College',
+      major: 'Subject',
+      degree_category: 'Master',
+      award_year: 2026,
+      advisors: [],
+      keywords: [],
+      language: 'en',
+    }
+    const draft = (h: typeof writer, body: typeof thesis, key = batchKey) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/theses/import-draft?batchKey=' + key,
+        headers: h,
+        payload: body,
+      })
+    assert.equal((await draft(reporter, thesis)).statusCode, 403)
+    assert.equal((await draft(headers(owner), thesis)).statusCode, 403)
+    const firstDraft = await draft(writer, thesis)
+    assert.equal(firstDraft.statusCode, 200, firstDraft.body)
+    assert.equal(firstDraft.json().data.created, true)
+    assert.equal((await draft(writer, thesis)).json().data.created, false)
+    assert.equal((await draft(writer, { ...thesis, title: 'Changed' })).statusCode, 409)
+    assert.equal((await snapshot()).verified, 1)
+    assert.equal((await snapshot()).state, 'partial')
+    const second = { ...thesis, institution_reference: 'test-ref-002' }
+    assert.equal((await draft(writer, second, 'f'.repeat(64))).statusCode, 200)
+    assert.equal((await snapshot()).verified, 1)
+    assert.equal((await draft(writer, second)).json().data.created, false)
+    assert.equal((await snapshot()).state, 'complete')
+    const stored = await prisma.degree_theses.findUniqueOrThrow({
+      where: { id: firstDraft.json().data.id },
+      include: { current_version: true, review_case: true },
+    })
+    assert.equal(stored.current_version?.visibility, 'restricted')
+    assert.equal(stored.review_case.status, 'draft')
+    assert.equal(stored.submittedBy, null)
+    assert.equal(stored.review_case.submittedBy, null)
+    assert.equal(stored.current_version?.createdBy, null)
+    assert.equal(stored.importCredentialId, writerId)
+    assert.equal(stored.publishedVersionId, null)
+    const inbox = (user: string) =>
+      app.inject({
+        url: '/v1/theses/review-queue?queue=imported',
+        headers: headers(user),
+      })
+    for (const user of [reader, external]) assert.equal((await inbox(user)).statusCode, 403)
+    const queue = await inbox(admin)
+    assert.equal(queue.statusCode, 200, queue.body)
+    assert.equal(queue.json().data.total, 2)
+    const history = queue.json().data.items[0].review_history
+    assert.equal(history.length, 1)
+    assert.equal(history[0].actor_id, null)
+    assert.equal(history[0].actor_name, 'Example adapter')
+    assert.equal(history[0].action, 'draft_imported')
+    assert.equal(history[0].notes, null)
+    assert.equal(
+      (await app.inject({ url: '/v1/theses/mine', headers: headers(owner) })).json().data.total,
+      0,
+    )
+    const resource = '/v1/theses/' + stored.id
+    assert.equal(
+      (await app.inject({ method: 'POST', url: resource + '/submit', headers: writer })).statusCode,
+      403,
+    )
+    assert.equal(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: resource,
+          headers: headers(admin),
+          payload: { ...thesis, institution_reference: 'changed', visibility: 'restricted' },
+        })
+      ).statusCode,
+      409,
+    )
+    const submitted = await app.inject({
+      method: 'POST',
+      url: resource + '/submit',
+      headers: headers(admin),
+    })
+    assert.equal(submitted.statusCode, 200, submitted.body)
+    assert.equal(submitted.json().data.submitted_by, admin)
+    assert.equal(submitted.json().data.status, 'pending_review')
+    assert.equal((await inbox(admin)).json().data.total, 1)
+    assert.equal((await draft(writer, thesis)).json().data.created, false)
+    assert.equal(
+      (await prisma.content_review_cases.findUniqueOrThrow({ where: { id: stored.reviewCaseId } }))
+        .submittedBy,
+      admin,
+    )
+    const dirKey = 'd'.repeat(64)
+    const stage = await prisma.institution_directory_runs.create({
+      data: {
+        institutionId,
+        sourceId: source.id,
+        credentialId: dir.json().data.credential.id,
+        sequence: 100,
+        mode: 'incremental',
+        idempotencyKey: 'snapshot:' + dirKey,
+        expectedPages: 1,
+        expectedRows: 8,
+        status: 'validated',
+      },
+    })
+    const dirReport = {
+      ...progressPayload,
+      checkedAt: new Date(Date.now() + 4000).toISOString(),
+      snapshots: [
+        { kind: 'directory', batchKey: dirKey, observedAt, total: 10, held: 1, omitted: 1 },
+      ],
+    }
+    assert.equal((await sendReport(dirReport)).statusCode, 200)
+    assert.equal((await snapshot()).pending, 0)
+    assert.equal((await snapshot()).state, 'preview_only')
+    assert.equal((await snapshot()).runId, stage.id)
+    await assert.rejects(
+      prisma.institution_directory_runs.update({
+        where: { id: stage.id },
+        data: { status: 'applied', appliedAt: new Date() },
+      }),
+      /writer grant/,
+    )
+    assert.equal((await snapshot()).verified, 0)
+    const changed = {
+      ...dirReport,
+      checkedAt: new Date(Date.now() + 10000).toISOString(),
+      snapshots: [{ ...dirReport.snapshots[0]!, total: 11 }],
+    }
+    assert.equal((await sendReport(changed)).statusCode, 409)
     const revoke = await app.inject({
       method: 'DELETE',
       url: credentials + '/' + credential.id,

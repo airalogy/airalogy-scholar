@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { readCoverage } from './coverage'
 import { readEvidence } from './evidence'
 import { Check } from 'typebox/value'
 import { isDeepStrictEqual } from 'node:util'
@@ -15,10 +16,32 @@ export const saveReport = async (
   const checkedAt = new Date(report.checkedAt)
   if (
     !Number.isFinite(+checkedAt) ||
+    (report.schemaVersion === 2 &&
+      report.sourceRevisions &&
+      (new Set(report.sourceRevisions.map((i) => i.kind)).size !== report.sourceRevisions.length ||
+        report.sourceRevisions.some(
+          (i) =>
+            !Number.isFinite(Date.parse(i.observedAt)) ||
+            Date.parse(i.observedAt) > +checkedAt ||
+            !report.items.some((f) => f.kind === i.kind),
+        ))) ||
+    (report.schemaVersion === 2 &&
+      report.preparationIssue &&
+      (Date.parse(report.preparationIssue.at) > +checkedAt || !!report.snapshots?.length)) ||
     +checkedAt > Date.now() + 60000 ||
     (report.schemaVersion === 2 &&
       report.policy.nextCheckAt != null &&
       !(Date.parse(report.policy.nextCheckAt) > +checkedAt)) ||
+    (report.schemaVersion === 2 &&
+      report.snapshots &&
+      (new Set(report.snapshots.map((s) => s.kind)).size !== report.snapshots.length ||
+        report.snapshots.some(
+          (s) =>
+            !Number.isFinite(Date.parse(s.observedAt)) ||
+            Date.parse(s.observedAt) > +checkedAt ||
+            s.held + s.omitted > s.total ||
+            !report.items.some((i) => i.kind === s.kind),
+        ))) ||
     new Set(report.items.map((i) => i.key)).size !== report.items.length ||
     report.items.some((i) => !i.name.trim() || ('sourceTotal' in i && i.result !== 'readable'))
   )
@@ -28,6 +51,13 @@ export const saveReport = async (
     adapterVersion: report.adapterVersion,
     checkedAt: checkedAt.toISOString(),
     ...(report.schemaVersion === 2 ? { policy: report.policy } : {}),
+    ...(report.schemaVersion === 2 && report.snapshots ? { snapshots: report.snapshots } : {}),
+    ...(report.schemaVersion === 2 && report.preparationIssue
+      ? { preparationIssue: report.preparationIssue }
+      : {}),
+    ...(report.schemaVersion === 2 && report.sourceRevisions
+      ? { sourceRevisions: report.sourceRevisions }
+      : {}),
     items: report.items
       .map((i) => ({ ...i, name: i.name.trim() }))
       .sort((a, b) => a.key.localeCompare(b.key)),
@@ -48,6 +78,28 @@ export const saveReport = async (
     })
     if (!binding)
       throw app.httpErrors.forbidden('Reporting credential is not bound to this adapter')
+    const old = binding.snapshot
+    if (
+      report.schemaVersion === 2 &&
+      report.snapshots &&
+      Check(reportSchema, old) &&
+      old.schemaVersion === 2
+    ) {
+      for (const current of report.snapshots) {
+        const prev = old.snapshots?.find((s) => s.kind === current.kind)
+        if (
+          prev &&
+          (Date.parse(prev.observedAt) > Date.parse(current.observedAt) ||
+            (prev.batchKey === current.batchKey &&
+              (prev.sourceRevision !== current.sourceRevision ||
+                prev.total !== current.total ||
+                prev.held !== current.held ||
+                prev.omitted !== current.omitted)))
+        ) {
+          throw app.httpErrors.conflict('Snapshot identity or counts conflict with prior report')
+        }
+      }
+    }
     if (binding.checkedAt && +binding.checkedAt >= +checkedAt) {
       const old = binding.snapshot
       if (
@@ -88,6 +140,21 @@ export const listConnectors = async (
     bindings.flatMap((b) => (b.directoryCredentialId ? [b.directoryCredentialId] : [])),
     bindings.flatMap((b) => (b.thesisCredentialId ? [b.thesisCredentialId] : [])),
   )
+  const coverage = await readCoverage(
+    app,
+    institutionId,
+    bindings.flatMap((b) => {
+      const s = b.snapshot
+      return Check(reportSchema, s) && s.schemaVersion === 2
+        ? (s.snapshots ?? []).map((snapshot) => ({
+            key: b.credentialId + ':' + snapshot.kind,
+            snapshot,
+            credential:
+              snapshot.kind === 'directory' ? b.directoryCredentialId : b.thesisCredentialId,
+          }))
+        : []
+    }),
+  )
   const items = bindings.map((b) => {
     const snapshot = Check(reportSchema, b.snapshot) ? b.snapshot : null
     const cred = b.reporter
@@ -106,7 +173,16 @@ export const listConnectors = async (
         ? new Date(+b.checkedAt + b.expectedHours * 3600000).toISOString()
         : null,
       adapterVersion: snapshot?.adapterVersion ?? null,
+      ...(snapshot?.schemaVersion === 2 && snapshot.preparationIssue
+        ? { preparationIssue: snapshot.preparationIssue }
+        : {}),
+      ...(snapshot?.schemaVersion === 2 && snapshot.sourceRevisions
+        ? { sourceRevisions: snapshot.sourceRevisions }
+        : {}),
       items: snapshot?.items ?? [],
+      coverage: ['directory', 'theses'].flatMap(
+        (kind) => coverage.get(b.credentialId + ':' + kind) ?? [],
+      ),
       ...(snapshot?.schemaVersion === 2 ? { policy: snapshot.policy } : {}),
       ...(((snapshot?.schemaVersion === 2 && snapshot.policy.managedHealthChecks) ||
         b.controlEnabled) &&

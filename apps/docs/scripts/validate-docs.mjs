@@ -23,6 +23,7 @@ const collectMarkdown = async (directory) => {
 const requiredPairs = [
   'index.md',
   'integration/index.md',
+  'integration/adapter-capabilities.md',
   'integration/authentication.md',
   'integration/bulk-import.md',
   'integration/personnel-sync.md',

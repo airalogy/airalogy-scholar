@@ -23,6 +23,7 @@ const zhSidebar: DefaultTheme.Sidebar = [
   {
     text: '系统接入',
     items: [
+      { text: '适配器能力清单', link: '/zh/integration/adapter-capabilities' },
       { text: '鉴权与权限', link: '/zh/integration/authentication' },
       { text: '批量导入 API', link: '/zh/integration/bulk-import' },
       { text: '人员同步接口规范', link: '/zh/integration/personnel-sync' },
@@ -57,6 +58,7 @@ const enSidebar: DefaultTheme.Sidebar = [
   {
     text: 'System Integration',
     items: [
+      { text: 'Adapter Capability Checklist', link: '/en/integration/adapter-capabilities' },
       { text: 'Authentication and Access', link: '/en/integration/authentication' },
       { text: 'Bulk Import API', link: '/en/integration/bulk-import' },
       { text: 'Personnel Synchronization', link: '/en/integration/personnel-sync' },

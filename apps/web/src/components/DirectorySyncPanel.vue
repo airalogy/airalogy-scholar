@@ -118,6 +118,7 @@
       </section>
       <section v-if="state.sources.length" class="ws-card">
         <h3>{{ $t('governance.importDirectory') }}</h3>
+        <p>{{ $t('initialImport.previewOnly') }}</p>
         <form @submit.prevent="preview">
           <label
             >{{ $t('governance.sourceName')
@@ -144,8 +145,9 @@
         </form>
       </section>
       <p v-if="busy && !loading" role="status">{{ $t('governance.working') }}</p>
-      <section class="ws-card">
+      <section class="ws-card import-history">
         <h3>{{ $t('workspace.recent') }}</h3>
+        <p v-if="initialRun && !state.runs.some(r => r.id === initialRun)" role="status">{{ $t('initialImport.batchMissing') }}</p>
         <p v-if="!state.runs.length" class="ws-note">{{ $t('workspace.noRuns') }}</p>
         <div v-else class="table-scroll">
           <table>
@@ -158,17 +160,17 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="run in state.runs" :key="run.id">
-                <td>{{ run.sequence }} / {{ run.expectedRows }}<p class="ws-note">{{ sourceName(run.sourceId) }}</p></td>
-                <td>
+              <tr v-for="run in state.runs" :key="run.id" :ref="el => markTarget(el, run.id)" :class="{ 'target-run': run.id === targetRun }" tabindex="-1">
+                <td :data-label="$t('governance.sequence')">{{ run.sequence }} / {{ run.expectedRows }}<p class="ws-note">{{ sourceName(run.sourceId) }}</p></td>
+                <td :data-label="$t('governance.state')">
                   {{ statusLabel(run.status) }}
                   <p v-if="['validated', 'needs_confirmation'].includes(run.status) && !canApply(run)" class="ws-note">{{ $t('personnel.restage') }}</p>
                   <p v-if="run.error">{{ run.error }}</p>
                 </td>
-                <td>
+                <td :data-label="$t('governance.changeCounts')">
                   {{ run.createdCount }} / {{ run.updatedCount }} / {{ run.deactivatedCount }}
                 </td>
-                <td>
+                <td class="batch-actions">
                   <button :disabled="busy" @click="inspectRun(run)">
                     {{ $t('governance.rowDetails') }}</button
                   ><button v-if="canApply(run)" :disabled="busy" @click="selectApply(run)">
@@ -208,7 +210,9 @@
             {{ $t('governance.more') }}
           </button>
         </section>
-        <form v-if="applying" class="confirmation" @submit.prevent="apply">
+        <form v-if="applying" ref="confirmationForm" tabindex="-1" class="confirmation" @submit.prevent="apply">
+          <h4>{{ $t('initialImport.batchHeading', { sequence: applying.sequence, source: sourceName(applying.sourceId) }) }}</h4>
+          <p>{{ $t('initialImport.batchCounts', { rows: applying.expectedRows, created: applying.createdCount, updated: applying.updatedCount, ended: applying.deactivatedCount }) }}</p>
           <p>{{ $t('governance.applyWarning', { count: applying.deactivatedCount }) }}</p>
           <p>
             {{
@@ -254,7 +258,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   governanceBase,
@@ -270,7 +274,16 @@ import IdentityPersonPicker from '@/components/IdentityPersonPicker.vue'
 import DirectoryWriterPanel from '@/components/DirectoryWriterPanel.vue'
 import type { IdentityPerson } from '@/api/identity'
 import { apiClient } from '@/api/client'
-const props = defineProps<{ slug: string }>()
+const props = defineProps<{ slug: string; initialRun?: string }>()
+const stagedId = ref('')
+const targetRun = computed(() => stagedId.value || props.initialRun)
+const confirmationForm = ref<HTMLElement | null>(null)
+let focusedRun = ''
+const markTarget = (el: unknown, id: string): void => {
+  if (!(el instanceof HTMLElement) || targetRun.value !== id || focusedRun === id) return
+  focusedRun = id
+  void nextTick(() => el.focus())
+}
 const { t, te } = useI18n()
 const state = ref<DirectoryState | null>(null)
 const error = ref('')
@@ -433,12 +446,14 @@ const preview = async (): Promise<void> =>
     if (file.value.size > 30 * 1024 * 1024) throw new Error(t('governance.fileTooLarge'))
     const rows: unknown = JSON.parse(await file.value.text())
     if (!Array.isArray(rows) || rows.length > 100000) throw new Error(t('governance.invalidJson'))
-    await stageDirectorySnapshot(props.slug, chosen, rows, mode.value, controller.signal)
+    const result = await stageDirectorySnapshot(props.slug, chosen, rows, mode.value, controller.signal)
+    stagedId.value = result.id
   })
 const selectApply = (run: DirectoryRun): void => {
   applying.value = run
   applyNotes.value = ''
   confirmed.value = false
+  void nextTick(() => confirmationForm.value?.focus())
 }
 const apply = async (): Promise<void> =>
   perform(async () => {
@@ -463,3 +478,20 @@ onMounted(async () => {
 })
 onUnmounted(() => controller.abort())
 </script>
+<style scoped>
+.import-history { container: history / inline-size; }
+.confirmation { padding:14px 16px; border-radius:10px; }
+@container history (max-width: 510px) {
+  .table-scroll {overflow:visible}
+  table, tbody {display:block;width:100%}
+  thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  tbody {display:grid;gap:10px}
+  tbody tr {display:grid;gap:6px;padding:12px;border:1px solid var(--scholar-divider);border-radius:10px;}
+  tbody td {display:flex;align-items:baseline;gap:8px;border:0;padding:0;flex-wrap:wrap;overflow-wrap:anywhere}
+  tbody td[data-label]::before {content:attr(data-label);font-size:.8125rem;color:var(--scholar-text-2);min-width:6rem}
+  tbody td p {margin:0}
+  tbody .batch-actions {padding-top:6px;align-items:center}
+}
+.target-run { background: var(--scholar-primary-light, #eaf2fb); }
+.target-run:focus-visible, .confirmation:focus-visible {outline:2px solid var(--scholar-primary);outline-offset:-2px;}
+</style>

@@ -55,10 +55,10 @@ export const readEvidence = async (
       : [],
     thesisIds.length
       ? app.prisma.$queryRaw<DraftRow[]>`
-      SELECT split_part(notes, ':', 2) AS "credentialId",max("createdAt") AS "lastDraftAt",count(*)::int AS "draftsCreated"
+      SELECT "importCredentialId" AS "credentialId",max("createdAt") AS "lastDraftAt",count(*)::int AS "draftsCreated"
       FROM content_review_actions WHERE "institutionId"=${institutionId}::uuid AND action='draft_imported'
-      AND split_part(notes, ':', 1)='import-v1' AND split_part(notes, ':', 2)=ANY(${thesisIds}::text[])
-      GROUP BY split_part(notes, ':', 2)`
+      AND "importCredentialId"=ANY(${thesisIds}::uuid[])
+      GROUP BY "importCredentialId"`
       : [],
   ])
   const directory = new Map<string, History>(

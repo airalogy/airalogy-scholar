@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-12
+
+- A dedicated institutional credential can import restricted degree-thesis drafts. Retrying the same archive reference and content with the same credential does not create another draft. Enabling the feature, issuing a credential and importing data remain separate steps.
+- Imported drafts belong to the institution's integration, not the administrator who issued its credential. Content managers can inspect and submit them from thesis administration.
+- Data connections can reconcile a source snapshot with Scholar’s directory and thesis receipts. The new database index deduplicates thesis batch receipts; upgrading does not import data, publish theses or enable scheduled sync.
+
 ## [6.2.0] - 2026-12-09
 
 - The institution workspace groups member lookup, identity verification, permission handoff and pre-provisioning by task. Migration identifiers are distinguished from school-issued IDs in identity lookup.

@@ -52,7 +52,7 @@ export interface ContentReviewAction {
   to_status: string
   version_id: string | null
   notes: string | null
-  actor_id: string
+  actor_id: string | null
   actor_name: string
   step_order: number | null
   step_name: string | null
@@ -155,7 +155,7 @@ export const listMyDegreeTheses = async (): Promise<DegreeThesisList> => {
 }
 
 export const listDegreeThesisReviewQueue = async (
-  query: Pick<DegreeThesisListQuery, 'q' | 'institution_id' | 'limit' | 'offset'>,
+  query: Pick<DegreeThesisListQuery, 'q' | 'institution_id' | 'limit' | 'offset'> & { queue?: 'pending' | 'imported' },
 ): Promise<DegreeThesisList> => {
   const response = await apiClient.get<ApiEnvelope<DegreeThesisList>>(
     '/v1/theses/review-queue',

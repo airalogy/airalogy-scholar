@@ -41,6 +41,10 @@
           <small>{{ ui('linkHelp') }}</small>
           <small v-if="linkOptions.length === 1">{{ ui('noLinks') }}</small>
         </div>
+        <div v-if="features.degreeTheses" class="field">
+          <label :id="uid + '-theses-label'">{{ $t('initialImport.thesisLink') }}</label>
+          <a-select v-model="thesisId" :aria-labelledby="uid + '-theses-label'" :options="thesisOptions" :disabled="thesisOptions.length === 1" />
+        </div>
       </details>
     </template>
     <div v-else-if="mode === 'directory'" class="field">
@@ -74,6 +78,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { usePublicConfig } from '@/composables/usePublicConfig'
 import { loadDirectory, type DirectorySource } from '@/api/governance'
 import type { createInstitutionApiCredential, InstitutionApiCredential, InstitutionDetailResponse } from '@/api/institutions'
 
@@ -88,10 +93,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: [payload: Payload] }>()
 const { t } = useI18n()
-const ui = (key: string, args: Record<string, string> = {}): string => t('adminInstitutionContent.credentialSetup.' + key, args)
+const ui = (key: string, args: Record<string, string> = {}): string =>
+  t(({ theses:'initialImport.thesisCredential', thesesDesc:'initialImport.thesisCredentialDesc', thesesExample:'initialImport.thesisExample' } as Record<string,string>)[key] ?? ('adminInstitutionContent.credentialSetup.' + key), args)
 const uid = useId()
-const purposes = ['report', 'directory', 'imports','suggest'] as const
-const mode = ref<typeof purposes[number]>('report')
+const allPurposes = ['report', 'directory', 'theses', 'imports', 'suggest'] as const
+const { features } = usePublicConfig()
+const purposes = computed(() => allPurposes.filter(p => p !== 'theses' || features.value.degreeTheses))
+const mode = ref<typeof allPurposes[number]>('report')
 const importScopes = ['papers:import', 'scholars:import', 'imports:read'] as const
 const scopeLabels = { 'papers:import': 'papersImport', 'scholars:import': 'scholarsImport', 'imports:read': 'importsRead' }
 const chosenScopes = ref<Array<typeof importScopes[number]>>([...importScopes])
@@ -101,6 +109,10 @@ const focusName = (): void => nameInput.value?.focus()
 defineExpose({ focusName })
 const days = ref<number>(90)
 const hours = ref<number>(24)
+const thesisId = ref('')
+const thesisOptions = computed(() => [{label:t('connectors.none'),value:''},
+  ...props.credentials.filter(c => c.status === 'active' && c.scopes.length === 1 && c.scopes[0] === 'theses:import').map(c => ({label:c.name,value:c.id}))])
+watch(thesisOptions, options => { if (!options.some(o => o.value === thesisId.value)) thesisId.value = '' })
 const linkedId = ref('')
 const sourceId = ref('')
 const sources = ref<DirectorySource[]>([])
@@ -150,8 +162,11 @@ const submit = (): void => {
   const base = { name: name.value.trim(), expiresInDays: days.value }
   if (mode.value === 'report') {
     emit('submit', { ...base, scopes: ['integrations:report'], reporting: {
+      ...(thesisId.value && features.value.degreeTheses ? {thesisCredentialId: thesisId.value} : {}),
       expectedHours: hours.value, ...(linkedId.value ? { directoryCredentialId: linkedId.value } : {}),
     } })
+  } else if (mode.value === 'theses') {
+    if (features.value.degreeTheses) emit('submit', { ...base, scopes:['theses:import'] })
   } else if (mode.value === 'suggest') {
     emit('submit', { ...base, scopes:['claims:suggest'] })
   } else if (mode.value === 'directory') {

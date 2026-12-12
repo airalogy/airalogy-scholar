@@ -744,6 +744,8 @@ model institution_connector_reports {
 }
 
 model institution_api_credentials {
+  thesisImports      degree_theses[]
+  thesisActions      content_review_actions[]
   directoryWriters   institution_directory_writers[]
   connectorReport    institution_connector_reports?      @relation("connector_reporter")
   connectorDirectory institution_connector_reports?      @relation("connector_directory")
@@ -770,6 +772,7 @@ model institution_api_credentials {
   decisions          institution_data_import_decisions[]
 
   @@unique([id, directorySourceId, institutionId], map: "directory_credential_binding")
+  @@unique([id, institutionId], map: "thesis_credential_institution")
   @@index([institutionId])
   @@index([createdBy])
   @@index([expiresAt])
@@ -1724,7 +1727,7 @@ model content_review_cases {
   content_type       String                              @db.VarChar(32)
   subjectId          String                              @db.Uuid
   currentVersionId   String?                             @db.Uuid
-  submittedBy        String                              @db.Uuid
+  submittedBy        String?                             @db.Uuid
   reviewNodeId       String?                             @db.Uuid
   workflowId         String?                             @db.Uuid
   status             String                              @default("draft") @db.VarChar(32)
@@ -1736,7 +1739,7 @@ model content_review_cases {
   createdAt          DateTime                            @default(now()) @db.Timestamp(6)
   updatedAt          DateTime                            @default(now()) @db.Timestamp(6)
   institution        institutions                        @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "content_review_cases_institutionId_fkey")
-  submitted_by       users                               @relation("ContentReviewSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "content_review_cases_submittedBy_fkey")
+  submitted_by       users?                              @relation("ContentReviewSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "content_review_cases_submittedBy_fkey")
   decided_by         users?                              @relation("ContentReviewDecidedBy", fields: [decidedBy], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "content_review_cases_decidedBy_fkey")
   review_node        institution_org_nodes?              @relation(fields: [reviewNodeId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "content_review_cases_reviewNodeId_fkey")
   workflow           institution_review_workflows?       @relation(fields: [workflowId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "content_review_cases_workflowId_fkey")
@@ -1821,31 +1824,33 @@ model content_review_step_instances {
 }
 
 model content_review_actions {
-  actorName     String?                        @map("actor_name") @db.VarChar(200)
-  assigneeName  String?                        @map("assignee_name") @db.VarChar(200)
-  assigneeId    String?                        @map("assignee_id") @db.Uuid
-  roundNumber   Int?
-  taskId        String?                        @db.Uuid
-  task          content_review_tasks?          @relation(fields: [taskId], references: [id], onDelete: Restrict)
-  id            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  caseId        String                         @db.Uuid
-  institutionId String                         @db.Uuid
-  stepId        String?                        @db.Uuid
-  step_order    Int?
-  step_name     String?                        @db.VarChar(100)
-  actorId       String                         @db.Uuid
-  action        String                         @db.VarChar(32)
-  from_status   String?                        @db.VarChar(32)
-  to_status     String                         @db.VarChar(32)
-  versionId     String?                        @db.Uuid
-  notes         String?                        @db.VarChar
-  sourceIp      String?                        @db.VarChar(128)
-  userAgent     String?                        @db.VarChar(1000)
-  createdAt     DateTime                       @default(now()) @db.Timestamp(6)
-  review_case   content_review_cases           @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "content_review_actions_caseId_fkey")
-  institution   institutions                   @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "content_review_actions_institutionId_fkey")
-  step          content_review_step_instances? @relation(fields: [stepId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "content_review_actions_stepId_fkey")
-  actor         users                          @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "content_review_actions_actorId_fkey")
+  actorName          String?                        @map("actor_name") @db.VarChar(200)
+  assigneeName       String?                        @map("assignee_name") @db.VarChar(200)
+  assigneeId         String?                        @map("assignee_id") @db.Uuid
+  roundNumber        Int?
+  taskId             String?                        @db.Uuid
+  task               content_review_tasks?          @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  id                 String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId             String                         @db.Uuid
+  institutionId      String                         @db.Uuid
+  stepId             String?                        @db.Uuid
+  step_order         Int?
+  step_name          String?                        @db.VarChar(100)
+  actorId            String?                        @db.Uuid
+  importCredentialId String?                        @db.Uuid
+  importCredential   institution_api_credentials?   @relation(fields: [importCredentialId, institutionId], references: [id, institutionId], onDelete: Restrict, onUpdate: NoAction, map: "review_action_import_source_fk")
+  action             String                         @db.VarChar(32)
+  from_status        String?                        @db.VarChar(32)
+  to_status          String                         @db.VarChar(32)
+  versionId          String?                        @db.Uuid
+  notes              String?                        @db.VarChar
+  sourceIp           String?                        @db.VarChar(128)
+  userAgent          String?                        @db.VarChar(1000)
+  createdAt          DateTime                       @default(now()) @db.Timestamp(6)
+  review_case        content_review_cases           @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "content_review_actions_caseId_fkey")
+  institution        institutions                   @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "content_review_actions_institutionId_fkey")
+  step               content_review_step_instances? @relation(fields: [stepId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "content_review_actions_stepId_fkey")
+  actor              users?                         @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "content_review_actions_actorId_fkey")
 
   @@index([caseId, createdAt], map: "content_review_actions_case_created_idx")
   @@index([institutionId, createdAt], map: "content_review_actions_inst_created_idx")
@@ -1853,23 +1858,25 @@ model content_review_actions {
 }
 
 model degree_theses {
-  id                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  institutionId         String                   @db.Uuid
-  record_code           String                   @unique(map: "degree_theses_record_code_idx") @db.VarChar(64)
-  institution_reference String?                  @db.VarChar(100)
-  submittedBy           String                   @db.Uuid
-  reviewCaseId          String                   @unique(map: "degree_theses_reviewCaseId_idx") @db.Uuid
-  currentVersionId      String?                  @unique(map: "degree_theses_currentVersionId_idx") @db.Uuid
-  publishedVersionId    String?                  @unique(map: "degree_theses_publishedVersionId_idx") @db.Uuid
-  publishedAt           DateTime?                @db.Timestamp(6)
-  createdAt             DateTime                 @default(now()) @db.Timestamp(6)
-  updatedAt             DateTime                 @default(now()) @db.Timestamp(6)
-  institution           institutions             @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_theses_institutionId_fkey")
-  submitted_by          users                    @relation("DegreeThesisSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_theses_submittedBy_fkey")
-  review_case           content_review_cases     @relation(fields: [reviewCaseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_theses_reviewCaseId_fkey")
-  versions              degree_thesis_versions[] @relation("DegreeThesisVersions")
-  current_version       degree_thesis_versions?  @relation("DegreeThesisCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_theses_currentVersionId_fkey")
-  published_version     degree_thesis_versions?  @relation("DegreeThesisPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_theses_publishedVersionId_fkey")
+  id                    String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId         String                       @db.Uuid
+  record_code           String                       @unique(map: "degree_theses_record_code_idx") @db.VarChar(64)
+  institution_reference String?                      @db.VarChar(100)
+  submittedBy           String?                      @db.Uuid
+  importCredentialId    String?                      @db.Uuid
+  importCredential      institution_api_credentials? @relation(fields: [importCredentialId, institutionId], references: [id, institutionId], onDelete: Restrict, onUpdate: NoAction, map: "degree_thesis_import_source_fk")
+  reviewCaseId          String                       @unique(map: "degree_theses_reviewCaseId_idx") @db.Uuid
+  currentVersionId      String?                      @unique(map: "degree_theses_currentVersionId_idx") @db.Uuid
+  publishedVersionId    String?                      @unique(map: "degree_theses_publishedVersionId_idx") @db.Uuid
+  publishedAt           DateTime?                    @db.Timestamp(6)
+  createdAt             DateTime                     @default(now()) @db.Timestamp(6)
+  updatedAt             DateTime                     @default(now()) @db.Timestamp(6)
+  institution           institutions                 @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_theses_institutionId_fkey")
+  submitted_by          users?                       @relation("DegreeThesisSubmittedBy", fields: [submittedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_theses_submittedBy_fkey")
+  review_case           content_review_cases         @relation(fields: [reviewCaseId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_theses_reviewCaseId_fkey")
+  versions              degree_thesis_versions[]     @relation("DegreeThesisVersions")
+  current_version       degree_thesis_versions?      @relation("DegreeThesisCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_theses_currentVersionId_fkey")
+  published_version     degree_thesis_versions?      @relation("DegreeThesisPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_theses_publishedVersionId_fkey")
 
   @@unique([institutionId, institution_reference], map: "degree_theses_inst_reference_idx")
   @@index([institutionId, publishedAt], map: "degree_theses_inst_published_idx")
@@ -1895,12 +1902,12 @@ model degree_thesis_versions {
   visibility            String         @default("public") @db.VarChar(32)
   confidentiality_until DateTime?      @db.Date
   fileId                String?        @db.Uuid
-  createdBy             String         @db.Uuid
+  createdBy             String?        @db.Uuid
   createdAt             DateTime       @default(now()) @db.Timestamp(6)
   submittedAt           DateTime?      @db.Timestamp(6)
   thesis                degree_theses  @relation("DegreeThesisVersions", fields: [thesisId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "degree_thesis_versions_thesisId_fkey")
   file                  oss_files?     @relation(fields: [fileId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "degree_thesis_versions_fileId_fkey")
-  created_by            users          @relation("DegreeThesisVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_thesis_versions_createdBy_fkey")
+  created_by            users?         @relation("DegreeThesisVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "degree_thesis_versions_createdBy_fkey")
   current_for           degree_theses? @relation("DegreeThesisCurrentVersion")
   published_for         degree_theses? @relation("DegreeThesisPublishedVersion")
 

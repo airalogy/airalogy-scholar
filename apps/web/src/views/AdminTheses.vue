@@ -19,18 +19,24 @@
       </label>
     </section>
 
+    <nav v-if="canConfigureWorkflow" class="queue-switch" :aria-label="$t('degreeTheses.adminTitle')">
+      <button v-for="kind in queueKinds" :key="kind" type="button" :aria-pressed="queueKind === kind"
+        :disabled="reviewing" @click="switchQueue(kind)">
+        {{ $t(kind === 'pending' ? 'degreeTheses.reviewQueue' : 'degreeTheses.importedDrafts') }}
+      </button>
+    </nav>
     <div class="admin-grid">
       <section class="panel queue-panel">
         <div class="panel-heading">
           <div>
-            <h2>{{ $t('degreeTheses.reviewQueue') }}</h2>
-            <p>{{ $t('degreeTheses.reviewQueueHint') }}</p>
+            <h2>{{ $t(imported ? 'degreeTheses.importedDrafts' : 'degreeTheses.reviewQueue') }}</h2>
+            <p>{{ $t(imported ? 'degreeTheses.importedHint' : 'degreeTheses.reviewQueueHint') }}</p>
           </div>
           <button class="text-btn" type="button" @click="loadQueue">{{ $t('common.refresh') }}</button>
         </div>
         <input v-model="searchQuery" class="search-input" :placeholder="$t('degreeTheses.reviewSearch')" @keyup.enter="runQueueSearch" />
         <div v-if="queueLoading" class="panel-state">{{ $t('common.loading') }}</div>
-        <div v-else-if="!queue.length" class="panel-state">{{ $t('degreeTheses.reviewQueueEmpty') }}</div>
+        <div v-else-if="!queue.length" class="panel-state">{{ $t(imported ? 'degreeTheses.importedEmpty' : 'degreeTheses.reviewQueueEmpty') }}</div>
         <template v-else>
           <button
             v-for="thesis in queue"
@@ -43,7 +49,8 @@
             <strong>{{ thesis.current_version?.title }}</strong>
             <small>{{ thesis.record_code }}</small>
             <span>{{ thesis.current_version?.author_name }} · {{ thesis.current_version?.training_unit }}</span>
-            <small>{{ $t('degreeTheses.currentStep', { step: thesis.current_step || 1 }) }}</small>
+            <small v-if="imported">{{ $t('degreeTheses.visibilityRestricted') }} · {{ thesis.current_version?.award_year }}</small>
+            <small v-else>{{ $t('degreeTheses.currentStep', { step: thesis.current_step || 1 }) }}</small>
           </button>
         </template>
         <nav v-if="queueTotal > queuePageSize" class="queue-pagination" :aria-label="$t('degreeTheses.paginationLabel')">
@@ -73,16 +80,21 @@
             <div><dt>{{ $t('degreeTheses.versionLabel') }}</dt><dd>v{{ selectedThesis.current_version.version_number }}</dd></div>
           </dl>
           <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t('common.noAbstract') }}</p>
-          <ol class="mini-steps">
+          <div v-if="imported" class="import-origin">
+            <strong>{{ $t('degreeTheses.actions.draft_imported') }}</strong>
+            <span>{{ originName }} · {{ new Date(selectedThesis.created_at).toLocaleString() }}</span>
+            <router-link v-if="selectedThesis.can_edit" class="secondary-btn" :to="`/theses/${selectedThesis.id}/edit`">{{ $t('degreeTheses.checkDraft') }}</router-link>
+          </div>
+          <ol v-else class="mini-steps">
             <li v-for="step in selectedThesis.review_steps" :key="step.id" :class="`mini-step--${step.status}`">
               <span>{{ step.order }}</span><strong>{{ step.name }}</strong><small>{{ $t(`degreeTheses.stepStatus.${step.status}`) }}</small>
             </li>
           </ol>
-          <label class="notes-field">
+          <label v-if="!imported" class="notes-field">
             <span>{{ $t('degreeTheses.reviewNote') }}</span>
             <textarea v-model="reviewNotes" rows="4" :placeholder="$t('degreeTheses.reviewNotesPlaceholder')" />
           </label>
-          <div class="review-actions">
+          <div v-if="!imported" class="review-actions">
             <button class="danger-btn" type="button" :disabled="reviewing" @click="review('request_changes')">
               {{ $t('degreeTheses.requestChanges') }}
             </button>
@@ -91,7 +103,7 @@
             </button>
           </div>
         </template>
-        <div v-else class="panel-state panel-state--large">{{ $t('degreeTheses.selectReviewItem') }}</div>
+        <div v-else class="panel-state panel-state--large">{{ $t(imported ? 'degreeTheses.selectDraft' : 'degreeTheses.selectReviewItem') }}</div>
       </section>
     </div>
 
@@ -165,10 +177,16 @@ const { t } = useI18n()
 const institutions = ref<InstitutionOption[]>([])
 const selectedInstitutionId = ref('')
 const queue = ref<DegreeThesis[]>([])
+const queueKinds = ['pending', 'imported'] as const
+type QueueKind = typeof queueKinds[number]
+const queueKind = ref<QueueKind>('pending')
+const imported = computed(() => queueKind.value === 'imported')
+let requestId = 0
 const queueTotal = ref(0)
 const queueOffset = ref(0)
 const queuePageSize = 50
 const selectedThesis = ref<DegreeThesis | null>(null)
+const originName = computed(() => selectedThesis.value?.review_history.find(action => action.action === 'draft_imported')?.actor_name)
 const queueLoading = ref(false)
 const searchQuery = ref('')
 const reviewNotes = ref('')
@@ -201,23 +219,30 @@ const groupForRoles = (roles: string[]): RoleGroup => {
 }
 
 const loadQueue = async (): Promise<void> => {
+  const id = ++requestId
   queueLoading.value = true
   try {
     const result = await listDegreeThesisReviewQueue({
+      queue: queueKind.value,
       institution_id: selectedInstitutionId.value || undefined,
       q: searchQuery.value.trim() || undefined,
       limit: queuePageSize,
       offset: queueOffset.value,
     })
+    if (id !== requestId) return
     queue.value = result.items
     queueTotal.value = result.total
     if (selectedThesis.value) {
       selectedThesis.value = queue.value.find((item) => item.id === selectedThesis.value?.id) ?? null
     }
   } catch {
+    if (id !== requestId) return
+    queue.value = []
+    selectedThesis.value = null
+    queueTotal.value = 0
     Message.error(t('degreeTheses.loadFailed'))
   } finally {
-    queueLoading.value = false
+    if (id === requestId) queueLoading.value = false
   }
 }
 
@@ -226,6 +251,14 @@ const runQueueSearch = (): void => {
   selectedThesis.value = null
   reviewNotes.value = ''
   void loadQueue()
+}
+
+const switchQueue = (kind: QueueKind): void => {
+  if (queueKind.value === kind || reviewing.value) return
+  queueKind.value = kind
+  searchQuery.value = ''
+  queue.value = []
+  runQueueSearch()
 }
 
 const changeQueuePage = (direction: -1 | 1): void => {
@@ -260,6 +293,9 @@ const loadWorkflow = async (): Promise<void> => {
 }
 
 const onInstitutionChange = async (): Promise<void> => {
+  queueKind.value = 'pending'
+  queue.value = []
+  searchQuery.value = ''
   queueOffset.value = 0
   selectedThesis.value = null
   reviewNotes.value = ''
@@ -267,7 +303,7 @@ const onInstitutionChange = async (): Promise<void> => {
 }
 
 const review = async (decision: 'approve' | 'request_changes'): Promise<void> => {
-  if (!selectedThesis.value) return
+  if (imported.value || !selectedThesis.value?.can_review) return
   if (decision === 'request_changes' && !reviewNotes.value.trim()) {
     Message.warning(t('degreeTheses.reviewNotesRequired'))
     return
@@ -365,6 +401,11 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.queue-switch { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 16px; }
+.queue-switch button { border: none; border-radius: 8px; padding: 10px 16px; font: inherit; background: transparent; color: var(--scholar-text-secondary); cursor: pointer; }
+.queue-switch button[aria-pressed="true"] { background: var(--scholar-primary-light); color: var(--scholar-primary); font-weight: 600; }
+.import-origin { display: grid; justify-items: start; gap: 10px; background: var(--scholar-primary-light); border-radius: 10px; padding: 16px; overflow-wrap: anywhere; }
+.import-origin span { color: var(--scholar-text-secondary); font-size: 14px; }
 .admin-page { max-width: 1240px; margin: 0 auto; padding: 40px 34px 80px; }
 .admin-header { display: flex; justify-content: space-between; gap: 24px; align-items: flex-end; margin-bottom: 24px; }
 .admin-header h1 { margin: 0 0 8px; font-size: 32px; }
@@ -376,6 +417,20 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .admin-grid { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 18px; }
 .panel { padding: 22px; }
 .panel-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+.panel-heading > div, .queue-item > *, .review-metadata dd { min-width: 0; overflow-wrap: anywhere; }
+.panel-heading > .text-btn, .admin-header > .secondary-btn { flex: none; white-space: nowrap; }
+.panel-heading h2, .panel-heading p, .queue-item { line-height: 1.5; }
+.review-panel .review-abstract { margin: 16px 0; overflow-wrap: anywhere; }
+.panel .queue-item { border-radius: 8px; border-top-color: transparent; }
+.queue-item:hover { background: var(--scholar-primary-light); }
+.queue-item--active { box-shadow: inset 3px 0 var(--scholar-primary); }
+.queue-item:focus-visible, .queue-switch button:focus-visible { outline: 2px solid var(--scholar-primary); outline-offset: 2px; }
+@container thesis-console (max-width: 460px) {
+  .panel { padding: 16px; }
+  .review-panel .panel-heading { flex-direction: column; gap: 8px; }
+  .panel-heading { gap: 8px; }
+  .queue-switch button { font-size: 14px; padding-inline: 12px; }
+}
 .panel-heading h2 { margin: 0 0 5px; font-size: 18px; }
 .panel-heading p { margin: 0; color: var(--scholar-text-secondary); font-size: 13px; }
 .search-input { width: 100%; box-sizing: border-box; margin-bottom: 12px; }

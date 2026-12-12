@@ -304,6 +304,7 @@ export const InstitutionOrgStructureResponseSchema = Type.Object({
 export const InstitutionApiCredentialScopeSchema = Type.Union([
   Type.Literal('integrations:report'),
   Type.Literal('claims:suggest'),
+  Type.Literal('theses:import'),
   Type.Literal('papers:import'),
   Type.Literal('scholars:import'),
   Type.Literal('imports:read'),
@@ -344,6 +345,7 @@ export const CreateInstitutionApiCredentialBodySchema = Type.Object({
       {
         expectedHours: Type.Integer({ minimum: 1, maximum: 720 }),
         directoryCredentialId: Type.Optional(Type.String({ format: 'uuid' })),
+        thesisCredentialId: Type.Optional(Type.String({ format: 'uuid' })),
       },
       { additionalProperties: false },
     ),

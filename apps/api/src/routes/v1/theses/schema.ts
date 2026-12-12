@@ -35,6 +35,21 @@ const DegreeThesisFieldsSchema = Type.Object({
   file_id: Type.Optional(Type.String({ format: 'uuid' })),
 })
 
+export const ImportThesisBodySchema = Type.Object(
+  {
+    ...Type.Omit(DegreeThesisFieldsSchema, [
+      'visibility',
+      'institution_reference',
+      'file_id',
+      'confidentiality_until',
+    ]).properties,
+    institution_reference: Type.String({ minLength: 1, maxLength: 100, pattern: '\\S' }),
+    language: Type.String({ minLength: 2, maxLength: 16, pattern: '\\S' }),
+    pdf: Type.Optional(Type.String({ minLength: 8, maxLength: 22369624 })),
+  },
+  { additionalProperties: false },
+)
+
 export const CreateDegreeThesisBodySchema = Type.Intersect([
   DegreeThesisFieldsSchema,
   Type.Object({
@@ -73,6 +88,7 @@ export const DegreeThesisListQuerySchema = Type.Object({
 })
 
 export const DegreeThesisReviewQueueQuerySchema = Type.Object({
+  queue: Type.Optional(Type.Union([Type.Literal('pending'), Type.Literal('imported')])),
   q: Type.Optional(Type.String({ maxLength: 200 })),
   institution_id: Type.Optional(Type.String({ format: 'uuid' })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 })),
@@ -122,7 +138,7 @@ export const ContentReviewActionSchema = Type.Object({
   to_status: Type.String(),
   version_id: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   notes: Type.Union([Type.String(), Type.Null()]),
-  actor_id: Type.String({ format: 'uuid' }),
+  actor_id: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   actor_name: Type.String(),
   step_order: Type.Union([Type.Integer(), Type.Null()]),
   step_name: Type.Union([Type.String(), Type.Null()]),

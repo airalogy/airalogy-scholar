@@ -1,5 +1,11 @@
 # Personnel and review handbook
 
+## Initial imports and coverage
+
+Under **Governance → Data connections**, feed health describes the last connectivity check, not import completion. A reporting credential cannot write business data. Link the appropriate dedicated credentials when configuring the reporting connection. Directory snapshots are measured in normalized records (including organizational and appointment facts), not people. Theses are counted by distinct archive reference. An owner or platform administrator can open a directory preview and confirm that exact batch. Imported theses remain restricted drafts; review, publication and recurring sync are separate operations.
+
+For report schema version 2, adapters may provide `snapshots` with one entry per supported kind: `kind` (directory or theses), `batchKey` (64 lowercase hex characters), `observedAt` (time of source extraction), and integers `total`, `held`, `omitted` in the same normalized unit. Use a new key when content, mapping or selection changes; preserve it on retries. Include the entire population in total; unresolved and deliberately omitted items are disjoint. An unknown total must not be sent as zero. Submit the directory run with idempotency key `snapshot:<batchKey>`; for each restricted thesis draft send `POST /v1/theses/import-draft?batchKey=<batchKey>` with a dedicated `theses:import` credential and a stable institution_reference. No snapshot, no link or conflicting counts means coverage is unknown, even when the source is readable. Completion applies only to the indicated observation, never to later source changes. Where available, hash a reliable upstream version into `sourceRevision` on the batch; independently report `sourceRevisions: [{kind, revision, observedAt}]`. Only a fresh observation at or after extraction supports a version comparison. Never use totals or a sampled page as a revision. For blocked preparation, report `preparationIssue: {at, reason}` (source, identity, size or mapping) without invented counts.
+
 
 ## Output claims and publication
 

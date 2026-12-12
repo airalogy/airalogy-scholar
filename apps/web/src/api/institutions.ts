@@ -312,6 +312,7 @@ export interface InstitutionImportRecord {
 
 export type InstitutionApiCredentialScope =
   | 'claims:suggest'
+  | 'theses:import'
   | 'papers:import'
   | 'scholars:import'
   | 'imports:read'
@@ -509,7 +510,7 @@ export const createInstitutionApiCredential = async (
     name: string
     scopes: InstitutionApiCredentialScope[]
     directorySourceId?: string
-    reporting?: { expectedHours: number; directoryCredentialId?: string }
+    reporting?: { expectedHours: number; directoryCredentialId?: string; thesisCredentialId?: string }
     expiresInDays?: number
   },
 ): Promise<{ credential: InstitutionApiCredential, clientSecret: string }> => {

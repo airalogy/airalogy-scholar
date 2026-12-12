@@ -55,7 +55,8 @@ export const exchangeIntegrationToken = async (
 
   const accessToken = fastify.jwt.sign(
     {
-      userId: credential.createdBy,
+      // Thesis writers have no interactive account. Other integrations retain their existing contract.
+      userId: scopes.includes('theses:import') ? credential.id : credential.createdBy,
       token_type: INTEGRATION_TOKEN_TYPE,
       credentialId: credential.id,
       institutionId: credential.institutionId,

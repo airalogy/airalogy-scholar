@@ -78,7 +78,7 @@ curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university
   -d '{"item_ids":["ITEM_ID"],"acknowledge_warnings":true}'
 ```
 
-省略 `item_ids` 表示确认所有可处理行；检查告警后才能设置 `acknowledge_warnings`。自托管实例应用确认后的有效行；Airalogy Managed 租户转入平台审核。审核请求使用 `decision: "approve" | "reject"`、非空 `notes`，以及可选的 `item_ids` 与 `acknowledge_warnings`。系统凭证没有审核权限。
+省略 `item_ids` 表示确认所有可处理行；检查告警后才能设置 `acknowledge_warnings`。自托管且未启用机构的分阶段论文审核流程时，确认后的有效行直接应用；Airalogy Managed 租户或已启用该审核流程的自托管机构转入待审。审核请求使用 `decision: "approve" | "reject"`、非空 `notes`，以及可选的 `item_ids` 与 `acknowledge_warnings`。系统凭证没有审核权限。
 
 托管模式的新机构认领仍需经过内容审核才能公开。两种模式都会保留已有认领的附件、提交人、范围和审核决定；元数据更新不会隐式重新批准曾被退回的论文。
 

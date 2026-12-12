@@ -1,5 +1,5 @@
 <template>
-  <section class="admin-panel credential-panel" :aria-labelledby="uid + '-title'">
+  <section id="system-credentials" class="admin-panel credential-panel" :aria-labelledby="uid + '-title'">
     <header class="section-head">
       <div>
         <h2 :id="uid + '-title'">{{ $t('adminInstitutionContent.credentialsTitle') }}</h2>
@@ -25,6 +25,11 @@
       <a-button @click="dismissSecret">{{ $t('adminInstitutionContent.secretSaved') }}</a-button>
     </section>
 
+    <aside v-if="showNext && !secret" ref="nextPanel" class="initial-prompt" tabindex="-1">
+      <h3>{{ t('initialImport.question') }}</h3><p>{{ t('initialImport.saved') }}</p>
+      <div class="inline-actions"><a :href="governancePath(institution.slug, true)">{{ t('initialImport.start') }}</a>
+        <a-button @click="skipNext">{{ t('initialImport.later') }}</a-button></div>
+    </aside>
     <InstitutionCredentialForm v-if="ready" ref="createForm" :institution="institution" :credentials="credentials"
       :creating="busy === 'create'" :locked="Boolean(secret)" :limited="activeCount >= 10"
       :reset="reset" @submit="createCredential" />
@@ -93,6 +98,10 @@ import {
   type InstitutionDetailResponse,
 } from '@/api/institutions'
 
+import { governancePath } from '@/utils/governanceAccess'
+const showNext = ref(false)
+const nextPanel = ref<HTMLElement | null>(null)
+const skipNext = async (): Promise<void> => { showNext.value = false; await nextTick(); createForm.value?.focusName() }
 type Issued = Awaited<ReturnType<typeof createInstitutionApiCredential>>
 const props = defineProps<{ institution: InstitutionDetailResponse }>()
 const uid = useId()
@@ -114,6 +123,7 @@ const rotationDays = ref(90)
 const validRotationDays = computed(() => Number.isInteger(rotationDays.value) && rotationDays.value >= 1 && rotationDays.value <= 365)
 const date = (value: string): string => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const scopeKeys: Record<InstitutionApiCredentialScope, string> = {
+  'theses:import': 'initialImport.thesisCredential',
   'directory:sync': 'governance.directorySync',
   'integrations:report': 'connectors.purpose',
   'claims:suggest': 'adminInstitutionContent.credentialScopeDescriptions.claimSuggest',
@@ -145,7 +155,8 @@ const dismissSecret = async (): Promise<void> => {
   secret.value = null
   visible.value = false
   await nextTick()
-  createForm.value?.focusName()
+  if (showNext.value) nextPanel.value?.focus()
+  else createForm.value?.focusName()
 }
 const createCredential = async (payload: Parameters<typeof createInstitutionApiCredential>[1]): Promise<void> => {
   if (busy.value || secret.value) return
@@ -153,6 +164,7 @@ const createCredential = async (payload: Parameters<typeof createInstitutionApiC
   try {
     const result = await createInstitutionApiCredential(props.institution.slug, payload)
     credentials.value = [result.credential, ...credentials.value]
+    showNext.value = payload.scopes.some(s => ['directory:sync','theses:import','integrations:report'].includes(s))
     reset.value++
     await present(result)
     Message.success(t('adminInstitutionContent.credentialCreated'))
@@ -173,6 +185,7 @@ const rotateCredential = async (): Promise<boolean> => {
     const result = await rotateInstitutionApiCredential(props.institution.slug, rotation.value.id, rotationDays.value)
     credentials.value = credentials.value.map(c => c.id === result.credential.id ? result.credential : c)
     rotation.value = null
+    showNext.value = false
     await present(result)
     Message.success(t('adminInstitutionContent.credentialRotated'))
     return true
@@ -215,7 +228,10 @@ h3 { font-size: 16px; }
 .quota { color: var(--scholar-text-2); background: var(--scholar-bg-sidebar); border: 1px solid var(--scholar-divider); }
 .secret-panel, .state, .credential-card { padding: 14px 16px; border-radius: 12px; }
 .secret-panel { margin-top: 16px; border: 1px solid #e1c89e; background: #fffaef; }
-.secret-panel:focus-visible { outline: 2px solid var(--scholar-primary); }
+.initial-prompt {margin-top:16px; padding:14px 16px; border:1px solid var(--scholar-border-input); border-radius:12px; background:var(--scholar-primary-light);}
+.initial-prompt p {color:var(--scholar-text-2);font-size:14px;margin:4px 0 8px;}
+.initial-prompt a {color:var(--scholar-primary);text-decoration:underline;text-underline-offset:3px;font-weight:600;}
+.initial-prompt:focus-visible, .secret-panel:focus-visible { outline: 2px solid var(--scholar-primary); }
 .secret-panel p { color: #794b14; font-size: 14px; }
 .secret-row { margin-block: 10px; display: grid; grid-template-columns: 95px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .secret-row span, .id-row > span { color: var(--scholar-text-2); font-size: 13px; }

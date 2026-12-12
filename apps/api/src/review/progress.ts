@@ -204,6 +204,7 @@ export const getProgressHistory = async (
   const items = await tx.content_review_actions.findMany({
     where: {
       caseId: access.reviewCase.id,
+      action: { not: 'import_receipt' },
       ...(query.roundNumber ? { roundNumber: query.roundNumber } : {}),
       ...(query.taskId ? { taskId: query.taskId } : {}),
     },
@@ -222,7 +223,10 @@ export const getProgressHistory = async (
       stageName: item.step_name ?? item.step?.step_name ?? null,
       taskId: item.taskId,
       notes:
-        access.viewer === 'administrator' || publicNoteActions.has(item.action) ? item.notes : null,
+        item.action !== 'draft_imported' &&
+        (access.viewer === 'administrator' || publicNoteActions.has(item.action))
+          ? item.notes
+          : null,
       createdAt: item.createdAt.toISOString(),
     })),
     nextOffset: items.length > progressPageSize ? (query.offset ?? 0) + progressPageSize : null,

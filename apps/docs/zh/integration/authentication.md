@@ -25,14 +25,17 @@
 
 只有机构 `owner` 和 `platform_admin` 可以创建、轮换或撤销系统凭证。机构 admin 和普通 member 不能管理凭证，也不能查看已经创建的明文密钥。
 
-可授予的权限范围为：
+以下是 v6.3.0 的系统权限。各权限的最低版本和写入结果见[适配器能力清单](/zh/integration/adapter-capabilities)。
 
 | Scope | 用途 |
 | --- | --- |
 | `papers:import` | 导入论文 |
 | `scholars:import` | 导入学者资料 |
 | `imports:read` | 查询导入记录和逐条结果 |
-| `directory:sync` | 暂存、校验及应用绑定来源的人员事实 |
+| `directory:sync` | 暂存、校验绑定来源的人员事实；仅指定的正式写入方可应用 |
+| `integrations:report` | 专用；上报该适配器的检测结果，可领取已授权的只读检测，不导入业务数据 |
+| `claims:suggest` | 专用；提出成果归属候选，不确认归属或审批 |
+| `theses:import` | 专用；仅在启用学位论文的机构创建受限草稿，不能送审或公开 |
 
 人员同步凭证不能混合内容导入权限，不能修改准入政策、授予权限或审批任何内容。大规模停用必须由 owner 或平台管理员人工确认。
 

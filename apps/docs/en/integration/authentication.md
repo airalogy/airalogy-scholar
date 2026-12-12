@@ -25,14 +25,17 @@ When the admin console or a user JWT calls an import endpoint:
 
 Only an institution `owner` or `platform_admin` can create, rotate, or revoke system credentials. Institution admins and members cannot manage credentials or retrieve an existing plaintext secret.
 
-Available scopes are:
+These system credential scopes apply to v6.3.0. See the [adapter capability checklist](/en/integration/adapter-capabilities) for minimum versions and outcomes.
 
 | Scope | Purpose |
 | --- | --- |
 | `papers:import` | Import papers |
 | `scholars:import` | Import scholar profiles |
 | `imports:read` | Read import jobs and row-level results |
-| `directory:sync` | Stage, validate and apply personnel facts for one bound directory source |
+| `directory:sync` | Stage and validate personnel facts for one bound source; only the designated writer may apply |
+| `integrations:report` | Dedicated; report adapter health and poll for authorized read-only checks, never import business data |
+| `claims:suggest` | Dedicated; suggest output attribution candidates, never confirm or approve them |
+| `theses:import` | Dedicated; create restricted drafts where degree theses are enabled, never submit or publish |
 
 Directory credentials cannot combine content-import scopes, change admission policy, grant permissions or approve anything. Large deactivation requires a human owner/platform administrator.
 

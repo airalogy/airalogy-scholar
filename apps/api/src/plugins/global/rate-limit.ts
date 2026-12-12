@@ -10,6 +10,7 @@ export default fp(async (fastify: FastifyInstance) => {
     hook: 'onRequest',
     keyGenerator: (request) => request.ip,
     errorResponseBuilder: (_request, context) => ({
+      statusCode: 429,
       code: 429,
       message: `Too many requests. Retry in ${context.after}.`,
     }),

@@ -36,6 +36,7 @@
             <span>{{ $t('degreeTheses.institutionReferenceLabel') }}</span>
             <input
               v-model="form.institution_reference"
+              :readonly="imported"
               :placeholder="$t('degreeTheses.institutionReferencePlaceholder')"
               maxlength="100"
             />
@@ -155,6 +156,7 @@ const selectedFile = ref<File | null>(null)
 const editorForm = ref<HTMLFormElement | null>(null)
 const advisorsText = ref('')
 const keywordsText = ref('')
+const imported = ref(false)
 const form = reactive<DegreeThesisInput>({
   institution_reference: '',
   title: '',
@@ -224,6 +226,7 @@ const load = async (): Promise<void> => {
       return
     }
     institutionId.value = thesis.institution_id
+    imported.value = thesis.review_history.some(action => action.action === 'draft_imported')
     const version = thesis.current_version
     Object.assign(form, {
       institution_reference: thesis.institution_reference ?? '',

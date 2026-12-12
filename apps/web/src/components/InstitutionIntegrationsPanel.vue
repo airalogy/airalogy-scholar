@@ -44,6 +44,7 @@
         <span v-if="card.policy.checkEveryMinutes">{{ t('connectors.cadence', { minutes: card.policy.checkEveryMinutes }) }} </span>
         {{ t('connectors.next') }}: {{ card.policy.nextCheckAt ? date(card.policy.nextCheckAt) : t('connectors.notReported') }}
       </p>
+      <ConnectorImportProgress :card="card" :slug="slug" :can-manage="!!canManage" :now="now" />
       <ConnectorHealthControls :card="card" :slug="slug" @changed="refresh" />
       <section v-if="card.policy && (card.policy.identityRule || card.policy.conflictRule || card.policy.absenceRule)" class="ws-section">
         <h4>{{ t('connectors.method') }}</h4>
@@ -83,6 +84,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { IconLink, IconRefresh } from '@arco-design/web-vue/es/icon'
 import WorkspaceState from './WorkspaceState.vue'
+import ConnectorImportProgress from './ConnectorImportProgress.vue'
 import ConnectorHealthControls from './ConnectorHealthControls.vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -91,7 +93,7 @@ import {
   type Connector,
   type ConnectorRun,
 } from '@/api/connectors'
-const props = defineProps<{ slug: string }>()
+const props = defineProps<{ slug: string; canManage?: boolean }>()
 const { t, locale } = useI18n()
 const cards = ref<Connector[]>([])
 const now = ref(Date.now())

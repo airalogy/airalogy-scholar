@@ -37,7 +37,7 @@
             v-for="item in allowedTabs"
             :key="item.key"
             custom
-            :to="{ path: route.path, query: { ...route.query, tab: item.key } }"
+            :to="{ path: route.path, query: { tab: item.key } }"
             v-slot="{ href, navigate }"
           >
             <a :href="href" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate"
@@ -45,7 +45,7 @@
             >
           </router-link>
         </nav>
-        <component :is="activePanel" :key="slug" :slug="slug" v-bind="tab==='people' ? {canCorrect:access==='manage'} : tab==='claims'?{admin:true}:{}" />
+        <component :is="activePanel" :key="slug" :slug="slug" v-bind="tab==='people' ? {canCorrect:access==='manage'} : tab==='claims'?{admin:true}:tab==='integrations'?{canManage:access==='manage'}:tab==='directory'?{initialRun:typeof route.query.run==='string'?route.query.run:undefined}:{}" />
       </template>
     </div>
   </div>

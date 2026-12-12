@@ -15,7 +15,16 @@ export interface ConnectorRun {
   status: string
   rows: number
 }
+export interface ConnectorCoverage {
+  kind: 'directory' | 'theses'
+  sourceRevision?: string; batchKey: string; observedAt: string; total: number; held: number; omitted: number
+  verified: number | null; pending: number | null; runId: string | null
+  state: 'unknown' | 'empty' | 'not_started' | 'staging' | 'awaiting' | 'preview_only' | 'failed' | 'partial' | 'complete'
+}
 export interface Connector {
+  coverage?: ConnectorCoverage[]
+  sourceRevisions?: Array<{kind:'directory'|'theses';revision:string;observedAt:string}>
+  preparationIssue?: { at:string; reason:'source'|'identity'|'size'|'mapping' }
   id: string
   name: string
   credentialStatus: 'active' | 'expired' | 'revoked'

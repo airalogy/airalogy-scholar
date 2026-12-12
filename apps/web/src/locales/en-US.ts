@@ -1,3 +1,4 @@
+import initialImport from './initial-import-en-US'
 import connectors from './connectors-en-US'
 import roster from './roster-en-US'
 import outputs from './outputs-en-US'
@@ -7,6 +8,7 @@ import administrators from './administrators-en-US'
 
 const enUS = {
   connectors,
+  initialImport,
   roster,
   memberDesk: {
     navigation: 'Breadcrumb', sections: 'Workspace sections', members: 'Members', identity: 'Identity checks',
@@ -1005,6 +1007,7 @@ const enUS = {
       cancelled: 'Cancelled',
     },
     actions: {
+      draft_imported: 'Imported from institutional API (restricted draft)',
       draft_created: 'Created draft',
       draft_saved: 'Saved a new version',
       submitted: 'Submitted for review',
@@ -1019,6 +1022,11 @@ const enUS = {
     adminSubtitle: 'Degree theses and papers share review workflows, permission resolution, and a complete audit trail.',
     backToAdmin: 'Back to Admin',
     reviewQueue: 'Review Queue',
+    importedDrafts: 'Imported drafts',
+    importedHint: 'Private drafts awaiting a manual check before submission for review.',
+    importedEmpty: 'No matching imported drafts',
+    selectDraft: 'Select a draft to check its source and details',
+    checkDraft: 'Check and edit',
     reviewQueueHint: 'Only content this account may review is shown.',
     reviewSearch: 'Search record code, title, author, or student ID',
     reviewQueueEmpty: 'No degree theses are waiting for review',

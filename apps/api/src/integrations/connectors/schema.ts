@@ -1,5 +1,7 @@
 import { Type, type Static } from 'typebox'
 
+import { snapshotSchema, coverageSchema, revisionSchema } from './coverage'
+
 const options = { additionalProperties: false } as const
 
 const date = Type.String({ format: 'date-time' })
@@ -39,6 +41,18 @@ const policy = Type.Object(
   },
   options,
 )
+const preparationIssue = Type.Object(
+  {
+    at: date,
+    reason: Type.Union([
+      Type.Literal('source'),
+      Type.Literal('identity'),
+      Type.Literal('size'),
+      Type.Literal('mapping'),
+    ]),
+  },
+  options,
+)
 const originalReport = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -54,6 +68,9 @@ export const reportSchema = Type.Union([
     {
       ...originalReport.properties,
       schemaVersion: Type.Literal(2),
+      preparationIssue: Type.Optional(preparationIssue),
+      sourceRevisions: Type.Optional(Type.Array(revisionSchema, { maxItems: 2 })),
+      snapshots: Type.Optional(Type.Array(snapshotSchema, { maxItems: 2 })),
       policy,
       items: Type.Array(richerItem, { minItems: 1, maxItems: 32 }),
     },
@@ -102,6 +119,9 @@ export const listSchema = Type.Object({
         staleAt: nullable,
         adapterVersion: Type.Union([Type.String(), Type.Null()]),
         items: Type.Array(richerItem),
+        preparationIssue: Type.Optional(preparationIssue),
+        sourceRevisions: Type.Optional(Type.Array(revisionSchema, { maxItems: 2 })),
+        coverage: Type.Array(coverageSchema),
         policy: Type.Optional(policy),
         control: Type.Optional(controlState),
         directory: Type.Union([

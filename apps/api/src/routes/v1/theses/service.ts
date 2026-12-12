@@ -26,6 +26,8 @@ import type {
 import { createDegreeThesisRecordCode } from './record-code'
 
 interface RequestAuditContext {
+  importMarker?: string
+  importCredentialId?: string
   sourceIp?: string | null
   userAgent?: string | null
 }
@@ -36,6 +38,7 @@ const thesisInclude = {
     include: {
       steps: { orderBy: { step_order: 'asc' as const } },
       actions: {
+        where: { action: { not: 'import_receipt' } },
         include: {
           actor: { select: { id: true, name: true } },
           step: { select: { step_order: true, step_name: true } },
@@ -72,7 +75,7 @@ const versionData = (
   body: CreateDegreeThesisBody | UpdateDegreeThesisBody,
   thesisId: string,
   versionNumber: number,
-  actorId: string,
+  actorId: string | null,
   now: Date,
 ) => ({
   thesisId,
@@ -310,9 +313,9 @@ const formatThesis = async (
           from_status: action.from_status,
           to_status: action.to_status,
           version_id: action.versionId,
-          notes: action.notes,
+          notes: action.action === 'draft_imported' ? null : action.notes,
           actor_id: action.actorId,
-          actor_name: action.actor.name,
+          actor_name: action.actorName ?? action.actor?.name ?? 'Integration',
           step_order: action.step_order ?? action.step?.step_order ?? null,
           step_name: action.step_name ?? action.step?.step_name ?? null,
           created_at: action.createdAt.toISOString(),
@@ -397,6 +400,74 @@ const assertReviewNodeBelongsToInstitution = async (
   }
 }
 
+export const insertThesisDraft = async (
+  tx: Prisma.TransactionClient,
+  body: CreateDegreeThesisBody,
+  userId: string | null,
+  institutionSlug: string,
+  audit: RequestAuditContext,
+): Promise<string> => {
+  const thesisId = crypto.randomUUID()
+  const reviewCaseId = crypto.randomUUID()
+  const recordCode = createDegreeThesisRecordCode(institutionSlug)
+  const now = new Date()
+  await tx.content_review_cases.create({
+    data: {
+      id: reviewCaseId,
+      institutionId: body.institution_id,
+      content_type: 'degree_thesis',
+      subjectId: thesisId,
+      submittedBy: userId,
+      reviewNodeId: body.review_node_id ?? null,
+      status: 'draft',
+      createdAt: now,
+      updatedAt: now,
+    },
+  })
+  await tx.degree_theses.create({
+    data: {
+      id: thesisId,
+      institutionId: body.institution_id,
+      record_code: recordCode,
+      institution_reference: normalizeInstitutionReference(body.institution_reference),
+      submittedBy: userId,
+      importCredentialId: audit.importCredentialId,
+      reviewCaseId,
+      createdAt: now,
+      updatedAt: now,
+    },
+  })
+  const version = await tx.degree_thesis_versions.create({
+    data: versionData(body, thesisId, 1, userId, now),
+  })
+  await Promise.all([
+    tx.degree_theses.update({
+      where: { id: thesisId },
+      data: { currentVersionId: version.id, updatedAt: now },
+    }),
+    tx.content_review_cases.update({
+      where: { id: reviewCaseId },
+      data: { currentVersionId: version.id, updatedAt: now },
+    }),
+    tx.content_review_actions.create({
+      data: {
+        caseId: reviewCaseId,
+        institutionId: body.institution_id,
+        actorId: userId,
+        importCredentialId: audit.importCredentialId,
+        action: audit.importMarker ? 'draft_imported' : 'draft_created',
+        notes: audit.importMarker,
+        to_status: 'draft',
+        versionId: version.id,
+        sourceIp: audit.sourceIp ?? null,
+        userAgent: audit.userAgent?.slice(0, 1000) ?? null,
+        createdAt: now,
+      },
+    }),
+  ])
+  return thesisId
+}
+
 export const createDegreeThesis = async (
   fastify: FastifyInstance,
   body: CreateDegreeThesisBody,
@@ -408,64 +479,9 @@ export const createDegreeThesis = async (
     assertCanAttachFile(fastify, userId, body.institution_id, body.file_id),
     assertReviewNodeBelongsToInstitution(fastify, body.institution_id, body.review_node_id),
   ])
-  const thesisId = crypto.randomUUID()
-  const reviewCaseId = crypto.randomUUID()
-  const recordCode = createDegreeThesisRecordCode(institution.slug)
-  const now = new Date()
-
-  await fastify.prisma.$transaction(async (tx) => {
+  const thesisId = await fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'degree-thesis-create', `${body.institution_id}:${userId}`)
-    await tx.content_review_cases.create({
-      data: {
-        id: reviewCaseId,
-        institutionId: body.institution_id,
-        content_type: 'degree_thesis',
-        subjectId: thesisId,
-        submittedBy: userId,
-        reviewNodeId: body.review_node_id ?? null,
-        status: 'draft',
-        createdAt: now,
-        updatedAt: now,
-      },
-    })
-    await tx.degree_theses.create({
-      data: {
-        id: thesisId,
-        institutionId: body.institution_id,
-        record_code: recordCode,
-        institution_reference: normalizeInstitutionReference(body.institution_reference),
-        submittedBy: userId,
-        reviewCaseId,
-        createdAt: now,
-        updatedAt: now,
-      },
-    })
-    const version = await tx.degree_thesis_versions.create({
-      data: versionData(body, thesisId, 1, userId, now),
-    })
-    await Promise.all([
-      tx.degree_theses.update({
-        where: { id: thesisId },
-        data: { currentVersionId: version.id, updatedAt: now },
-      }),
-      tx.content_review_cases.update({
-        where: { id: reviewCaseId },
-        data: { currentVersionId: version.id, updatedAt: now },
-      }),
-      tx.content_review_actions.create({
-        data: {
-          caseId: reviewCaseId,
-          institutionId: body.institution_id,
-          actorId: userId,
-          action: 'draft_created',
-          to_status: 'draft',
-          versionId: version.id,
-          sourceIp: audit.sourceIp ?? null,
-          userAgent: audit.userAgent?.slice(0, 1000) ?? null,
-          createdAt: now,
-        },
-      }),
-    ])
+    return insertThesisDraft(tx, body, userId, institution.slug, audit)
   })
 
   return {
@@ -485,6 +501,13 @@ export const updateDegreeThesis = async (
   const access = await resolveAccess(fastify, thesis, userId)
   if (!access.canEdit) {
     throw fastify.httpErrors.forbidden('You cannot edit this degree thesis in its current state')
+  }
+  if (
+    thesis.importCredentialId &&
+    body.institution_reference !== undefined &&
+    normalizeInstitutionReference(body.institution_reference) !== thesis.institution_reference
+  ) {
+    throw fastify.httpErrors.conflict('The source reference of an imported thesis cannot change')
   }
   if (body.file_id !== thesis.current_version?.fileId) {
     await assertCanAttachFile(fastify, userId, thesis.institutionId, body.file_id)
@@ -614,6 +637,15 @@ export const submitDegreeThesis = async (
       where: { id: current.currentVersionId },
       data: { submittedAt: now },
     })
+    // The first human to actually submit the imported draft becomes its applicant.
+    // Keep the originating credential and version attribution unchanged.
+    if (thesis.importCredentialId && !thesis.submittedBy) {
+      await tx.content_review_cases.update({
+        where: { id: current.reviewCaseId },
+        data: { submittedBy: userId },
+      })
+      await tx.degree_theses.update({ where: { id }, data: { submittedBy: userId } })
+    }
     await submitReviewCase(fastify, tx, {
       caseId: current.reviewCaseId,
       actorId: userId,
@@ -803,13 +835,20 @@ export const listDegreeThesisReviewQueue = async (
     }),
   ])
   const reviewInstitutionIds = memberships.map((membership) => membership.institutionId)
+  const imported = query.queue === 'imported'
+  if (imported && platformRole !== 'platform_admin') {
+    const access = await getInstitutionAccessById(fastify, userId, configuredInstitutionId)
+    if (!access.can_edit_content)
+      throw fastify.httpErrors.forbidden('Content administration required')
+  }
   const q = query.q?.trim()
   const where: Prisma.degree_thesesWhereInput = {
     institutionId: configuredInstitutionId,
+    ...(imported ? { importCredentialId: { not: null }, publishedVersionId: null } : {}),
     review_case: {
       is: {
-        status: 'pending_review',
-        ...(platformRole === 'platform_admin'
+        status: imported ? 'draft' : 'pending_review',
+        ...(imported || platformRole === 'platform_admin'
           ? {}
           : {
               OR: [
