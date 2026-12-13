@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.5.0] - 2026-12-13
+
+- Add a collection-only endpoint for degree theses. Reject new writes on a mismatched credential policy and flag replays of uncollected drafts. Collection does not publish metadata or grant full-text access.
+- Preview the audience for metadata and full text before submitting or approving a thesis. Changing the audience or PDF requires confirming file access again.
+- Require abstract text instead of file names, paths or links. Distinguish imported drafts from internally collected theses and show one catalog record while preserving the revision history.
+- Configure the prefix of new thesis codes with INSTITUTION_CODE. No database migration, automatic renumbering, import or publication on upgrade.
+
 ## [6.4.0] - 2026-12-13
 
 - Resolve the configured institution automatically across thesis, submission, identity and administration screens.

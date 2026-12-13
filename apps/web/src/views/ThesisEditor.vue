@@ -72,6 +72,7 @@
           <label class="field field--wide">
             <span>{{ $t('degreeTheses.abstractLabel') }}</span>
             <textarea v-model="form.abstract" rows="8" maxlength="100000" />
+            <small>{{ $t('degreeTheses.abstractHelp') }}</small>
           </label>
         </div>
       </section>
@@ -89,7 +90,7 @@
           </label>
           <label class="field">
             <span>{{ $t('degreeTheses.visibilityLabel') }}</span>
-            <select v-model="form.visibility" @change="form.fulltext_visibility = 'restricted'">
+            <select v-model="form.visibility" @change="resetFulltext">
               <option value="public">{{ $t('degreeTheses.visibilityPublic') }}</option>
               <option value="institution">{{ $t('degreeTheses.visibilityInstitution') }}</option>
               <option value="restricted">{{ $t('degreeTheses.visibilityRestricted') }}</option>
@@ -106,12 +107,12 @@
             <small v-else-if="form.file_id">{{ $t('degreeTheses.keepExistingFile') }}</small>
             <small>{{ $t('degreeTheses.fileHint') }}</small>
           </label>
-          <template v-if="selectedFile || form.file_id">
+          <template v-if="hasPdf">
             <label class="field">
               <span>{{ $t('intake.fulltext') }}</span>
-              <select v-model="form.fulltext_visibility" :disabled="form.visibility === 'restricted'">
-                <option value="restricted">{{ $t('intake.closed') }}</option>
-                <option v-if="form.visibility !== 'restricted'" :value="form.visibility">{{ $t('intake.follow') }}</option>
+              <select v-model="form.fulltext_visibility" :disabled="form.visibility === 'restricted'" @change="form.fulltext_embargo_until = ''">
+                <option value="restricted">{{ $t(form.visibility === 'restricted' ? 'intake.closed' : 'intake.metadataOption') }}</option>
+                <option v-if="form.visibility !== 'restricted'" :value="form.visibility">{{ $t('intake.fileOption') }}</option>
               </select>
             </label>
             <label v-if="form.fulltext_visibility !== 'restricted'" class="field">
@@ -119,7 +120,13 @@
               <input v-model="form.fulltext_embargo_until" type="date" />
             </label>
           </template>
-          <small class="field--wide">{{ $t('intake.editorHint') }}</small>
+          <div class="access-preview field--wide" role="status">
+            <strong>{{ $t('intake.previewTitle') }}</strong>
+            <span>{{ readerPreview }}</span>
+            <small v-if="!hasPdf">{{ $t('intake.missingPdf') }}</small>
+            <small v-if="form.visibility !== 'restricted' && form.confidentiality_until">{{ $t('intake.confidentialPreview', { date: form.confidentiality_until }) }}</small>
+            <small v-if="pdfOpen && form.fulltext_embargo_until">{{ $t('intake.embargoPreview', { date: form.fulltext_embargo_until }) }}</small>
+          </div>
         </div>
       </section>
 
@@ -141,6 +148,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { isAbstractReference } from '@/utils/abstractText'
 import { getMyProfile } from '@/api/users'
 import { useSubmissionInstitution } from '@/composables/useSubmissionInstitution'
 import {
@@ -190,6 +198,18 @@ const form = reactive<DegreeThesisInput>({
   file_id: undefined,
 })
 
+const hasPdf = computed(() => Boolean(selectedFile.value || form.file_id))
+const pdfOpen = computed(() => hasPdf.value && form.visibility !== 'restricted' && form.fulltext_visibility === form.visibility)
+const readerPreview = computed(() => {
+  if (form.visibility === 'restricted') return t('intake.internalOnly')
+  const audience = t('degreeTheses.visibility.' + form.visibility)
+  return t(pdfOpen.value ? 'intake.previewFile' : 'intake.previewMetadata', { audience })
+})
+const resetFulltext = (): void => {
+  form.fulltext_visibility = 'restricted'
+  form.fulltext_embargo_until = ''
+}
+
 const splitValues = (value: string): string[] => {
   return [...new Set(value.split(/[，,;；]/u).map((item) => item.trim()).filter(Boolean))]
 }
@@ -223,7 +243,7 @@ const onFileChange = (event: Event): void => {
   }
   errorMessage.value = ''
   selectedFile.value = file
-  form.fulltext_visibility = 'restricted'
+  resetFulltext()
 }
 
 const load = async (): Promise<void> => {
@@ -270,6 +290,10 @@ const load = async (): Promise<void> => {
 }
 
 const save = async (submitAfterSave: boolean): Promise<void> => {
+  if (isAbstractReference(form.abstract)) {
+    errorMessage.value = t('degreeTheses.abstractHelp')
+    return
+  }
   if (!editorForm.value?.reportValidity()) {
     return
   }
@@ -299,7 +323,7 @@ const save = async (submitAfterSave: boolean): Promise<void> => {
       abstract: form.abstract?.trim() || undefined,
       confidentiality_until: form.confidentiality_until || undefined,
       fulltext_visibility: fileId ? form.fulltext_visibility : 'restricted',
-      fulltext_embargo_until: form.fulltext_embargo_until || null,
+      fulltext_embargo_until: pdfOpen.value ? form.fulltext_embargo_until || null : null,
       file_id: fileId,
       advisors: splitValues(advisorsText.value),
       keywords: splitValues(keywordsText.value),
@@ -331,7 +355,12 @@ h1 { margin: 0 0 10px; font-size: 32px; }
 .editor-form { display: grid; gap: 20px; }
 .form-section { background: #fff; border: 1px solid var(--scholar-border-light); border-radius: 14px; padding: 26px; }
 .form-section h2 { margin: 0 0 22px; font-size: 19px; }
-.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.access-preview { display: grid; gap: 4px; padding: 14px 16px; background: var(--scholar-primary-light); color: var(--scholar-text-primary); border-radius: 10px; font-size: 14px; line-height: 1.6; }
+.access-preview strong { color: var(--scholar-primary); }
+.access-preview small { color: var(--scholar-text-secondary); }
+.field, .field input, .field select, .field textarea { min-width: 0; overflow-wrap: anywhere; }
+.field small { line-height: 1.5; }
 .field { display: grid; gap: 8px; color: var(--scholar-text-secondary); font-size: 14px; }
 .field--wide { grid-column: 1 / -1; }
 .field input, .field select, .field textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--scholar-border-input); border-radius: 8px; padding: 10px 12px; color: var(--scholar-text-primary); background: #fff; font: inherit; }
@@ -344,5 +373,5 @@ h1 { margin: 0 0 10px; font-size: 32px; }
 .primary-btn:disabled, .secondary-btn:disabled { opacity: .55; cursor: not-allowed; }
 .state-card, .error-message { padding: 24px; border-radius: 10px; background: #fff; border: 1px solid var(--scholar-border-light); }
 .error-message { color: #b42318; background: #fff4f2; border-color: #fecdca; }
-@media (max-width: 700px) { .editor-page { padding: 28px 18px 60px; } .field-grid { grid-template-columns: 1fr; } .field--wide { grid-column: auto; } }
+@media (max-width: 700px) { .editor-page { padding: 28px 18px 60px; } .field-grid { grid-template-columns: minmax(0, 1fr); } .form-actions { flex-wrap: wrap; } .field--wide { grid-column: auto; } }
 </style>

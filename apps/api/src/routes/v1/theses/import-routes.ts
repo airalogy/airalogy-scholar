@@ -1,3 +1,4 @@
+import { isAbstractReference } from '../../../utils/abstract-text'
 import { Type, type Static } from 'typebox'
 import { createHash } from 'node:crypto'
 import {
@@ -13,14 +14,17 @@ import { applyThesisIntake } from './intake'
 import { insertThesisDraft } from './service'
 
 class Replay extends Error {
-  constructor(readonly id: string) {
+  constructor(
+    readonly id: string,
+    readonly collected: boolean,
+  ) {
     super('Already imported')
   }
 }
 
 export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
   app.setValidatorCompiler(TypeBoxValidatorCompiler)
-  for (const route of ['/import-draft', '/intake'])
+  for (const route of ['/import-draft', '/intake', '/intake/collect'])
     app.post(
       route,
       {
@@ -59,6 +63,8 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
         )
           throw app.httpErrors.forbidden('Institution thesis import credential required')
         const { pdf, ...fields } = request.body
+        if (isAbstractReference(fields.abstract))
+          throw app.httpErrors.badRequest('Expected abstract text, not a file name, path or link')
         const reference = fields.institution_reference.trim()
         const credentialId = actor.credentialId
         if (
@@ -105,6 +111,7 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
               id: true,
               review_case: {
                 select: {
+                  collectedAt: true,
                   actions: {
                     where: { action: 'draft_imported', notes: marker },
                     take: 1,
@@ -114,7 +121,8 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
               },
             },
           })
-          if (row?.review_case.actions.length) throw new Replay(row.id)
+          if (row?.review_case.actions.length)
+            throw new Replay(row.id, Boolean(row.review_case.collectedAt))
           if (row)
             throw app.httpErrors.conflict(
               'Reference already exists with different provenance or content; review the change',
@@ -161,10 +169,10 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
               file_id: fileId,
             },
             null,
-            institution.slug,
+            app.config?.INSTITUTION_CODE || institution.slug,
             { importMarker: marker, importCredentialId: credentialId, sourceIp: request.ip },
           )
-          if (route === '/intake')
+          if (route !== '/import-draft')
             result = await applyThesisIntake(
               app,
               tx,
@@ -172,6 +180,7 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
               credentialId,
               id,
               (request.body as Static<typeof ThesisIntakeSchema>).release,
+              route === '/intake/collect',
             )
           await receipt(tx, id)
         }
@@ -193,7 +202,10 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
               data: {
                 id: error.id,
                 created: false,
-                ...(route === '/intake' ? { outcome: 'replayed' } : {}),
+                ...(route !== '/import-draft' ? { outcome: 'replayed' } : {}),
+                ...(route === '/intake/collect' && !error.collected
+                  ? { issue: 'not_collected' }
+                  : {}),
               },
             }
           }

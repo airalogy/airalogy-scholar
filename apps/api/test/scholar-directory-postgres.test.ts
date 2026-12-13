@@ -943,11 +943,70 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     const saved = await configure(0, 'collect')
     assert.equal(saved.statusCode, 200, saved.body)
     assert.equal((await configure(0, 'publish')).statusCode, 409)
-    const collected = await receive('internal')
+    const collectOnly = (ref: string, extras: object = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/theses/intake/collect',
+        headers: writer,
+        payload: {
+          ...thesis,
+          institution_reference: ref,
+          student_id: 'PRIVATE-STUDENT',
+          ...extras,
+        },
+      })
+    const priorDraft = await collectOnly('test-ref-002', { student_id: undefined })
+    assert.equal(priorDraft.json().data.outcome, 'replayed')
+    assert.equal(priorDraft.json().data.issue, 'not_collected')
+    const filename = { ...thesis, abstract: 'record_摘要.txt' }
+    assert.equal((await draft(writer, filename)).statusCode, 400)
+    assert.equal(
+      (await collectOnly('bad', { abstract: 'https://example.invalid/file' })).statusCode,
+      400,
+    )
+    assert.equal(
+      (
+        await collectOnly('bad', {
+          release: { metadata: 'public', fulltext: 'restricted', reference: 'not-allowed' },
+        })
+      ).statusCode,
+      400,
+    )
+    app.config.INSTITUTION_CODE = 'UNI'
+    const collected = await collectOnly('internal')
+    delete app.config.INSTITUTION_CODE
     assert.equal(collected.statusCode, 200, collected.body)
     assert.equal(collected.json().data.outcome, 'collected')
+    const entry = await prisma.degree_theses.findUniqueOrThrow({
+      where: { id: collected.json().data.id },
+      include: { current_version: true, review_case: true },
+    })
+    assert.match(entry.record_code, /^UNI-THS-[0-9A-HJKMNP-TV-Z]{20}$/u)
+    assert.equal(entry.current_version?.abstract, null)
+    assert.equal(entry.current_version?.visibility, 'restricted')
+    assert.ok(entry.review_case.collectedAt)
+    assert.equal(entry.review_case.status, 'draft')
+    assert.equal(entry.publishedVersionId, null)
+    assert.equal((await collectOnly('internal')).json().data.outcome, 'replayed')
+    const editEntry = (abstract: string) =>
+      app.inject({
+        method: 'PUT',
+        url: '/v1/theses/' + entry.id,
+        headers: headers(admin),
+        payload: {
+          ...thesis,
+          institution_reference: 'internal',
+          student_id: 'PRIVATE-STUDENT',
+          visibility: 'public',
+          fulltext_visibility: 'restricted',
+          abstract,
+        },
+      })
+    assert.equal((await editEntry('C:\\files\\abstract.txt')).statusCode, 400)
     assert.equal((await publicList()).total, 0)
     assert.equal((await configure(1, 'publish')).statusCode, 200)
+    assert.equal((await collectOnly('drift')).statusCode, 412)
+    assert.equal(await prisma.degree_theses.count({ where: { institution_reference: 'drift' } }), 0)
     const grant = { metadata: 'public', fulltext: 'restricted', reference: 'LIBRARY-1' }
     assert.equal((await receive('internal')).json().data.created, false)
     assert.equal((await receive('internal', grant)).statusCode, 409)
@@ -967,6 +1026,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await receive('no-pdf', { ...grant, fulltext: 'public' })).statusCode, 200)
     assert.equal((await publicList()).total, 1)
     assert.equal((await configure(3, 'review')).statusCode, 200)
+    assert.equal((await collectOnly('review-drift')).statusCode, 412)
     const routed = await receive('routed')
     assert.equal(routed.statusCode, 200, routed.body)
     assert.equal(routed.json().data.outcome, 'pending_review')
@@ -1066,6 +1126,28 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await app.inject({ url: detail, headers: headers(reader) })).statusCode, 200)
     assert.notEqual((await app.inject({ url: detail, headers: headers(external) })).statusCode, 200)
     assert.equal((await publicList()).total, 4)
+    const enriched = await editEntry('A verified abstract in plain text.')
+    assert.equal(enriched.statusCode, 200, enriched.body)
+    const submitEntry = await app.inject({
+      method: 'POST',
+      url: '/v1/theses/' + entry.id + '/submit',
+      headers: headers(admin),
+    })
+    assert.equal(submitEntry.statusCode, 200, submitEntry.body)
+    assert.equal((await publicList()).total, 4)
+    const reviewed = await app.inject({
+      method: 'POST',
+      url: '/v1/theses/' + entry.id + '/review',
+      headers: headers(owner),
+      payload: { decision: 'approve', expectedVersionId: enriched.json().data.current_version.id },
+    })
+    assert.equal(reviewed.statusCode, 200, reviewed.body)
+    assert.equal(
+      reviewed.json().data.published_version.abstract,
+      'A verified abstract in plain text.',
+    )
+    assert.equal(reviewed.json().data.published_version.fulltext_visibility, 'restricted')
+    assert.equal((await publicList()).total, 5)
     const paperWriter = await create(owner, ['papers:import'])
     assert.equal(paperWriter.statusCode, 200, paperWriter.body)
     const paperSource = paperWriter.json().data

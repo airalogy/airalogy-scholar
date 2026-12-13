@@ -52,7 +52,7 @@
         <article class="content-card">
           <section>
             <h2>{{ $t('degreeTheses.abstractLabel') }}</h2>
-            <p class="abstract">{{ displayVersion.abstract || $t('common.noAbstract') }}</p>
+            <p class="abstract">{{ displayVersion.abstract || $t(thesis.can_edit ? 'degreeTheses.pendingAbstract' : 'common.noAbstract') }}</p>
           </section>
           <section>
             <h2>{{ $t('degreeTheses.metadata') }}</h2>
@@ -69,7 +69,6 @@
               <div><dt>{{ $t('degreeTheses.languageLabel') }}</dt><dd>{{ displayVersion.language }}</dd></div>
               <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t(`degreeTheses.visibility.${displayVersion.visibility}`) }}</dd></div>
               <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="displayVersion" /></dd></div>
-              <div><dt>{{ $t('degreeTheses.versionLabel') }}</dt><dd>v{{ displayVersion.version_number }}</dd></div>
             </dl>
           </section>
           <section v-if="displayVersion.keywords.length">

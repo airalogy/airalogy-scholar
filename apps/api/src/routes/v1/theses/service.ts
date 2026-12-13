@@ -1,3 +1,4 @@
+import { isAbstractReference } from '../../../utils/abstract-text'
 import crypto from 'node:crypto'
 import { fileReleased } from '../../../review/intake'
 import type { FastifyInstance } from 'fastify'
@@ -239,7 +240,7 @@ const formatVersion = (
     degree_category: version.degree_category,
     award_year: version.award_year,
     advisors: version.advisors,
-    abstract: version.abstract,
+    abstract: isAbstractReference(version.abstract) ? null : version.abstract,
     keywords: version.keywords,
     language: version.language,
     visibility: version.visibility as 'public' | 'institution' | 'restricted',
@@ -495,6 +496,8 @@ export const createDegreeThesis = async (
   userId: string,
   audit: RequestAuditContext,
 ) => {
+  if (isAbstractReference(body.abstract))
+    throw fastify.httpErrors.badRequest('Expected abstract text, not a file name, path or link')
   const [institution] = await Promise.all([
     loadCreateInstitution(fastify, userId, body.institution_id),
     assertCanAttachFile(fastify, userId, body.institution_id, body.file_id),
@@ -502,7 +505,13 @@ export const createDegreeThesis = async (
   ])
   const thesisId = await fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'degree-thesis-create', `${body.institution_id}:${userId}`)
-    return insertThesisDraft(tx, body, userId, institution.slug, audit)
+    return insertThesisDraft(
+      tx,
+      body,
+      userId,
+      fastify.config?.INSTITUTION_CODE || institution.slug,
+      audit,
+    )
   })
 
   return {
@@ -520,6 +529,8 @@ export const updateDegreeThesis = async (
 ) => {
   const thesis = await findThesis(fastify, id)
   const access = await resolveAccess(fastify, thesis, userId)
+  if (isAbstractReference(body.abstract))
+    throw fastify.httpErrors.badRequest('Expected abstract text, not a file name, path or link')
   if (!access.canEdit) {
     throw fastify.httpErrors.forbidden('You cannot edit this degree thesis in its current state')
   }
@@ -655,6 +666,8 @@ export const submitDegreeThesis = async (
         'The degree thesis changed while it was being submitted; reload and try again',
       )
     }
+    if (isAbstractReference(thesis.current_version?.abstract))
+      throw fastify.httpErrors.conflict('Correct the abstract before submission')
     const now = new Date()
     await tx.degree_thesis_versions.update({
       where: { id: current.currentVersionId },
@@ -713,8 +726,10 @@ export const reviewDegreeThesis = async (
     if (updatedCase.status === 'approved' && updatedCase.currentVersionId) {
       const approved = await tx.degree_thesis_versions.findUniqueOrThrow({
         where: { id: updatedCase.currentVersionId, thesisId: id },
-        select: { visibility: true },
+        select: { visibility: true, abstract: true },
       })
+      if (isAbstractReference(approved.abstract))
+        throw fastify.httpErrors.conflict('Correct the abstract before approval')
       const listed = approved.visibility === 'institution' || approved.visibility === 'public'
       await tx.degree_theses.update({
         where: { id },

@@ -1,3 +1,4 @@
+import { isAbstractReference } from '../utils/abstract-text'
 import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Static } from 'typebox'
@@ -277,6 +278,12 @@ export const createReviewChange = async (
       })
       attributionTarget = { person: target, author }
     }
+    if (
+      input.subjectType === 'degree_thesis' &&
+      input.change.kind === 'metadata' &&
+      isAbstractReference(input.change.abstract)
+    )
+      throw fastify.httpErrors.badRequest('Expected abstract text, not a file name, path or link')
     if (input.change.kind === 'metadata' && Object.keys(input.change).length === 1)
       throw fastify.httpErrors.badRequest('Provide at least one metadata change')
     const workflow = await tx.institution_review_workflows.findFirst({

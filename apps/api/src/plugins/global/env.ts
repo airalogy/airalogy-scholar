@@ -11,6 +11,7 @@ declare module 'fastify' {
       PORT: number
       MANAGEMENT_MODE: 'airalogy_managed' | 'self_hosted'
       INSTITUTION_SLUG: string
+      INSTITUTION_CODE?: string
       CONTENT_ACCESS_MODE: 'public' | 'authenticated'
       STORAGE_PROVIDER: 'oss' | 'local'
       LOCAL_STORAGE_DIR: string
@@ -91,6 +92,7 @@ const schema = Type.Object({
     default: 'self_hosted',
   }),
   INSTITUTION_SLUG: Type.String({ default: '' }),
+  INSTITUTION_CODE: Type.String({ default: '', pattern: '^(?:[A-Z][A-Z0-9]{1,15})?$' }),
   CONTENT_ACCESS_MODE: Type.Union([Type.Literal('public'), Type.Literal('authenticated')], {
     default: 'public',
   }),

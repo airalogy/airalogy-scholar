@@ -404,6 +404,10 @@ preflight() {
   ensure_env_file
   ensure_secret JWT_SECRET 32
   ensure_secret DATABASE_URL 20
+  institution_code=${INSTITUTION_CODE:-$(read_env_value INSTITUTION_CODE)}
+  if [ -n "$institution_code" ]; then
+    printf '%s\n' "$institution_code" | LC_ALL=C grep -Eq '^[A-Z][A-Z0-9]{1,15}$' || fail 'INSTITUTION_CODE must contain 2-16 uppercase letters/digits starting with a letter'
+  fi
   institution_slug=${INSTITUTION_SLUG:-$(read_env_value INSTITUTION_SLUG)}
   [ -n "$institution_slug" ] || fail 'INSTITUTION_SLUG is required'
   case "$institution_slug" in

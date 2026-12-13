@@ -18,8 +18,13 @@ export const applyThesisIntake = async (
   credentialId: string,
   id: string,
   grant?: ReleaseGrant,
+  collectOnly: boolean = false,
 ): Promise<{ outcome: string; issue?: string }> => {
   const policy = await getIntakePolicy(tx, institutionId, credentialId, 'degree_thesis')
+  // A collection-only client must never follow a changed policy into automatic submission or publication.
+  if (collectOnly && (policy?.mode !== 'collect' || grant)) {
+    throw app.httpErrors.preconditionFailed('A matching internal collection policy is required')
+  }
   if (!policy) throw app.httpErrors.conflict('Configure an intake policy first or use import-draft')
   const thesis = await tx.degree_theses.findUniqueOrThrow({
     where: { id, institutionId, importCredentialId: credentialId },

@@ -16,6 +16,7 @@ import {
   getDegreeThesis,
   submitDegreeThesis,
 } from '../src/routes/v1/theses/service'
+import { isAbstractReference } from '../src/utils/abstract-text'
 import { createDegreeThesisRecordCode } from '../src/routes/v1/theses/record-code'
 import { addDirectoryMocks } from './helpers/directory-mocks'
 
@@ -68,6 +69,10 @@ test('degree thesis inputs and shared review workflows enforce structured limits
 })
 
 test('degree thesis record codes are opaque, institution-prefixed, and deterministic', () => {
+  assert.equal(
+    createDegreeThesisRecordCode('UNI', Buffer.alloc(12)),
+    'UNI-THS-00000000000000000000',
+  )
   const first = createDegreeThesisRecordCode('example-university', Buffer.alloc(12, 0))
   const second = createDegreeThesisRecordCode('example-university', Buffer.alloc(12, 255))
   assert.match(first, /^EXAMPLE-UNIVERSI-THS-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{20}$/u)
@@ -80,6 +85,29 @@ test('degree thesis record codes are opaque, institution-prefixed, and determini
     'ABCDEFGHIJKLMNO-THS-00000000000000000000',
   )
   assert.throws(() => createDegreeThesisRecordCode('example', Buffer.alloc(16, 0)))
+})
+
+test('an abstract can be absent or include citations, never a standalone file or URL', () => {
+  for (const reference of [
+    ' 摘要.TXT ',
+    'abstract file.pdf',
+    'ftp://example.invalid/a',
+    '/docs/summary',
+    'C:\\folder\\file',
+    'https://example.invalid',
+    'abstract．txt',
+  ]) {
+    assert.equal(isAbstractReference(reference), true, reference)
+  }
+  for (const prose of [
+    null,
+    '',
+    '研究方法详见 data.txt。',
+    'Data: results and conclusions.',
+    'See https://example.invalid for data.',
+  ]) {
+    assert.equal(isAbstractReference(prose), false)
+  }
 })
 
 test('degree thesis creation rejects a review node from another institution', async (t) => {

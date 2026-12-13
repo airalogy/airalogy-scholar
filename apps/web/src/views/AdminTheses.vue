@@ -66,14 +66,20 @@
             <div><dt>{{ $t('degreeTheses.trainingUnitLabel') }}</dt><dd>{{ selectedThesis.current_version.training_unit }}</dd></div>
             <div><dt>{{ $t('degreeTheses.majorLabel') }}</dt><dd>{{ selectedThesis.current_version.major }}</dd></div>
             <div><dt>{{ $t('degreeTheses.awardYearLabel') }}</dt><dd>{{ selectedThesis.current_version.award_year }}</dd></div>
-            <div><dt>{{ $t('degreeTheses.versionLabel') }}</dt><dd>v{{ selectedThesis.current_version.version_number }}</dd></div>
             <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t('degreeTheses.visibility.' + selectedThesis.current_version.visibility) }}</dd></div>
             <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="selectedThesis.current_version" /></dd></div>
           </dl>
-          <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t('common.noAbstract') }}</p>
+          <div v-if="!imported" class="access-preview">
+            <strong>{{ $t('intake.previewTitle') }}</strong>
+            <span>{{ readerPreview }}</span>
+            <span v-if="selectedThesis.current_version.confidentiality_until">{{ $t('intake.confidentialPreview', { date: selectedThesis.current_version.confidentiality_until }) }}</span>
+            <span v-if="selectedThesis.current_version.fulltext_visibility !== 'restricted' && selectedThesis.current_version.fulltext_embargo_until">{{ $t('intake.embargoPreview', { date: selectedThesis.current_version.fulltext_embargo_until }) }}</span>
+          </div>
+          <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t(imported ? 'degreeTheses.pendingAbstract' : 'common.noAbstract') }}</p>
           <div v-if="imported" class="import-origin">
             <span v-if="selectedThesis.intake_issue">{{ $t('intake.' + selectedThesis.intake_issue) }}</span>
-            <strong>{{ $t('degreeTheses.actions.draft_imported') }}</strong>
+            <strong>{{ $t(selectedThesis.collected_at ? 'intake.collected' : 'intake.draft') }}</strong>
+            <span>{{ $t('degreeTheses.releaseAfterReview') }}</span>
             <span>{{ originName }} · {{ new Date(selectedThesis.created_at).toLocaleString() }}</span>
             <router-link v-if="selectedThesis.can_edit" class="secondary-btn" :to="`/theses/${selectedThesis.id}/edit`">{{ $t('degreeTheses.checkDraft') }}</router-link>
           </div>
@@ -175,6 +181,13 @@ const queueTotal = ref(0)
 const queueOffset = ref(0)
 const queuePageSize = 50
 const selectedThesis = ref<DegreeThesis | null>(null)
+const readerPreview = computed(() => {
+  const version = selectedThesis.value?.current_version
+  if (!version || version.visibility === 'restricted') return t('intake.internalOnly')
+  const audience = t('degreeTheses.visibility.' + version.visibility)
+  const pdfOpen = version.has_file && version.fulltext_visibility === version.visibility
+  return t(pdfOpen ? 'intake.previewFile' : 'intake.previewMetadata', { audience })
+})
 const originName = computed(() => selectedThesis.value?.review_history.find(action => action.action === 'draft_imported')?.actor_name)
 const queueLoading = ref(false)
 const searchQuery = ref('')
@@ -366,6 +379,8 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .panel-heading > div, .queue-item > *, .review-metadata dd { min-width: 0; overflow-wrap: anywhere; }
 .panel-heading > .text-btn, .admin-header > .secondary-btn { flex: none; white-space: nowrap; }
 .panel-heading h2, .panel-heading p, .queue-item { line-height: 1.5; }
+.access-preview { display: grid; gap: 4px; background: var(--scholar-primary-light); border-radius: 10px; padding: 14px 16px; font-size: 14px; line-height: 1.6; }
+.access-preview strong { color: var(--scholar-primary); }
 .review-panel .review-abstract { margin: 16px 0; overflow-wrap: anywhere; }
 .panel .queue-item { border-radius: 8px; border-top-color: transparent; }
 .queue-item:hover { background: var(--scholar-primary-light); }

@@ -1,3 +1,4 @@
+import { isAbstractReference } from '../utils/abstract-text'
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '../../prisma/generated/client'
 import { Check } from 'typebox/value'
@@ -117,6 +118,8 @@ const applyThesisChange = async (
           abstract: change.abstract === undefined ? base.abstract : change.abstract,
           keywords: change.keywords ?? base.keywords,
         }
+  if (change.kind === 'metadata' && isAbstractReference(change.abstract))
+    throw new Error('Invalid abstract text')
   const version = await tx.degree_thesis_versions.create({
     data: {
       ...fields,
