@@ -1,13 +1,9 @@
 import type { Prisma } from '../../../prisma/generated/client'
+import type { RecordState } from '../../review/record-state'
 import type { InstitutionPaperBoundMember } from '../../utils/institution-paper-bindings'
 import type { CreatePaperBody, UpdatePaperBody } from './schema'
 
-export type PaperReviewStatus =
-  | 'draft'
-  | 'pending_review'
-  | 'changes_requested'
-  | 'approved'
-  | 'archived'
+export type PaperReviewStatus = RecordState['review']
 
 export const NO_MATCH_PAPER_ID = '00000000-0000-0000-0000-000000000000'
 
@@ -28,6 +24,7 @@ export interface ClaimRecord {
   reviewCaseId: string
   submittedBy: string
   submissionId: string | null
+  collectedAt?: Date | null
   review_status: string
   review_notes: string | null
   reviewedBy: string | null
@@ -89,6 +86,7 @@ export interface FormattedPaper {
   reviewWorkflowId: string | null
   currentReviewStep: number | null
   reviewStatus: PaperReviewStatus
+  recordState?: RecordState
   reviewNotes: string | null
   reviewedAt: string | null
   createdAt: string
@@ -97,6 +95,7 @@ export interface FormattedPaper {
 
 export interface ReviewStatusTotals {
   draft: number
+  not_submitted: number
   pending_review: number
   changes_requested: number
   approved: number
@@ -119,6 +118,7 @@ export const isPendingReviewStatus = (status: PaperReviewStatus): boolean => {
 export const normalizeReviewStatus = (status: unknown): PaperReviewStatus => {
   if (
     status === 'draft' ||
+    status === 'not_submitted' ||
     status === 'pending_review' ||
     status === 'changes_requested' ||
     status === 'approved' ||
@@ -153,6 +153,7 @@ export const toClaimRecord = (claim: ClaimWithReviewCase): ClaimRecord => {
     reviewCaseId: claim.reviewCaseId,
     submittedBy: claim.submittedBy,
     submissionId: claim.submissionId,
+    collectedAt: claim.review_case.collectedAt,
     review_status: claim.review_case.status,
     review_notes: claim.review_case.decision_notes,
     reviewedBy: claim.review_case.decidedBy,
@@ -273,6 +274,7 @@ export const calculatePaperRelevance = (item: FormattedPaper, keyword: string): 
 export const createEmptyReviewStatusTotals = (): ReviewStatusTotals => {
   return {
     draft: 0,
+    not_submitted: 0,
     pending_review: 0,
     changes_requested: 0,
     approved: 0,

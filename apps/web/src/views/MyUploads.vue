@@ -7,6 +7,9 @@
       </div>
 
       <div class="library-status-row">
+        <span v-if="statusTotals.not_submitted" class="library-status-pill library-status-pill--draft">
+          {{ $t('common.paperStatus.notSubmitted') }} {{ statusTotals.not_submitted }}
+        </span>
         <span class="library-status-pill library-status-pill--draft">
           {{ $t('common.paperStatus.draft') }} {{ statusTotals.draft }}
         </span>
@@ -43,7 +46,7 @@
                 class="library-review-badge"
                 :class="`library-review-badge--${item.reviewStatus}`"
               >
-                {{ getReviewStatusLabel(item.reviewStatus) }}
+                {{ $t(paperStatusKey(item)) }}
               </span>
             </div>
             <div class="library-item-meta">
@@ -79,11 +82,10 @@ import { useI18n } from 'vue-i18n'
 import {
   listMyPapers,
   type PaperResponse,
-  type PaperReviewStatus,
   type PaperStatusTotals,
 } from '@/api/papers'
 import { usePublicConfig } from '@/composables/usePublicConfig'
-import { PAPER_STATUS_LABEL_KEYS } from '@/i18n/helpers'
+import { paperStatusKey } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
 
 const isLoading = ref(false)
@@ -92,13 +94,14 @@ const papers = ref<PaperResponse[]>([])
 const total = ref(0)
 const statusTotals = ref<PaperStatusTotals>({
   draft: 0,
+  not_submitted: 0,
   pending_review: 0,
   changes_requested: 0,
   approved: 0,
   archived: 0,
 })
 const PAGE_SIZE = 20
-const { t, locale } = useI18n()
+const { locale } = useI18n()
 const { features } = usePublicConfig()
 
 function formatDate(iso: string) {
@@ -107,10 +110,6 @@ function formatDate(iso: string) {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date(iso))
-}
-
-function getReviewStatusLabel(status: PaperReviewStatus): string {
-  return t(PAPER_STATUS_LABEL_KEYS[status])
 }
 
 async function fetchPage(offset: number) {

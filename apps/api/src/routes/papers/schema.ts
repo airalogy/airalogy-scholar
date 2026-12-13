@@ -1,12 +1,7 @@
+import { RecordReviewSchema, RecordStateSchema } from '../../review/record-state'
 import { Type, type Static } from 'typebox'
 
-export const PaperReviewStatusSchema = Type.Union([
-  Type.Literal('draft'),
-  Type.Literal('pending_review'),
-  Type.Literal('changes_requested'),
-  Type.Literal('approved'),
-  Type.Literal('archived'),
-])
+export const PaperReviewStatusSchema = RecordReviewSchema
 
 export const CreatePaperBodySchema = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 500 }),
@@ -97,6 +92,7 @@ export const PaperResponseSchema = Type.Object({
   reviewWorkflowId: Type.Union([Type.String(), Type.Null()]),
   currentReviewStep: Type.Union([Type.Integer(), Type.Null()]),
   reviewStatus: PaperReviewStatusSchema,
+  recordState: Type.Optional(RecordStateSchema),
   reviewNotes: Type.Union([Type.String(), Type.Null()]),
   reviewedAt: Type.Union([Type.String(), Type.Null()]),
   createdAt: Type.String(),
@@ -105,6 +101,7 @@ export const PaperResponseSchema = Type.Object({
 
 export const PaperStatusTotalsSchema = Type.Object({
   draft: Type.Integer(),
+  not_submitted: Type.Integer(),
   pending_review: Type.Integer(),
   changes_requested: Type.Integer(),
   approved: Type.Integer(),

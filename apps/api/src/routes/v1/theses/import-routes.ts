@@ -11,7 +11,7 @@ import { lockMutationScope } from '../../../utils/advisory-lock'
 import { uploadOssFile } from '../../files/service'
 import { ImportThesisBodySchema, ThesisIntakeSchema } from './schema'
 import { applyThesisIntake } from './intake'
-import { insertThesisDraft } from './service'
+import { insertThesisRecord } from './service'
 
 class Replay extends Error {
   constructor(
@@ -159,7 +159,7 @@ export const thesisImportRoutes: FastifyPluginAsyncTypebox = async (app) => {
         const insert = async (tx: Prisma.TransactionClient, fileId?: string): Promise<void> => {
           await lockMutationScope(tx, 'degree-thesis-create', `${institution.id}:ref:${reference}`)
           await checkExisting(tx)
-          id = await insertThesisDraft(
+          id = await insertThesisRecord(
             tx,
             {
               ...fields,

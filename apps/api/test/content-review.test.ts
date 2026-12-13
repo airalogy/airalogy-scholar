@@ -367,7 +367,7 @@ test('thesis management totals are private, scoped to the site and count records
       institutionId: INSTITUTION_ID,
       importCredentialId: { not: null },
       publishedVersionId: null,
-      review_case: { is: { status: 'draft' } },
+      review_case: { is: { status: { in: ['not_submitted', 'changes_requested', 'approved'] } } },
     },
     { institutionId: INSTITUTION_ID, review_case: { is: { status: 'pending_review' } } },
   ])

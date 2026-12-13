@@ -15,6 +15,7 @@ import { resolveSubmissionWorkflow } from './routing'
 export type ReviewContentType = 'paper' | 'degree_thesis'
 export type ReviewCaseStatus =
   | 'draft'
+  | 'not_submitted'
   | 'pending_review'
   | 'changes_requested'
   | 'approved'
@@ -58,6 +59,7 @@ interface EnsureReviewCaseInput {
 const normalizeStatus = (value: string): ReviewCaseStatus => {
   if (
     value === 'draft' ||
+    value === 'not_submitted' ||
     value === 'pending_review' ||
     value === 'changes_requested' ||
     value === 'approved' ||
@@ -321,7 +323,7 @@ export const submitReviewCase = async (
       importCredentialId: input.importCredentialId,
       action: input.importCredentialId
         ? 'intake_submitted'
-        : previousStatus === 'draft'
+        : previousStatus === 'draft' || previousStatus === 'not_submitted'
           ? 'submitted'
           : 'resubmitted',
       from_status: previousStatus,

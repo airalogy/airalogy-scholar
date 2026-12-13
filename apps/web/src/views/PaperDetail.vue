@@ -65,7 +65,8 @@
                 <span v-if="paper.journal_name && hasPublishYear(paper.publish_year)" class="detail-meta-sep">|</span>
                 <span v-if="hasPublishYear(paper.publish_year)" class="detail-meta-year">{{ paper.publish_year }}</span>
               </div>
-              <div class="detail-review-row">
+              <RecordStateFacts v-if="paper.recordState" :state="paper.recordState" />
+              <div v-else class="detail-review-row">
                 <span class="detail-review-badge" :class="`detail-review-badge--${paper.reviewStatus}`">
                   {{ getReviewStatusLabel(paper.reviewStatus) }}
                 </span>
@@ -242,6 +243,7 @@ import { getPaper, type PaperResponse, type PaperReviewStatus } from '@/api/pape
 import { getBookmarkStatus, addBookmark, removeBookmark } from '@/api/bookmarks'
 import AiChatPanel from '@/components/AiChatPanel.vue'
 import PdfViewer from '@/components/PdfViewer.vue'
+import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import PaperBibliography from '@/components/PaperBibliography.vue'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { LANGUAGE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS, PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'

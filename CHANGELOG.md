@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.6.0] - 2026-12-13
+
+- Distinguish import source, collection, review and catalog publication in paper and thesis management. Imported records no longer count as personal drafts. Full-text access remains separately controlled.
+- Preserve the collection date when editing a thesis. Readers still see the last published version until a revision is approved.
+- Add the `not_submitted` review status and private record state information to the API. Existing import endpoints and historical receipts remain available. Clients with a fixed list of review statuses must handle the new value.
+- A database migration reclassifies drafts from policy-based paper imports and thesis integrations as not submitted. Upgrading does not collect, submit or publish records or change access grants.
+
 ## [6.5.0] - 2026-12-13
 
 - Add a collection-only endpoint for degree theses. Reject new writes on a mismatched credential policy and flag replays of uncollected drafts. Collection does not publish metadata or grant full-text access.

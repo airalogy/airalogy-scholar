@@ -1,5 +1,6 @@
 import { isAbstractReference } from '../../../utils/abstract-text'
 import crypto from 'node:crypto'
+import { importedThesisStatuses, recordState } from '../../../review/record-state'
 import { fileReleased } from '../../../review/intake'
 import type { FastifyInstance } from 'fastify'
 import { markReviewApplied } from '../../../review/rounds'
@@ -280,6 +281,18 @@ const formatThesis = async (
     institution_name: thesis.institution.name,
     submitted_by: showPrivate ? thesis.submittedBy : null,
     status: (showPrivate ? thesis.review_case.status : 'approved') as ReviewCaseStatus,
+    record_state: showPrivate
+      ? recordState({
+          imported: Boolean(thesis.importCredentialId),
+          collectedAt: thesis.review_case.collectedAt,
+          status: thesis.review_case.status,
+          published: Boolean(thesis.published_version),
+          previousVersion: thesis.currentVersionId !== thesis.publishedVersionId,
+          confidential: Boolean(
+            thesis.published_version && isConfidential(thesis.published_version),
+          ),
+        })
+      : null,
     collected_at:
       (showPrivate
         ? (thesis.review_case.collectedAt ?? thesis.publishedAt)
@@ -361,6 +374,7 @@ const formatPublishedThesis = (
     institution_name: thesis.institution.name,
     submitted_by: null,
     status: 'approved' as const,
+    record_state: null,
     collected_at: thesis.publishedAt?.toISOString() ?? null,
     intake_issue: null,
     current_step: null,
@@ -422,13 +436,14 @@ const assertReviewNodeBelongsToInstitution = async (
   }
 }
 
-export const insertThesisDraft = async (
+export const insertThesisRecord = async (
   tx: Prisma.TransactionClient,
   body: CreateDegreeThesisBody,
   userId: string | null,
   institutionSlug: string,
   audit: RequestAuditContext,
 ): Promise<string> => {
+  const initialStatus = audit.importCredentialId ? 'not_submitted' : 'draft'
   const thesisId = crypto.randomUUID()
   const reviewCaseId = crypto.randomUUID()
   const recordCode = createDegreeThesisRecordCode(institutionSlug)
@@ -441,7 +456,7 @@ export const insertThesisDraft = async (
       subjectId: thesisId,
       submittedBy: userId,
       reviewNodeId: body.review_node_id ?? null,
-      status: 'draft',
+      status: initialStatus,
       createdAt: now,
       updatedAt: now,
     },
@@ -479,7 +494,7 @@ export const insertThesisDraft = async (
         importCredentialId: audit.importCredentialId,
         action: audit.importMarker ? 'draft_imported' : 'draft_created',
         notes: audit.importMarker,
-        to_status: 'draft',
+        to_status: initialStatus,
         versionId: version.id,
         sourceIp: audit.sourceIp ?? null,
         userAgent: audit.userAgent?.slice(0, 1000) ?? null,
@@ -505,7 +520,7 @@ export const createDegreeThesis = async (
   ])
   const thesisId = await fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'degree-thesis-create', `${body.institution_id}:${userId}`)
-    return insertThesisDraft(
+    return insertThesisRecord(
       tx,
       body,
       userId,
@@ -571,8 +586,12 @@ export const updateDegreeThesis = async (
         'The degree thesis changed state while it was being edited; reload and try again',
       )
     }
-    const nextStatus =
-      current.review_case.status === 'approved' ? 'draft' : current.review_case.status
+    const resetReview = current.review_case.status === 'approved'
+    const nextStatus = resetReview
+      ? thesis.importCredentialId
+        ? 'not_submitted'
+        : 'draft'
+      : current.review_case.status
     const latestVersion = await tx.degree_thesis_versions.findFirst({
       where: { thesisId: thesis.id },
       orderBy: { version_number: 'desc' },
@@ -600,11 +619,12 @@ export const updateDegreeThesis = async (
           currentVersionId: version.id,
           status: nextStatus,
           intakeIssue: null,
-          ...(!thesis.publishedVersionId ? { collectedAt: null } : {}),
-          currentStep: nextStatus === 'draft' ? null : current.review_case.currentStep,
-          decision_notes: nextStatus === 'draft' ? null : current.review_case.decision_notes,
-          decidedBy: nextStatus === 'draft' ? null : current.review_case.decidedBy,
-          decidedAt: nextStatus === 'draft' ? null : current.review_case.decidedAt,
+          // Collection belongs to the record, not the revision being edited.
+          ...(resetReview ? { submittedAt: null } : {}),
+          currentStep: resetReview ? null : current.review_case.currentStep,
+          decision_notes: resetReview ? null : current.review_case.decision_notes,
+          decidedBy: resetReview ? null : current.review_case.decidedBy,
+          decidedAt: resetReview ? null : current.review_case.decidedAt,
           updatedAt: now,
         },
       }),
@@ -642,7 +662,7 @@ export const submitDegreeThesis = async (
   if (
     !access.canEdit ||
     !thesis.currentVersionId ||
-    !['draft', 'changes_requested'].includes(thesis.review_case.status)
+    !['draft', 'not_submitted', 'changes_requested'].includes(thesis.review_case.status)
   ) {
     throw fastify.httpErrors.forbidden('This degree thesis cannot be submitted')
   }
@@ -660,7 +680,7 @@ export const submitDegreeThesis = async (
     if (
       !current?.currentVersionId ||
       current.currentVersionId !== thesis.currentVersionId ||
-      !['draft', 'changes_requested'].includes(current.review_case.status)
+      !['draft', 'not_submitted', 'changes_requested'].includes(current.review_case.status)
     ) {
       throw fastify.httpErrors.conflict(
         'The degree thesis changed while it was being submitted; reload and try again',
@@ -673,7 +693,7 @@ export const submitDegreeThesis = async (
       where: { id: current.currentVersionId },
       data: { submittedAt: now },
     })
-    // The first human to actually submit the imported draft becomes its applicant.
+    // The first human to actually submit the imported record becomes its applicant.
     // Keep the originating credential and version attribution unchanged.
     if (thesis.importCredentialId && !thesis.submittedBy) {
       await tx.content_review_cases.update({
@@ -896,7 +916,7 @@ export const listDegreeThesisReviewQueue = async (
     ...(imported ? { importCredentialId: { not: null }, publishedVersionId: null } : {}),
     review_case: {
       is: {
-        status: imported ? 'draft' : 'pending_review',
+        status: imported ? { in: importedThesisStatuses } : 'pending_review',
         ...(imported || platformRole === 'platform_admin'
           ? {}
           : {

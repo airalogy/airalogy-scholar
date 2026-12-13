@@ -51,6 +51,7 @@ export const ensureBibliographyClaim = async (
     : null
   const submit = policy ? policy.mode === 'review' && !issue : reviewRequired
   const publish = policy ? policy.mode === 'publish' && !issue : !reviewRequired
+  const initialStatus = policy ? 'not_submitted' : 'draft'
   const collected = publish || (policy?.mode === 'collect' && !issue)
   const now = new Date()
   const claimId = randomUUID()
@@ -73,7 +74,7 @@ export const ensureBibliographyClaim = async (
       currentVersionId: submission.id,
       submittedBy: userId,
       reviewNodeId: scope.reviewNodeId,
-      status: publish ? 'approved' : 'draft',
+      status: publish ? 'approved' : initialStatus,
       intakePolicyId: policy?.id,
       intakeIssue: issue,
       collectedAt: collected ? now : null,
@@ -110,8 +111,8 @@ export const ensureBibliographyClaim = async (
         institutionId,
         actorId: userId,
         action: publish ? 'auto_approved' : collected ? 'policy_collected' : 'policy_held',
-        from_status: 'draft',
-        to_status: publish ? 'approved' : 'draft',
+        from_status: initialStatus,
+        to_status: publish ? 'approved' : initialStatus,
         versionId: submission.id,
         notes: policy
           ? 'Source policy #' + policy.revision + ': ' + (issue ?? policy.mode)

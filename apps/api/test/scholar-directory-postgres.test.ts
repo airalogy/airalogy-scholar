@@ -17,6 +17,7 @@ import { getScholar } from '../src/routes/scholars/service'
 import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
 import institutionRoutes from '../src/routes/institutions'
 import v1Institutions from '../src/routes/v1/institutions'
+import paperRoutes from '../src/routes/papers'
 import thesisRoutes from '../src/routes/v1/theses'
 import { getPreviewUrl } from '../src/routes/files/service'
 import directoryRoutes from '../src/routes/v1/scholars'
@@ -283,6 +284,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       JWT_SECRET: randomBytes(48).toString('hex'),
     } as FastifyInstance['config'])
     await app.register(jwtPlugin)
+    await app.register(paperRoutes, { prefix: '/papers' })
     await app.register(thesisRoutes, { prefix: '/v1/theses' })
     await app.register(directoryRoutes, { prefix: '/v1/scholars' })
     await app.register(institutionRoutes, { prefix: '/institutions' })
@@ -295,6 +297,45 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     await prisma?.$disconnect()
     if (databaseUrl && /^scholar_directory_test_[0-9a-f]{16}$/u.test(schema))
       executeSql(`DROP SCHEMA IF EXISTS "${schema}" CASCADE;`)
+  })
+
+  test('upgrades only unsubmitted imports and leaves manual work and collection dates intact', () => {
+    const migration = readFileSync(
+      path.join(
+        apiRoot,
+        'prisma/migrations/20261213081000_separate_intake_review_state/migration.sql',
+      ),
+      'utf8',
+    )
+    // Model the pre-upgrade state in a disposable session. Never replace live tables.
+    executeSql(`
+      SET search_path TO pg_temp;
+      CREATE TEMP TABLE content_review_cases (
+        id int PRIMARY KEY, "institutionId" int, content_type text, status text, "submittedBy" int,
+        "intakePolicyId" int, "submittedAt" timestamp, "collectedAt" timestamp,
+        CONSTRAINT thesis_unsubmitted_applicant CHECK ("submittedBy" IS NOT NULL OR
+          (content_type = 'degree_thesis' AND ((status = 'draft' AND "submittedAt" IS NULL) OR "intakePolicyId" IS NOT NULL)))
+      );
+      CREATE TEMP TABLE degree_theses ("reviewCaseId" int, "institutionId" int, "importCredentialId" int);
+      INSERT INTO content_review_cases VALUES
+        (1,1,'paper','draft',1,null,null,null),
+        (2,1,'degree_thesis','draft',1,null,null,null),
+        (3,1,'degree_thesis','draft',null,null,null,null),
+        (4,1,'degree_thesis','draft',null,3,null,'2026-01-01'),
+        (5,1,'paper','draft',1,4,null,null),
+        (6,1,'paper','pending_review',1,4,now(),null),
+        (7,1,'degree_thesis','approved',1,3,now(),now()),
+        (8,1,'degree_thesis','changes_requested',1,3,now(),null);
+      INSERT INTO degree_theses VALUES (2,1,null),(3,1,2),(4,1,2),(7,1,2),(8,1,2);
+      CREATE TEMP TABLE expected AS TABLE content_review_cases;
+      UPDATE expected SET status='not_submitted' WHERE id IN (3,4,5);
+      ${migration}
+      DO $verify$ BEGIN
+        IF EXISTS ((TABLE content_review_cases EXCEPT TABLE expected) UNION ALL
+                   (TABLE expected EXCEPT TABLE content_review_cases))
+        THEN RAISE EXCEPTION 'Unexpected changes to review cases'; END IF;
+      END $verify$;
+    `)
   })
 
   test('pages all scholars past the old 100 limit with stable ordering and no duplicates', async () => {
@@ -850,7 +891,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       include: { current_version: true, review_case: true },
     })
     assert.equal(stored.current_version?.visibility, 'restricted')
-    assert.equal(stored.review_case.status, 'draft')
+    assert.equal(stored.review_case.status, 'not_submitted')
     assert.equal(stored.submittedBy, null)
     assert.equal(stored.review_case.submittedBy, null)
     assert.equal(stored.current_version?.createdBy, null)
@@ -871,6 +912,12 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     })
     assert.equal(summary.statusCode, 200, summary.body)
     assert.equal(summary.json().data.imported_drafts, queue.json().data.total)
+    assert.deepEqual(queue.json().data.items[0].record_state, {
+      source: 'integration',
+      collection: 'uncollected',
+      review: 'not_submitted',
+      publication: 'unpublished',
+    })
     const history = queue.json().data.items[0].review_history
     assert.equal(history.length, 1)
     assert.equal(history[0].actor_id, null)
@@ -985,7 +1032,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal(entry.current_version?.abstract, null)
     assert.equal(entry.current_version?.visibility, 'restricted')
     assert.ok(entry.review_case.collectedAt)
-    assert.equal(entry.review_case.status, 'draft')
+    assert.equal(entry.review_case.status, 'not_submitted')
     assert.equal(entry.publishedVersionId, null)
     assert.equal((await collectOnly('internal')).json().data.outcome, 'replayed')
     const editEntry = (abstract: string) =>
@@ -1019,6 +1066,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await receive('publicTheses', grant)).json().data.created, false)
     const publicTheses = await publicList()
     assert.equal(publicTheses.total, 1)
+    assert.equal(publicTheses.items[0].record_state, null)
     assert.equal(publicTheses.items[0].published_version.fulltext_visibility, 'restricted')
     assert.equal(publicTheses.items[0].published_version.student_id, null)
     assert.doesNotMatch(JSON.stringify(publicTheses), /LIBRARY-1|PRIVATE-STUDENT|Synthetic grant/)
@@ -1128,12 +1176,21 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal((await publicList()).total, 4)
     const enriched = await editEntry('A verified abstract in plain text.')
     assert.equal(enriched.statusCode, 200, enriched.body)
+    assert.deepEqual(enriched.json().data.record_state, {
+      source: 'integration',
+      collection: 'collected',
+      review: 'not_submitted',
+      publication: 'unpublished',
+    })
+    assert.equal(enriched.json().data.collected_at, entry.review_case.collectedAt?.toISOString())
     const submitEntry = await app.inject({
       method: 'POST',
       url: '/v1/theses/' + entry.id + '/submit',
       headers: headers(admin),
     })
     assert.equal(submitEntry.statusCode, 200, submitEntry.body)
+    assert.equal(submitEntry.json().data.record_state.review, 'pending_review')
+    assert.equal(submitEntry.json().data.record_state.collection, 'collected')
     assert.equal((await publicList()).total, 4)
     const reviewed = await app.inject({
       method: 'POST',
@@ -1146,8 +1203,27 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       reviewed.json().data.published_version.abstract,
       'A verified abstract in plain text.',
     )
+    assert.equal(reviewed.json().data.record_state.publication, 'published')
+    assert.equal(reviewed.json().data.collected_at, entry.review_case.collectedAt?.toISOString())
     assert.equal(reviewed.json().data.published_version.fulltext_visibility, 'restricted')
     assert.equal((await publicList()).total, 5)
+    const revised = await editEntry('An unapproved revision.')
+    assert.equal(revised.statusCode, 200, revised.body)
+    assert.deepEqual(revised.json().data.record_state, {
+      source: 'integration',
+      collection: 'collected',
+      review: 'not_submitted',
+      publication: 'previous_version',
+    })
+    assert.equal(revised.json().data.collected_at, entry.review_case.collectedAt?.toISOString())
+    const publicDetail = await app.inject({ url: '/v1/theses/' + entry.id })
+    assert.equal(publicDetail.statusCode, 200, publicDetail.body)
+    assert.equal(publicDetail.json().data.record_state, null)
+    assert.equal(
+      publicDetail.json().data.published_version.abstract,
+      'A verified abstract in plain text.',
+    )
+    assert.doesNotMatch(publicDetail.body, /An unapproved revision/)
     const paperWriter = await create(owner, ['papers:import'])
     assert.equal(paperWriter.statusCode, 200, paperWriter.body)
     const paperSource = paperWriter.json().data
@@ -1193,10 +1269,48 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       assert.ok(row, result.body)
       assert.equal(
         row.review_case.status,
-        mode === 'publish' ? 'approved' : mode === 'review' ? 'pending_review' : 'draft',
+        mode === 'publish' ? 'approved' : mode === 'review' ? 'pending_review' : 'not_submitted',
       )
       assert.equal(Boolean(row.review_case.collectedAt), ['collect', 'publish'].includes(mode))
       assert.equal(row.fullTextRestricted, true)
+      if (mode === 'draft' || mode === 'collect') {
+        const listing = await app.inject({
+          url: queueUrl.replace('all', mode === 'collect' ? 'collected' : 'unverified'),
+          headers: headers(admin),
+        })
+        assert.equal(listing.statusCode, 200, listing.body)
+        const record = listing
+          .json()
+          .data.items.find((item: { reference: string }) => item.reference === doi)
+        assert.deepEqual(record?.state, {
+          source: 'integration',
+          collection: mode === 'collect' ? 'collected' : 'uncollected',
+          review: 'not_submitted',
+          publication: 'unpublished',
+        })
+      }
+    }
+    for (const url of [
+      '/papers/?scope=institution&institution_id=' + institutionId + '&review_status=not_submitted',
+      '/papers/review-queue?reviewStatus=not_submitted',
+      '/papers/institution-uploads?institution_id=' +
+        institutionId +
+        '&review_status=not_submitted',
+    ]) {
+      const response = await app.inject({ url, headers: headers(admin) })
+      assert.equal(response.statusCode, 200, response.body)
+      const result = response.json()
+      assert.equal(result.statusTotals.draft, 0)
+      assert.equal(result.statusTotals.not_submitted, 2)
+      for (const mode of ['collect', 'draft']) {
+        const item = result.items.find(
+          (paper: { doi: string }) => paper.doi === '10.1234/intake-' + mode,
+        )
+        assert.equal(
+          item?.recordState?.collection,
+          mode === 'collect' ? 'collected' : 'uncollected',
+        )
+      }
     }
     const workflow = await prisma.institution_review_workflows.create({
       data: {

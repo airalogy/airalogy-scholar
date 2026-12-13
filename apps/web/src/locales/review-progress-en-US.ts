@@ -28,7 +28,7 @@ export default {
     stageCount: '{approved} / {total} approval tasks passed', taskHistory: 'Related activity',
     executionStates: { not_applicable: 'Not applicable', pending: 'Awaiting repository update', applied: 'Applied to repository', failed: 'Update failed · administrator action required' },
     kinds: { author: 'Author confirmation', role: 'Role approval', relationship: 'Supervisor / responsible-person approval', cc: 'CC', routing: 'Routing exception' },
-    states: { pending: 'Awaiting review', queued: 'Not started', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', withdrawn: 'Withdrawn', superseded: 'Superseded', cancelled: 'Cancelled', notified: 'CC recorded', pending_review: 'Under review', draft: 'Draft', archived: 'Closed', unknown: 'Recorded' },
+    states: { pending: 'Awaiting review', queued: 'Not started', approved: 'Approved', changes_requested: 'Changes requested', rejected: 'Rejected', withdrawn: 'Withdrawn', superseded: 'Superseded', cancelled: 'Cancelled', notified: 'CC recorded', pending_review: 'Under review', draft: 'Draft', not_submitted: 'Not submitted', archived: 'Closed', unknown: 'Recorded' },
     actions: { submitted: 'Submitted', resubmitted: 'Resubmitted', task_approved: 'Task approved', task_changes_requested: 'Changes requested', approved: 'Review approved', step_approved: 'Stage approved', changes_requested: 'Returned for changes', withdrawn: 'Withdrawn', rejected: 'Rejected', task_reassigned: 'Reviewer reassigned', participants_verified: 'Participants verified', change_proposed: 'Change requested', change_applied: 'Repository update applied', execution_retried: 'Repository update retried', round_restarted: 'New round started', recorded: 'Activity recorded' },
   },
 }

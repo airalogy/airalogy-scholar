@@ -57,6 +57,7 @@ test('anonymous visitors can browse public papers and published degree theses', 
     total: 0,
     statusTotals: {
       draft: 0,
+      not_submitted: 0,
       pending_review: 0,
       changes_requested: 0,
       approved: 0,

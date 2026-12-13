@@ -8,7 +8,7 @@
         <div class="header-main">
           <div class="badges">
             <span class="status-badge" :class="`status-badge--${thesis.status}`">
-              {{ thesis.collected_at && !thesis.published_version && thesis.status === 'draft' ? $t('intake.collected') : $t(`degreeTheses.status.${thesis.status}`) }}
+              {{ thesis.status === 'not_submitted' && !thesis.published_version ? $t(thesis.collected_at ? 'intake.collected' : 'intake.unverified') : $t(`degreeTheses.status.${thesis.status}`) }}
             </span>
             <span class="meta-badge">{{ displayVersion.degree_category }}</span>
             <span class="meta-badge">{{ displayVersion.award_year }}</span>
@@ -42,6 +42,7 @@
         </div>
       </header>
 
+      <RecordStateFacts v-if="thesis.record_state && thesis.status !== 'draft'" :state="thesis.record_state" />
       <div v-if="thesis.decision_notes" class="review-alert">
         <strong>{{ $t('degreeTheses.reviewNote') }}</strong>
         <span>{{ thesis.decision_notes }}</span>
@@ -67,7 +68,7 @@
               <div><dt>{{ $t('degreeTheses.awardYearLabel') }}</dt><dd>{{ displayVersion.award_year }}</dd></div>
               <div><dt>{{ $t('degreeTheses.advisorsLabel') }}</dt><dd>{{ displayVersion.advisors.join('、') || $t('common.notFilled') }}</dd></div>
               <div><dt>{{ $t('degreeTheses.languageLabel') }}</dt><dd>{{ displayVersion.language }}</dd></div>
-              <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t(`degreeTheses.visibility.${displayVersion.visibility}`) }}</dd></div>
+              <div><dt>{{ $t(thesis.current_version && thesis.current_version.id !== thesis.published_version?.id ? 'recordState.proposal' : 'degreeTheses.visibilityLabel') }}</dt><dd>{{ $t(`degreeTheses.visibility.${displayVersion.visibility}`) }}</dd></div>
               <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="displayVersion" /></dd></div>
             </dl>
           </section>
@@ -104,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import ThesisFileScope from '@/components/ThesisFileScope.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

@@ -1,12 +1,9 @@
 import { apiClient } from './client'
 import { uploadFile } from './files'
 
-export type DegreeThesisStatus =
-  | 'draft'
-  | 'pending_review'
-  | 'changes_requested'
-  | 'approved'
-  | 'archived'
+import type { RecordState } from './record-state'
+
+export type DegreeThesisStatus = RecordState['review']
 export type DegreeThesisVisibility = 'public' | 'institution' | 'restricted'
 
 export interface DegreeThesisVersion {
@@ -63,6 +60,7 @@ export interface ContentReviewAction {
 }
 
 export interface DegreeThesis {
+  record_state?: RecordState | null
   id: string
   record_code: string
   institution_reference: string | null

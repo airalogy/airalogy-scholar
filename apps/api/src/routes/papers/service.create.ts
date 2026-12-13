@@ -124,6 +124,9 @@ export async function createPaper(
       where: buildClaimScopeWhere(paper.id, scope),
       include: { review_case: true, primary_submission: { select: { metadata_snapshot: true } } },
     })
+    if (existingClaim?.review_case.status === 'not_submitted') {
+      throw fastify.httpErrors.conflict('Verify the imported record in the intake queue first')
+    }
     if (delegation) assertDelegatedClaimAvailable(fastify, existingClaim, userId, delegation.unitId)
     else if (isDelegatedSnapshot(existingClaim?.primary_submission?.metadata_snapshot))
       throw fastify.httpErrors.conflict(

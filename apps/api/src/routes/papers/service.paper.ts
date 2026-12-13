@@ -1,3 +1,4 @@
+import { recordState } from '../../review/record-state'
 import type { FastifyInstance } from 'fastify'
 import type { papers as PaperRecord } from '../../../prisma/generated/client'
 import type { InstitutionPaperBoundMember } from '../../utils/institution-paper-bindings'
@@ -451,6 +452,15 @@ const buildFormattedPaper = (
     reviewNodeId: claim?.reviewNodeId ?? null,
     reviewWorkflowId: claim?.reviewWorkflowId ?? null,
     currentReviewStep: claim?.currentReviewStep ?? null,
+    ...(claim?.review_status === 'not_submitted'
+      ? {
+          recordState: recordState({
+            imported: true,
+            status: claim.review_status,
+            collectedAt: claim.collectedAt ?? null,
+          }),
+        }
+      : {}),
     reviewStatus: claim ? normalizeReviewStatus(claim.review_status) : 'pending_review',
     reviewNotes: claim?.review_notes ?? null,
     reviewedAt: claim?.reviewedAt ? claim.reviewedAt.toISOString() : null,

@@ -106,7 +106,7 @@ beforeEach(() => {
   vi.mocked(getDegreeThesisFacets).mockResolvedValue({ training_units: ['示例学院'], majors: ['示例专业'], degree_categories: ['博士'], award_years: [2026] })
   vi.mocked(listDegreeTheses).mockResolvedValue({ items: [thesis()], total: 45 })
   vi.mocked(listMyDegreeTheses).mockResolvedValue({ items: [thesis()], total: 1 })
-  vi.mocked(listPapers).mockResolvedValue({ items: [paper], total: 25, statusTotals: { approved: 25, archived: 0, changes_requested: 0, draft: 0, pending_review: 0 } })
+  vi.mocked(listPapers).mockResolvedValue({ items: [paper], total: 25, statusTotals: { approved: 25, archived: 0, changes_requested: 0, draft: 0, not_submitted: 0, pending_review: 0 } })
   vi.mocked(searchAuthors).mockResolvedValue({ items: [], total: 0 })
 })
 afterEach(() => {

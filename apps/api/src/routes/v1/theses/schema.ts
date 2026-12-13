@@ -1,12 +1,7 @@
+import { RecordReviewSchema, RecordStateSchema } from '../../../review/record-state'
 import { Type, type Static } from 'typebox'
 
-export const DegreeThesisStatusSchema = Type.Union([
-  Type.Literal('draft'),
-  Type.Literal('pending_review'),
-  Type.Literal('changes_requested'),
-  Type.Literal('approved'),
-  Type.Literal('archived'),
-])
+export const DegreeThesisStatusSchema = RecordReviewSchema
 
 export const DegreeThesisVisibilitySchema = Type.Union([
   Type.Literal('public'),
@@ -178,6 +173,7 @@ export const DegreeThesisSchema = Type.Object({
   institution_name: Type.String(),
   submitted_by: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   status: DegreeThesisStatusSchema,
+  record_state: Type.Union([RecordStateSchema, Type.Null()]),
   collected_at: Type.Union([Type.String(), Type.Null()]),
   intake_issue: Type.Union([Type.String(), Type.Null()]),
   current_step: Type.Union([Type.Integer(), Type.Null()]),

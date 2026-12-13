@@ -20,6 +20,10 @@
           <div class="admin-stat-label">{{ $t('common.paperStatus.draft') }}</div>
           <div class="admin-stat-value">{{ statusTotals.draft }}</div>
         </button>
+        <button v-if="statusTotals.not_submitted || reviewStatus === 'not_submitted'" class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'not_submitted'" @click="setStatusFilter('not_submitted')">
+          <div class="admin-stat-label">{{ $t('common.paperStatus.notSubmitted') }}</div>
+          <div class="admin-stat-value">{{ statusTotals.not_submitted }}</div>
+        </button>
         <button class="admin-stat-card" type="button" :aria-pressed="reviewStatus === 'pending_review'" @click="setStatusFilter('pending_review')">
           <div class="admin-stat-label">{{ $t('common.paperStatus.pendingReview') }}</div>
           <div class="admin-stat-value">{{ statusTotals.pending_review }}</div>
@@ -91,7 +95,7 @@
               </div>
             </div>
             <span class="admin-review-badge" :class="`admin-review-badge--${paper.reviewStatus}`">
-              {{ getReviewStatusLabel(paper.reviewStatus) }}
+              {{ $t(paperStatusKey(paper)) }}
             </span>
           </div>
 
@@ -180,13 +184,14 @@ import {
   type PaperReviewStatus,
   type PaperStatusTotals,
 } from '@/api/papers'
-import { PAPER_STATUS_LABEL_KEYS } from '@/i18n/helpers'
+import { PAPER_STATUS_LABEL_KEYS, paperStatusKey } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
 
 type ReviewDecision = 'approve' | 'request_changes'
 
 const filterOptions: PaperReviewStatus[] = [
   'draft',
+  'not_submitted',
   'pending_review',
   'changes_requested',
   'approved',
@@ -213,6 +218,7 @@ const isLoading = ref(false)
 const isSubmitting = ref(false)
 const statusTotals = ref<PaperStatusTotals>({
   draft: 0,
+  not_submitted: 0,
   pending_review: 0,
   changes_requested: 0,
   approved: 0,

@@ -133,7 +133,7 @@
       <div v-if="errorMessage" class="error-message">{{ errorMessage }}</div>
       <footer class="form-actions">
         <button class="secondary-btn" type="submit" :disabled="saving">
-          {{ saving ? $t('degreeTheses.saving') : $t('degreeTheses.saveDraft') }}
+          {{ saving ? $t('degreeTheses.saving') : $t(imported ? 'recordState.save' : 'degreeTheses.saveDraft') }}
         </button>
         <button class="primary-btn" type="button" :disabled="saving" @click="save(true)">
           {{ saving ? $t('degreeTheses.saving') : $t('degreeTheses.saveAndSubmit') }}
@@ -260,7 +260,7 @@ const load = async (): Promise<void> => {
       return
     }
     institutionId.value = thesis.institution_id
-    imported.value = thesis.review_history.some(action => action.action === 'draft_imported')
+    imported.value = thesis.record_state?.source === 'integration'
     const version = thesis.current_version
     Object.assign(form, {
       institution_reference: thesis.institution_reference ?? '',
@@ -333,7 +333,7 @@ const save = async (submitAfterSave: boolean): Promise<void> => {
       : await createDegreeThesis({ ...payload, institution_id: institutionId.value })
     const result = submitAfterSave ? await submitDegreeThesis(thesis.id) : thesis
     Message.success(
-      submitAfterSave ? t('degreeTheses.submitSuccess') : t('degreeTheses.saveSuccess'),
+      submitAfterSave ? t('degreeTheses.submitSuccess') : t(imported.value ? 'recordState.saved' : 'degreeTheses.saveSuccess'),
     )
     await router.push(`/theses/${result.id}`)
   } catch (error) {

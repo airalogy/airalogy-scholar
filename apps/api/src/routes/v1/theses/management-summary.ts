@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import type { Static } from 'typebox'
+import { importedThesisStatuses } from '../../../review/record-state'
 import { getConfiguredInstitution } from '../../../utils/institution-scope'
 import { assertCanEditInstitution } from '../../../utils/permissions'
 import type { DegreeThesisManagementSummarySchema } from './schema'
@@ -14,7 +15,7 @@ export const getThesisManagementSummary = async (
   // Counts describe the same snapshot, not a partition: an older version can
   // remain published while a revision is under review.
   const theses = fastify.prisma.degree_theses
-  const [total, importedDrafts, pendingReview, published, collected, needsAttention] =
+  const [total, importedRecords, pendingReview, published, collected, needsAttention] =
     await fastify.prisma.$transaction(
       [
         theses.count({ where: { institutionId } }),
@@ -23,7 +24,7 @@ export const getThesisManagementSummary = async (
             institutionId,
             importCredentialId: { not: null },
             publishedVersionId: null,
-            review_case: { is: { status: 'draft' } },
+            review_case: { is: { status: { in: importedThesisStatuses } } },
           },
         }),
         theses.count({
@@ -61,7 +62,7 @@ export const getThesisManagementSummary = async (
             review_case: {
               is: {
                 OR: [
-                  { status: 'draft', intakeIssue: { not: null } },
+                  { status: 'not_submitted', collectedAt: null },
                   { status: 'changes_requested' },
                 ],
               },
@@ -75,7 +76,7 @@ export const getThesisManagementSummary = async (
     code: 0,
     data: {
       total,
-      imported_drafts: importedDrafts,
+      imported_drafts: importedRecords,
       pending_review: pendingReview,
       published,
       collected,

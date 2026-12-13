@@ -28,7 +28,7 @@ export default {
     stageCount: '已通过 {approved} / {total} 个审批任务', taskHistory: '相关处理记录',
     executionStates: { not_applicable: '不适用', pending: '等待执行入库', applied: '已生效', failed: '执行失败 · 需管理员处理' },
     kinds: { author: '作者确认', role: '角色审批', relationship: '导师 / 负责人审批', cc: '抄送', routing: '分流异常' },
-    states: { pending: '待审核', queued: '未开始', approved: '已通过', changes_requested: '退回修改', rejected: '已驳回', withdrawn: '已撤回', superseded: '已被新轮次替代', cancelled: '已取消', notified: '已记录抄送', pending_review: '审核中', draft: '草稿', archived: '已关闭', unknown: '已记录' },
+    states: { pending: '待审核', queued: '未开始', approved: '已通过', changes_requested: '退回修改', rejected: '已驳回', withdrawn: '已撤回', superseded: '已被新轮次替代', cancelled: '已取消', notified: '已记录抄送', pending_review: '审核中', draft: '草稿', not_submitted: '未送审', archived: '已关闭', unknown: '已记录' },
     actions: { submitted: '提交申请', resubmitted: '重新提交', task_approved: '任务通过', task_changes_requested: '要求修改', approved: '审核通过', step_approved: '阶段通过', changes_requested: '退回修改', withdrawn: '撤回申请', rejected: '驳回申请', task_reassigned: '改派审核人', participants_verified: '核验参与人员', change_proposed: '提交变更', change_applied: '执行入库成功', execution_retried: '重试入库', round_restarted: '启动新轮次', recorded: '处理记录' },
   },
 }

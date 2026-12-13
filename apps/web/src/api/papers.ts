@@ -1,3 +1,4 @@
+import type { RecordState } from './record-state'
 import { apiClient } from './client'
 import { uploadFile } from './files'
 
@@ -19,12 +20,7 @@ export interface PaperBoundMember {
   authorName: string
 }
 
-export type PaperReviewStatus =
-  | 'draft'
-  | 'pending_review'
-  | 'changes_requested'
-  | 'approved'
-  | 'archived'
+export type PaperReviewStatus = RecordState['review']
 
 export interface PaperResponse {
   id: string
@@ -55,6 +51,7 @@ export interface PaperResponse {
   labId: string | null
   labName: string | null
   reviewStatus: PaperReviewStatus
+  recordState?: RecordState
   reviewNotes: string | null
   reviewedAt: string | null
   createdAt: string
@@ -63,6 +60,7 @@ export interface PaperResponse {
 
 export interface PaperStatusTotals {
   draft: number
+  not_submitted: number
   pending_review: number
   changes_requested: number
   approved: number

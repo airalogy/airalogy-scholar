@@ -123,7 +123,7 @@ const buildListQueryContext = (
     claimFilters.push(Prisma.sql`crc.status = ${query.review_status}`)
   } else {
     claimFilters.push(
-      Prisma.sql`crc.status IN ('draft', 'pending_review', 'changes_requested', 'approved', 'archived')`,
+      Prisma.sql`crc.status IN ('draft', 'not_submitted', 'pending_review', 'changes_requested', 'approved', 'archived')`,
     )
   }
 
@@ -295,6 +295,7 @@ const buildListQueryContext = (
         pc.*,
         crc."workflowId" AS "reviewWorkflowId",
         crc."currentStep" AS "currentReviewStep",
+        crc."collectedAt",
         crc.status AS review_status,
         crc.decision_notes AS review_notes,
         crc."decidedBy" AS "reviewedBy",
@@ -314,6 +315,7 @@ const buildListQueryContext = (
         fc."currentReviewStep",
         fc."submittedBy",
         fc."submissionId",
+        fc."collectedAt",
         fc.review_status,
         fc.review_notes,
         fc."reviewedBy",
@@ -334,6 +336,7 @@ const buildListQueryContext = (
         sc."currentReviewStep",
         sc."submittedBy",
         sc."submissionId",
+        sc."collectedAt",
         sc.review_status,
         sc.review_notes,
         sc."reviewedBy",
@@ -395,6 +398,7 @@ export async function listPapers(
         sr."currentReviewStep",
         sr."submittedBy",
         sr."submissionId",
+        sr."collectedAt",
         sr.review_status,
         sr.review_notes,
         sr."reviewedBy",

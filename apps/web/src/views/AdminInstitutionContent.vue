@@ -156,7 +156,7 @@
                     </div>
                   </div>
                   <span class="review-badge" :class="`review-badge--${paper.reviewStatus}`">
-                    {{ getReviewStatusLabel(paper.reviewStatus) }}
+                    {{ $t(paperStatusKey(paper)) }}
                   </span>
                 </div>
                 <div v-if="paper.abstract" class="content-abstract">{{ paper.abstract }}</div>
@@ -265,7 +265,7 @@
                     </div>
                   </div>
                   <span class="review-badge" :class="`review-badge--${upload.reviewStatus}`">
-                    {{ getReviewStatusLabel(upload.reviewStatus) }}
+                    {{ $t(paperStatusKey(upload)) }}
                   </span>
                 </div>
                 <div class="content-meta content-meta--secondary">
@@ -402,7 +402,7 @@ import {
   type PaperReviewStatus,
   type PaperStatusTotals,
 } from '@/api/papers'
-import { INSTITUTION_ROLE_LABEL_KEYS, PLATFORM_ROLE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS } from '@/i18n/helpers'
+import { INSTITUTION_ROLE_LABEL_KEYS, PLATFORM_ROLE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS, paperStatusKey } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
 import { resolveSafeHttpUrl } from '@/utils/url'
 
@@ -412,6 +412,7 @@ const { t, locale } = useI18n()
 const pageSize = 10
 const filterOptions: PaperReviewStatus[] = [
   'draft',
+  'not_submitted',
   'pending_review',
   'changes_requested',
   'approved',
@@ -439,6 +440,7 @@ const paperQuery = ref('')
 const paperStatus = ref<PaperReviewStatus | ''>('')
 const paperStatusTotals = ref<PaperStatusTotals>({
   draft: 0,
+  not_submitted: 0,
   pending_review: 0,
   changes_requested: 0,
   approved: 0,
@@ -452,6 +454,7 @@ const uploadQuery = ref('')
 const uploadStatus = ref<PaperReviewStatus | ''>('')
 const uploadStatusTotals = ref<PaperStatusTotals>({
   draft: 0,
+  not_submitted: 0,
   pending_review: 0,
   changes_requested: 0,
   approved: 0,
@@ -460,6 +463,7 @@ const uploadStatusTotals = ref<PaperStatusTotals>({
 
 const createEmptyStatusTotals = (): PaperStatusTotals => ({
   draft: 0,
+  not_submitted: 0,
   pending_review: 0,
   changes_requested: 0,
   approved: 0,

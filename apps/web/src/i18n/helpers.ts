@@ -1,10 +1,18 @@
+import type { PaperResponse } from '@/api/papers'
+
 export const PAPER_STATUS_LABEL_KEYS = {
   draft: 'common.paperStatus.draft',
+  not_submitted: 'common.paperStatus.notSubmitted',
   pending_review: 'common.paperStatus.pendingReview',
   changes_requested: 'common.paperStatus.changesRequested',
   approved: 'common.paperStatus.approved',
   archived: 'common.paperStatus.archived',
 } as const
+
+export const paperStatusKey = (paper: Pick<PaperResponse, 'reviewStatus' | 'recordState'>): string => {
+  if (paper.reviewStatus !== 'not_submitted' || !paper.recordState) return PAPER_STATUS_LABEL_KEYS[paper.reviewStatus]
+  return paper.recordState.collection === 'collected' ? 'intake.collected' : 'intake.unverified'
+}
 
 export const PAPER_TYPE_LABEL_KEYS = {
   0: 'common.paperTypes.0',

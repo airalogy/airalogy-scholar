@@ -38,7 +38,7 @@
             <strong>{{ thesis.current_version?.title }}</strong>
             <small>{{ thesis.record_code }}</small>
             <span>{{ thesis.current_version?.author_name }} · {{ thesis.current_version?.training_unit }}</span>
-            <small v-if="imported">{{ $t(thesis.intake_issue ? 'intake.issues' : thesis.collected_at ? 'intake.collected' : 'intake.draft') }} · {{ thesis.current_version?.award_year }}</small>
+            <small v-if="imported">{{ $t(importLabel(thesis)) }} · {{ thesis.current_version?.award_year }}</small>
             <small v-else>{{ $t('degreeTheses.currentStep', { step: thesis.current_step || 1 }) }}</small>
           </button>
         </template>
@@ -62,11 +62,12 @@
             </div>
             <router-link :to="`/theses/${selectedThesis.record_code}`" class="text-btn">{{ $t('degreeTheses.viewDetail') }}</router-link>
           </div>
+          <RecordStateFacts v-if="selectedThesis.record_state" :state="selectedThesis.record_state" />
           <dl class="review-metadata">
             <div><dt>{{ $t('degreeTheses.trainingUnitLabel') }}</dt><dd>{{ selectedThesis.current_version.training_unit }}</dd></div>
             <div><dt>{{ $t('degreeTheses.majorLabel') }}</dt><dd>{{ selectedThesis.current_version.major }}</dd></div>
             <div><dt>{{ $t('degreeTheses.awardYearLabel') }}</dt><dd>{{ selectedThesis.current_version.award_year }}</dd></div>
-            <div><dt>{{ $t('degreeTheses.visibilityLabel') }}</dt><dd>{{ $t('degreeTheses.visibility.' + selectedThesis.current_version.visibility) }}</dd></div>
+            <div><dt>{{ $t('recordState.proposal') }}</dt><dd>{{ $t('degreeTheses.visibility.' + selectedThesis.current_version.visibility) }}</dd></div>
             <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="selectedThesis.current_version" /></dd></div>
           </dl>
           <div v-if="!imported" class="access-preview">
@@ -78,7 +79,7 @@
           <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t(imported ? 'degreeTheses.pendingAbstract' : 'common.noAbstract') }}</p>
           <div v-if="imported" class="import-origin">
             <span v-if="selectedThesis.intake_issue">{{ $t('intake.' + selectedThesis.intake_issue) }}</span>
-            <strong>{{ $t(selectedThesis.collected_at ? 'intake.collected' : 'intake.draft') }}</strong>
+            <strong>{{ $t(importLabel(selectedThesis)) }}</strong>
             <span>{{ $t('degreeTheses.releaseAfterReview') }}</span>
             <span>{{ originName }} · {{ new Date(selectedThesis.created_at).toLocaleString() }}</span>
             <router-link v-if="selectedThesis.can_edit" class="secondary-btn" :to="`/theses/${selectedThesis.id}/edit`">{{ $t('degreeTheses.checkDraft') }}</router-link>
@@ -145,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import ThesisFileScope from '@/components/ThesisFileScope.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -188,6 +190,11 @@ const readerPreview = computed(() => {
   const pdfOpen = version.has_file && version.fulltext_visibility === version.visibility
   return t(pdfOpen ? 'intake.previewFile' : 'intake.previewMetadata', { audience })
 })
+const importLabel = (thesis: DegreeThesis): string => {
+  if (thesis.status === 'changes_requested') return 'degreeTheses.status.changes_requested'
+  if (thesis.intake_issue) return 'intake.issues'
+  return thesis.collected_at ? 'intake.collected' : 'intake.unverified'
+}
 const originName = computed(() => selectedThesis.value?.review_history.find(action => action.action === 'draft_imported')?.actor_name)
 const queueLoading = ref(false)
 const searchQuery = ref('')

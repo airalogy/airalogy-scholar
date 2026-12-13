@@ -17,12 +17,14 @@
       <div class="main">
         <p>{{ t('intake.' + item.kind) }} · {{ item.source }} <span v-if="item.reference">· {{ item.reference }}</span></p>
         <strong>{{ item.title }}</strong>
-        <p :class="{ issue: item.issue }">{{ t('intake.' + (item.issue || (item.collected ? 'collected' : 'draft'))) }}</p>
+        <RecordStateFacts v-if="item.state" :state="item.state" />
+        <p v-if="item.issue" class="issue">{{ t('intake.' + item.issue) }}</p>
+        <p v-else-if="!item.collected">{{ t('intake.unverified') }}</p>
       </div>
       <div class="actions">
         <router-link v-if="item.kind === 'degree_thesis'" :to="'/theses/' + item.subjectId + '/edit'">{{ t('degreeTheses.checkDraft') }}</router-link>
-        <a-button v-if="!item.collected && item.issue !== 'changes_requested' && item.issue !== 'review_required' && item.issue !== 'verify_participants'" :disabled="busy" @click="choose(item, 'collect')">{{ t('intake.collect') }}</a-button>
-        <a-button v-if="item.kind === 'paper'" :disabled="busy" @click="choose(item, 'review')">{{ t('intake.review') }}</a-button>
+        <a-button v-if="item.state?.review === 'not_submitted' && !item.collected && item.issue !== 'changes_requested' && item.issue !== 'review_required' && item.issue !== 'verify_participants'" :disabled="busy" @click="choose(item, 'collect')">{{ t('intake.collect') }}</a-button>
+        <a-button v-if="item.kind === 'paper' && item.state?.review === 'not_submitted'" :disabled="busy" @click="choose(item, 'review')">{{ t('intake.review') }}</a-button>
       </div>
       <form v-if="selection?.caseId === item.caseId" @submit.prevent="decide(item)">
         <label>
@@ -47,6 +49,8 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
+import RecordStateFacts from '@/components/RecordStateFacts.vue'
+import type { RecordState } from '@/api/record-state'
 import { apiClient } from '@/api/client'
 
 interface Item {
@@ -58,13 +62,14 @@ interface Item {
   source: string
   reference: string | null
   issue: string | null
+  state: RecordState
   collected: boolean
 }
 interface Result { items: Item[]; total: number }
 type Action = 'collect' | 'review'
 const { t } = useI18n()
 const url = '/v1/institutions/intake/queue'
-const filters = ['all', 'issues', 'draft', 'collected'] as const
+const filters = ['all', 'issues', 'unverified', 'collected'] as const
 const filter = ref<typeof filters[number]>('all')
 const offset = ref(0)
 const result = ref<Result | null>(null)

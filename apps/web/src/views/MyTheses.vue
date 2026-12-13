@@ -21,6 +21,7 @@
         <div class="card-main">
           <div class="card-status" :class="`card-status--${thesis.status}`">
             {{ statusLabel(thesis.status) }}
+            <template v-if="thesis.record_state && thesis.status !== 'draft'"> · {{ $t('recordState.' + thesis.record_state.collection) }} · {{ $t('recordState.' + thesis.record_state.publication) }}</template>
           </div>
           <h2>{{ thesis.current_version?.title || thesis.published_version?.title }}</h2>
           <small class="record-code">{{ thesis.record_code }}</small>
@@ -80,10 +81,10 @@ const canSubmit = (thesis: DegreeThesis): boolean => {
   if (!thesis.can_edit) {
     return false
   }
-  if (thesis.status === 'draft' || thesis.status === 'changes_requested') {
+  if (thesis.status === 'draft' || thesis.status === 'not_submitted' || thesis.status === 'changes_requested') {
     return true
   }
-  return thesis.status === 'approved' && thesis.current_version?.id !== thesis.published_version?.id
+  return false
 }
 
 const load = async (): Promise<void> => {
