@@ -1,20 +1,21 @@
 <template>
-  <div class="paper-detail-page">
+  <div ref="page" class="paper-detail-page">
     <div v-if="isLoading" class="detail-loading">{{ $t('common.loading') }}</div>
 
     <template v-else-if="paper">
-      <div class="paper-detail-main" :class="{ 'paper-detail-main--reading': showPdfViewer }" :style="{ marginRight: sidebarCollapsed ? '0' : sidebarWidth + 'px' }">
+      <div class="paper-detail-main">
         <div class="paper-detail-main-scroll" :class="{ 'paper-detail-main-scroll--reading': showPdfViewer }">
           <!-- 阅读模式：PDF 全宽 -->
           <div v-if="showPdfViewer && paperPreviewUrl" class="reading-mode">
-            <button
-              class="reading-mode-close"
-              type="button"
-              :aria-label="$t('paperDetail.closeReadingMode')"
-              @click="showPdfViewer = false"
-            >
-              <IconClose />
-            </button>
+            <div class="reader-tools">
+              <button ref="closeReader" class="reading-mode-close" type="button" @click="showPdfViewer = false">
+                <IconLeft aria-hidden="true" />{{ t('paperDetail.closeReadingMode') }}
+              </button>
+              <button v-if="features.aiChat" class="chat-btn" type="button" aria-controls="paper-chat"
+                :aria-expanded="chatVisible" @click="toggleChat">
+                <IconMessage aria-hidden="true" />{{ t('paperDetail.aiSidebarTitle') }}
+              </button>
+            </div>
             <PdfViewer :file-url="paperPreviewUrl" :file-id="paper.oss_file_id" />
           </div>
 
@@ -26,30 +27,6 @@
                 <img src="@/assets/icons/back-left.svg?url" alt="" class="back-icon" />
                 <span>{{ $t('common.back') }}</span>
               </button>
-              <a-popconfirm
-                v-if="bookmarked"
-                :content="$t('paperDetail.removeBookmarkConfirm')"
-                :ok-text="$t('paperDetail.removeBookmarkOk')"
-                :cancel-text="$t('paperDetail.removeBookmarkCancel')"
-                @ok="toggleBookmark"
-              >
-                <button
-                  class="bookmark-btn bookmark-btn--active"
-                  type="button"
-                  :aria-label="$t('paperDetail.removeBookmarkAria')"
-                >
-                  <IconBookmark />
-                </button>
-              </a-popconfirm>
-              <button
-                v-else
-                class="bookmark-btn"
-                type="button"
-                :aria-label="$t('paperDetail.addBookmarkAria')"
-                @click="toggleBookmark"
-              >
-                <IconBookmark />
-              </button>
             </div>
 
             <!-- 论文标题区 -->
@@ -60,10 +37,10 @@
                   {{ author.name }}<span v-if="idx < paper.authors.length - 1" class="detail-author-sep">,&nbsp;</span>
                 </span>
               </div>
-              <div v-if="paper.journal_name || hasPublishYear(paper.publish_year)" class="detail-meta">
-                <span v-if="paper.journal_name" class="detail-meta-journal">{{ paper.journal_name }}</span>
-                <span v-if="paper.journal_name && hasPublishYear(paper.publish_year)" class="detail-meta-sep">|</span>
-                <span v-if="hasPublishYear(paper.publish_year)" class="detail-meta-year">{{ paper.publish_year }}</span>
+              <div v-if="paper.journal_name || hasPublishYear(paper.publish_year) || paper.paper_type != null" class="detail-meta">
+                <span v-if="paper.journal_name">{{ paper.journal_name }}</span>
+                <span v-if="hasPublishYear(paper.publish_year)">{{ paper.publish_year }}</span>
+                <span v-if="paper.paper_type != null">{{ getPaperTypeLabel(paper.paper_type) }}</span>
               </div>
               <RecordStateFacts v-if="paper.recordState" :state="paper.recordState" />
               <div v-else class="detail-review-row">
@@ -80,143 +57,82 @@
               <div v-if="paper.reviewNotes" class="detail-review-note">
                 {{ $t('common.review.notes', { notes: paper.reviewNotes }) }}
               </div>
+              <div class="paper-actions" :class="{ 'paper-actions--login': needsFileLogin }" role="group" :aria-label="t('paperDetail.actions')">
+                <button
+                  v-if="paperPreviewUrl || needsFileLogin"
+                  ref="readButton"
+                  class="read-fulltext-btn"
+                  type="button"
+                  @click="openFullText"
+                >
+                  <IconFile aria-hidden="true" />
+                  {{ t(needsFileLogin && !paperPreviewUrl ? 'paperDetail.signInToRead' : 'common.readFullText') }}
+                </button>
+                <PaperBookmarkButton :paper-id="paper.id" :saved="bookmarked" @change="bookmarked = $event" />
+                <button
+                  v-if="features.aiChat"
+                  class="chat-btn"
+                  type="button"
+                  aria-controls="paper-chat"
+                  :aria-expanded="chatVisible"
+                  @click="toggleChat"
+                >
+                  <IconMessage aria-hidden="true" />{{ t('paperDetail.aiSidebarTitle') }}
+                </button>
+                <a v-if="paperDownloadUrl" :href="paperDownloadUrl" target="_blank" rel="noopener" class="download-btn"
+                  :aria-label="t('common.downloadPaper')">
+                  <IconDownload aria-hidden="true" />{{ t('paperDetail.download') }}
+                </a>
+                <button v-else-if="needsFileLogin" class="download-btn" type="button" @click="requestLogin">
+                  <IconDownload aria-hidden="true" />{{ t('paperDetail.signInToDownload') }}
+                </button>
+                <span v-else-if="!paperPreviewUrl" class="file-unavailable">{{ t('common.noFile') }}</span>
+              </div>
             </div>
 
-            <!-- 论文摘要正文 -->
             <div class="detail-body">
-              <ReviewChangeForm v-if="paper.claimId" subject-type="paper" :subject-id="paper.claimId" />
-              <section v-if="paper.abstract" class="detail-section">
-                <h2 class="section-heading">{{ $t('paperDetail.abstractTitle') }}</h2>
+              <section v-if="paper.abstract?.trim()" class="detail-section">
+                <h2 class="section-heading">{{ t('paperDetail.abstractTitle') }}</h2>
                 <p class="section-paragraph">{{ paper.abstract }}</p>
               </section>
-              <div v-else class="detail-no-content">{{ $t('common.noAbstract') }}</div>
+              <p v-else class="detail-no-content">{{ t('common.noAbstract') }}</p>
+              <ReviewChangeForm v-if="paper.claimId" subject-type="paper" :subject-id="paper.claimId" />
             </div>
 
-            <!-- 基本信息卡片 -->
-            <div class="detail-info-card">
-              <div v-if="paper.keywords?.length" class="info-card-row">
-                <span class="info-card-label">{{ $t('paperDetail.keywordsLabel') }}</span>
-                <div class="info-card-keywords">
-                  <span v-for="kw in paper.keywords" :key="kw" class="info-keyword-tag">{{ kw }}</span>
-                </div>
-              </div>
-
-              <div v-if="paper.doi" class="info-card-row">
-                <span class="info-card-label">DOI </span>
-                <span class="info-card-value info-card-doi">{{ paper.doi }}</span>
-              </div>
-
-              <div class="info-card-row info-card-row--inline">
-                <div v-if="paper.paper_type != null" class="info-card-item">
-                  <span class="info-card-label">{{ $t('paperDetail.paperTypeLabel') }}</span>
-                  <span class="info-card-value">{{ getPaperTypeLabel(paper.paper_type) }}</span>
-                </div>
-                <div v-if="paper.language != null" class="info-card-item">
-                  <span class="info-card-label">{{ $t('paperDetail.languageLabel') }}</span>
-                  <span class="info-card-value">{{ getLanguageLabel(paper.language) }}</span>
-                </div>
-                <div v-if="paper.citation_count != null" class="info-card-item">
-                  <span class="info-card-label">{{ $t('paperDetail.citationCountLabel') }}</span>
-                  <span class="info-card-value">{{ paper.citation_count }}</span>
-                </div>
-                <div v-if="paper.pages" class="info-card-item">
-                  <span class="info-card-label">{{ $t('paperDetail.pagesLabel') }}</span>
-                  <span class="info-card-value">{{ paper.pages }}</span>
-                </div>
-              </div>
-
-              <div v-if="paper.publish_date" class="info-card-row">
-                <span class="info-card-label">{{ $t('paperDetail.publishDateLabel') }}</span>
-                <span class="info-card-value">{{ formatDate(paper.publish_date) }}</span>
-              </div>
-
-              <div class="info-card-row info-card-actions">
-                <a v-if="paperDownloadUrl" :href="paperDownloadUrl" target="_blank" rel="noopener" class="download-btn">
-                  <IconDownload />
-                  <span>{{ $t('common.downloadPaper') }}</span>
-                </a>
-                <button
-                  v-else-if="hasProtectedFile && !isLoggedIn"
-                  class="download-btn"
-                  type="button"
-                  @click="requestFileAccess"
-                >
-                  <IconDownload />
-                  <span>{{ $t('paperDetail.signInToDownload') }}</span>
-                </button>
-                <button v-else class="download-btn download-btn--disabled" disabled type="button">
-                  <IconDownload />
-                  <span>{{ $t('common.noFile') }}</span>
-                </button>
-              </div>
-            </div>
-
-            <PaperBibliography :paper-id="paper.id" />
-
-            <!-- 阅读全文按钮 -->
-            <div class="detail-read-section">
-              <button
-                class="read-fulltext-btn"
-                :class="{ 'read-fulltext-btn--disabled': !paperPreviewUrl && !hasProtectedFile }"
-                :disabled="!paperPreviewUrl && !hasProtectedFile"
-                type="button"
-                @click="openFullText"
-              >
-                <IconFile />
-                <span>
-                  {{ hasProtectedFile && !isLoggedIn ? $t('paperDetail.signInToRead') : $t('common.readFullText') }}
-                </span>
-              </button>
-            </div>
+            <PaperBibliography :paper-id="paper.id" :info="paperInfo" />
           </div>
         </div>
       </div>
 
       <template v-if="features.aiChat">
-        <!-- 拖拽分隔条 + 折叠按钮 -->
-        <div
-          class="resize-handle"
-          :style="{ right: sidebarCollapsed ? '0' : sidebarWidth + 'px' }"
-          @mousedown="sidebarCollapsed ? undefined : onResizeStart($event)"
-        >
-          <button
-            class="resize-toggle-btn"
-            type="button"
-            :aria-label="sidebarCollapsed ? $t('paperDetail.expandAiSidebar') : $t('paperDetail.collapseAiSidebar')"
-            @mousedown.stop
-            @click.stop="sidebarCollapsed = !sidebarCollapsed"
-          >
-            <IconLeft v-if="sidebarCollapsed" />
-            <IconRight v-else />
-          </button>
-        </div>
-
-        <!-- 右侧 AI 对话面板 -->
-        <aside
+        <div v-if="docked" class="resize-handle" role="separator" aria-orientation="vertical"
+          :aria-label="t('paperDetail.aiSidebarTitle')" tabindex="0"
+          :aria-valuenow="sidebarWidth" :aria-valuemin="MIN_CHAT" :aria-valuemax="maxChat"
+          @pointerdown="startResize" @pointermove="resize" @pointerup="endResize" @pointercancel="endResize"
+          @keydown.left.prevent="setWidth(sidebarWidth + 20)" @keydown.right.prevent="setWidth(sidebarWidth - 20)"
+        />
+        <dialog
+          id="paper-chat"
+          ref="chatPanel"
           class="detail-sidebar"
-          :class="{ 'detail-sidebar--collapsed': sidebarCollapsed }"
-          :style="sidebarCollapsed ? {} : { width: sidebarWidth + 'px' }"
+          :class="{ 'detail-sidebar--docked': docked }"
+          :style="docked ? { width: sidebarWidth + 'px' } : {}"
+          :open="docked"
+          :aria-label="t('paperDetail.aiSidebarTitle')"
+          @cancel.prevent="closeChat"
+          @click.self="closeChat"
         >
           <div class="sidebar-header">
-            <IconMessage />
-            <span class="sidebar-header-title">{{ $t('paperDetail.aiSidebarTitle') }}</span>
+            <IconMessage aria-hidden="true" />
+            <span class="sidebar-header-title">{{ t('paperDetail.aiSidebarTitle') }}</span>
+            <button class="chat-close" type="button" :aria-label="t('paperDetail.collapseAiSidebar')" @click="closeChat">
+              <IconClose aria-hidden="true" />
+            </button>
           </div>
           <div class="sidebar-ai">
             <AiChatPanel :compact="true" :paper-context="paperContext" />
           </div>
-        </aside>
-
-        <!-- 收起时右下角展开浮钮 -->
-        <button
-          v-if="sidebarCollapsed"
-          class="sidebar-expand-fab"
-          type="button"
-          :aria-label="$t('paperDetail.expandAiChat')"
-          @click="sidebarCollapsed = false"
-        >
-          <IconMessage />
-          <span>{{ $t('paperDetail.aiSidebarTitle') }}</span>
-        </button>
+        </dialog>
       </template>
     </template>
 
@@ -225,22 +141,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ReviewChangeForm from '@/components/ReviewChangeForm.vue'
-import { Message } from '@arco-design/web-vue'
+import PaperBookmarkButton from '@/components/PaperBookmarkButton.vue'
 import { useI18n } from 'vue-i18n'
 import {
-  IconBookmark,
   IconClose,
   IconDownload,
   IconFile,
   IconLeft,
   IconMessage,
-  IconRight,
 } from '@arco-design/web-vue/es/icon'
 import { getPaper, type PaperResponse, type PaperReviewStatus } from '@/api/papers'
-import { getBookmarkStatus, addBookmark, removeBookmark } from '@/api/bookmarks'
+import { getBookmarkStatus } from '@/api/bookmarks'
 import AiChatPanel from '@/components/AiChatPanel.vue'
 import PdfViewer from '@/components/PdfViewer.vue'
 import RecordStateFacts from '@/components/RecordStateFacts.vue'
@@ -261,25 +175,23 @@ const paper = ref<PaperResponse | null>(null)
 
 const bookmarked = ref(false)
 const showPdfViewer = ref(false)
-const sidebarCollapsed = ref(false)
 
 const paperPreviewUrl = computed(() => {
-  return resolveSafeHttpUrl(paper.value?.preview_url ?? paper.value?.file_url)
+  const source = paper.value
+  return resolveSafeHttpUrl(source?.preview_url === undefined ? source?.file_url : source.preview_url)
 })
 
 const paperDownloadUrl = computed(() => {
-  return resolveSafeHttpUrl(paper.value?.download_url ?? paper.value?.file_url)
+  const source = paper.value
+  return resolveSafeHttpUrl(source?.download_url === undefined ? source?.file_url : source.download_url)
 })
-const hasProtectedFile = computed(() => Boolean(paper.value?.oss_file_id))
+const needsFileLogin = computed(() => Boolean(paper.value?.oss_file_id) && !isLoggedIn.value &&
+  (!paperPreviewUrl.value || !paperDownloadUrl.value))
 
 const requestLogin = (): void => {
   window.dispatchEvent(new CustomEvent('auth:open-login', {
     detail: { returnTo: route.fullPath },
   }))
-}
-
-const requestFileAccess = (): void => {
-  requestLogin()
 }
 
 const openFullText = (): void => {
@@ -288,8 +200,8 @@ const openFullText = (): void => {
     return
   }
 
-  if (hasProtectedFile.value && !isLoggedIn.value) {
-    requestFileAccess()
+  if (needsFileLogin.value) {
+    requestLogin()
   }
 }
 
@@ -334,6 +246,20 @@ const getLanguageLabel = (value: number): string => {
   return t(key)
 }
 
+const paperInfo = computed(() => {
+  const record = paper.value
+  if (!record) return undefined
+  return {
+    doi: record.doi,
+    keywords: record.keywords,
+    language: record.language != null ? getLanguageLabel(record.language) : undefined,
+    type: record.paper_type != null ? getPaperTypeLabel(record.paper_type) : undefined,
+    pages: record.pages,
+    citations: record.citation_count,
+    published: record.publish_date ? formatDate(record.publish_date) : undefined,
+  }
+})
+
 let paperController: AbortController | undefined
 const loadPaper = async (): Promise<void> => {
   paperController?.abort()
@@ -364,115 +290,123 @@ const loadPaper = async (): Promise<void> => {
 
 watch([() => route.params.id, token], loadPaper, { immediate: true, flush: 'sync' })
 
-async function toggleBookmark() {
-  if (!paper.value) return
-  if (!isLoggedIn.value) {
-    requestLogin()
-    return
+// Size the split against the space left by site navigation, not the viewport.
+const MIN_CHAT = 300
+const MIN_READER = 650
+const page = ref<HTMLElement>()
+const chatPanel = ref<HTMLDialogElement>()
+const readButton = ref<HTMLButtonElement>()
+const closeReader = ref<HTMLButtonElement>()
+const available = ref(0)
+const preferredWidth = ref(390)
+const maxChat = computed(() => Math.min(600, available.value - MIN_READER))
+const wide = computed(() => maxChat.value >= MIN_CHAT)
+const sidebarWidth = computed(() => Math.min(preferredWidth.value, maxChat.value))
+const wideOpen = ref(true)
+const drawerOpen = ref(false)
+const docked = computed(() => features.value.aiChat && wide.value && wideOpen.value)
+const chatVisible = computed(() => docked.value || drawerOpen.value)
+let observer: ResizeObserver | undefined
+
+onMounted(() => {
+  if (!page.value) return
+  available.value = page.value.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(([entry]) => {
+    if (entry) available.value = Math.floor(entry.contentRect.width)
+  })
+  observer.observe(page.value)
+})
+
+const closeDrawer = (): void => {
+  if (drawerOpen.value) chatPanel.value?.close()
+  drawerOpen.value = false
+}
+watch(wide, closeDrawer, { flush: 'sync' })
+watch([isLoading, () => features.value.aiChat], closeDrawer)
+const closeChat = (): void => {
+  if (docked.value) wideOpen.value = false
+  else closeDrawer()
+}
+const toggleChat = (): void => {
+  if (chatVisible.value) return closeChat()
+  if (wide.value) wideOpen.value = true
+  else if (chatPanel.value) {
+    chatPanel.value.showModal()
+    drawerOpen.value = true
   }
-  const current = bookmarked.value
-  bookmarked.value = !current
-  try {
-    if (current) {
-      await removeBookmark(paper.value.id)
-      Message.success(t('paperDetail.bookmarkRemoved'))
-    } else {
-      await addBookmark(paper.value.id)
-      Message.success(t('paperDetail.bookmarkAdded'))
-    }
-  } catch {
-    bookmarked.value = current
-    Message.error(t('paperDetail.bookmarkActionFailed'))
+}
+
+const setWidth = (width: number): void => {
+  preferredWidth.value = Math.max(MIN_CHAT, Math.min(maxChat.value, Math.round(width)))
+}
+const startResize = (event: PointerEvent): void => {
+  if (event.button !== 0) return
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+}
+const resize = (event: PointerEvent): void => {
+  if (page.value && (event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
+    setWidth(page.value.getBoundingClientRect().right - event.clientX)
   }
 }
-
-// 拖拽侧边栏
-const SIDEBAR_MIN = 300
-const SIDEBAR_MAX = 600
-const SIDEBAR_DEFAULT = 390
-const sidebarWidth = ref(SIDEBAR_DEFAULT)
-let resizing = false
-
-const onResizeStart = (e: MouseEvent) => {
-  e.preventDefault()
-  resizing = true
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  document.addEventListener('mousemove', onResizeMove)
-  document.addEventListener('mouseup', onResizeEnd)
+const endResize = (event: PointerEvent): void => {
+  const handle = event.currentTarget as HTMLElement
+  if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
 }
 
-const onResizeMove = (e: MouseEvent) => {
-  if (!resizing) return
-  const newWidth = window.innerWidth - e.clientX
-  sidebarWidth.value = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, newWidth))
-}
-
-const onResizeEnd = () => {
-  resizing = false
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-  document.removeEventListener('mousemove', onResizeMove)
-  document.removeEventListener('mouseup', onResizeEnd)
-}
+watch(showPdfViewer, (reading) => {
+  if (reading) closeReader.value?.focus()
+  else readButton.value?.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 onBeforeUnmount(() => {
   paperController?.abort()
-  document.removeEventListener('mousemove', onResizeMove)
-  document.removeEventListener('mouseup', onResizeEnd)
+  observer?.disconnect()
 })
 </script>
 
 <style lang="sass" scoped>
 .paper-detail-page
   display: flex
-  min-height: calc(100vh - var(--scholar-navbar-height))
-  background: #fff
-  position: relative
+  height: calc(100vh - var(--scholar-navbar-height))
+  height: calc(100dvh - var(--scholar-navbar-height))
+  color: var(--scholar-text-1)
+  background: var(--scholar-bg-white)
 
 .detail-loading
   flex: 1
-  display: flex
-  align-items: center
-  justify-content: center
-  font-size: 14px
-  color: var(--scholar-text-3)
-  padding: 80px
-
-.detail-no-content
-  font-size: 14px
-  color: var(--scholar-text-3)
-  padding: 20px 0
+  display: grid
+  place-items: center
+  padding: 24px
+  color: var(--scholar-text-desc)
 
 .paper-detail-main
   flex: 1
-  padding-left: 30px
-  overflow: hidden
   min-width: 0
-
-  &--reading
-    padding-left: 0
+  container: paper-reader / inline-size
 
 .paper-detail-main-scroll
-  width: 100%
-  height: calc(100vh - var(--scholar-navbar-height))
+  box-sizing: border-box
+  height: 100%
   overflow-y: auto
-  padding: 20px 40px 60px 0
+  padding: 24px clamp(20px, 4.5cqi, 48px) 60px
 
   &--reading
     padding: 0
     overflow: hidden
 
 .paper-detail-content
-  max-width: 770px
+  max-width: 790px
   margin: 0 auto
+  overflow-wrap: anywhere
 
-// 顶部操作栏
 .detail-topbar
-  display: flex
-  align-items: center
-  justify-content: space-between
-  margin-bottom: 20px
+  margin-bottom: 18px
+
+.paper-detail-page :is(a, button, .resize-handle):focus-visible
+  outline: 2px solid var(--scholar-primary)
+  outline-offset: 2px
 
 .back-btn
   display: inline-flex
@@ -499,40 +433,20 @@ onBeforeUnmount(() => {
   width: 16px
   height: 16px
 
-.bookmark-btn
-  width: 38px
-  height: 38px
-  border: none
-  background: transparent
-  cursor: pointer
-  display: flex
-  align-items: center
-  justify-content: center
-  border-radius: 9.5px
-  transition: background 0.2s ease
-
-.bookmark-btn--active,
-.bookmark-btn:hover
-  background: #fff7ed
-
-.bookmark-btn :deep(.arco-icon)
-  font-size: 16px
-  color: #f18b1c
-
 // 论文标题区
 .detail-header
-  padding-bottom: 16px
-  border-bottom: 1px solid #f3f4f6
+  padding-bottom: 20px
+  border-bottom: 1px solid var(--scholar-divider)
 
 .detail-title
   font-family: 'Inter', sans-serif
-  font-size: 30px
+  font-size: clamp(22px, 3.5cqi, 30px)
   font-weight: 700
-  line-height: 37.5px
-  color: #0f172b
-  letter-spacing: 0.3955px
+  line-height: 1.32
+  color: #10233e
+  letter-spacing: -0.015em
+  text-wrap: balance
   margin: 0 0 12px
-  max-width: 700px
 
 .detail-authors
   display: flex
@@ -554,26 +468,12 @@ onBeforeUnmount(() => {
   gap: 8px
   flex-wrap: wrap
   line-height: 24px
-
-.detail-meta-sep
-  color: #cad5e2
-  font-size: 16px
-  font-weight: 400
-  letter-spacing: -0.3125px
-
-.detail-meta-journal
-  font-family: 'Inter', sans-serif
-  font-size: 16px
-  font-weight: 400
-  color: #45556c
-  letter-spacing: -0.3125px
-
-.detail-meta-year
-  font-family: 'Inter', sans-serif
-  font-size: 16px
-  font-weight: 400
-  color: #45556c
-  letter-spacing: -0.3125px
+  color: var(--scholar-text-2)
+  font-size: 14px
+  span + span::before
+    content: '·'
+    margin-right: 8px
+    color: var(--scholar-text-desc)
 
 .detail-review-row
   display: flex
@@ -622,173 +522,100 @@ onBeforeUnmount(() => {
 
 // 论文正文
 .detail-body
-  margin-top: 32px
+  margin-top: 22px
+
+.detail-no-content
+  font-size: 14px
+  margin: 0
+  color: var(--scholar-text-desc)
 
 .detail-section
   margin-bottom: 24px
 
 .section-heading
   font-family: 'Inter', sans-serif
-  font-size: 20px
+  font-size: 18px
   font-weight: 700
   line-height: 28px
   color: #0f172b
   letter-spacing: -0.4492px
   margin: 0 0 12px
-  text-align: justify
 
 .section-paragraph
   font-family: 'Inter', sans-serif
   font-size: 16px
   font-weight: 400
-  line-height: 24px
+  line-height: 1.75
   color: #1d293d
-  letter-spacing: -0.3125px
-  text-align: justify
+  white-space: pre-line
   margin: 0 0 12px
 
-// 基本信息卡片
-.detail-info-card
-  margin-top: 32px
-  padding: 20px 24px
-  background: #f9fafb
-  border: 1px solid #e5e7eb
-  border-radius: 10px
-
-.info-card-row
-  margin-bottom: 16px
-  &:last-child
-    margin-bottom: 0
-
-.info-card-row--inline
-  display: flex
-  gap: 32px
-  flex-wrap: wrap
-
-.info-card-item
-  display: flex
-  flex-direction: column
-  gap: 4px
-
-.info-card-label
-  font-family: 'PingFang SC', sans-serif
-  font-size: 13px
-  font-weight: 500
-  color: #6b7280
-  margin-bottom: 4px
-
-.info-card-value
-  font-family: 'PingFang SC', sans-serif
-  font-size: 14px
-  color: #1d293d
-
-.info-card-doi
-  word-break: break-all
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace
-  font-size: 13px
-
-.info-card-keywords
+.paper-actions, .reader-tools
   display: flex
   flex-wrap: wrap
-  gap: 8px
+  align-items: center
+  gap: 10px
+  margin-top: 22px
 
-.info-keyword-tag
-  height: 27px
-  line-height: 27px
-  padding: 0 10px
-  border: 1px solid #e5e7eb
-  border-radius: 999px
-  background: #fff
-  font-family: 'PingFang SC', sans-serif
-  font-size: 12px
-  color: #666
-
-.info-card-actions
-  display: flex
-  justify-content: flex-start
-  padding-top: 4px
-
-// 下载按钮
-.download-btn
-  height: 36px
-  padding: 0 20px
-  border: none
+.read-fulltext-btn, .chat-btn, .download-btn, .reading-mode-close, .chat-close
+  min-height: 44px
+  padding: 0 14px
+  border: 1px solid transparent
   border-radius: 8px
-  background: #00498f
-  box-shadow: 0px 1px 3px 0px #bedbff
-  color: #fff
-  font-family: 'PingFang SC', sans-serif
-  font-size: 13px
-  font-weight: 500
+  background: transparent
+  color: var(--scholar-primary)
+  font: inherit
+  font-size: 14px
+  font-weight: 550
   cursor: pointer
   display: inline-flex
   align-items: center
   justify-content: center
   gap: 6px
   text-decoration: none
-  transition: background 0.2s ease
-
-.download-btn:hover
-  background: #005ba8
-
-.download-btn :deep(.arco-icon)
-  font-size: 16px
-
-.download-btn--disabled
-  opacity: 0.4
-  cursor: not-allowed
-
-.download-btn--disabled:hover
-  background: #00498f
-
-// 阅读全文
-.detail-read-section
-  margin-top: 24px
-
-.read-fulltext-btn
-  width: 100%
-  height: 48px
-  border: 2px solid #00498f
-  border-radius: 10px
-  background: rgba(0, 73, 143, 0.04)
-  color: #00498f
-  font-family: 'PingFang SC', sans-serif
-  font-size: 16px
-  font-weight: 600
-  cursor: pointer
-  display: flex
-  align-items: center
-  justify-content: center
-  gap: 8px
-  transition: all 0.2s ease
 
   :deep(.arco-icon)
-    font-size: 20px
+    flex: none
+    font-size: 17px
+
+.read-fulltext-btn
+  background: var(--scholar-primary)
+  color: #fff
+  font-size: 15px
+  font-weight: 600
+  padding: 0 20px
 
   &:hover
-    background: rgba(0, 73, 143, 0.08)
+    background: var(--scholar-primary-hover)
 
-  &--disabled
-    border-color: #d1d5db
-    color: #9ca3af
-    background: #f9fafb
-    cursor: not-allowed
+.chat-btn
+  border-color: #bdcfe6
 
-    &:hover
-      background: #f9fafb
+.chat-btn:hover, .chat-btn[aria-expanded=true], .reading-mode-close:hover, .chat-close:hover
+  background: var(--scholar-primary-light)
 
-.detail-pdf-wrapper
-  margin-top: 20px
+.download-btn
+  padding: 0 6px
+  color: var(--scholar-text-2)
+  font-weight: 400
 
-// 阅读模式
+  &:hover, &:focus-visible
+    color: var(--scholar-primary)
+    text-decoration: underline
+    text-underline-offset: 4px
+
+.file-unavailable
+  font-size: 14px
+  color: var(--scholar-text-desc)
+
 .reading-mode
-  position: relative
-  height: calc(100vh - var(--scholar-navbar-height))
+  height: 100%
   display: flex
   flex-direction: column
 
   :deep(.pdf-viewer)
     flex: 1
+    min-height: 0
     border: none
     border-radius: 0
     display: flex
@@ -799,145 +626,112 @@ onBeforeUnmount(() => {
     max-height: none
     flex: 1
 
-.reading-mode-close
-  position: absolute
-  top: 10px
-  right: 16px
-  z-index: 10
-  width: 36px
-  height: 36px
-  border: none
-  border-radius: 50%
-  background: rgba(0, 0, 0, 0.5)
-  color: #fff
-  cursor: pointer
-  display: flex
-  align-items: center
-  justify-content: center
-  transition: background 0.2s ease
+.reader-tools
+  margin: 0
+  justify-content: space-between
+  padding: 6px 14px
+  border-bottom: 1px solid var(--scholar-divider)
 
-  &:hover
-    background: rgba(0, 0, 0, 0.7)
-
-// 拖拽分隔条
 .resize-handle
-  position: fixed
-  top: var(--scholar-navbar-height)
-  bottom: 0
-  width: 16px
-  margin-left: -8px
-  cursor: col-resize
-  z-index: 15
-  display: flex
-  align-items: center
-  justify-content: center
-
-.resize-handle::after
-  content: ''
-  position: absolute
-  top: 0
-  bottom: 0
-  left: 7px
-  width: 2px
-  background: transparent
-  transition: background 0.15s ease
-
-.resize-handle:hover::after
-  background: #d1d5db
-
-.resize-toggle-btn
   position: relative
-  z-index: 1
-  width: 20px
-  height: 32px
-  border: 1px solid #e5e7eb
-  border-radius: 999px
-  background: #fff
-  color: #6b7280
-  cursor: pointer
-  display: flex
-  align-items: center
-  justify-content: center
-  box-shadow: 0 1px 4px rgba(0,0,0,0.10)
-  transition: background 0.15s, color 0.15s, border-color 0.15s
-  padding: 0
+  width: 0
+  flex: none
+  cursor: col-resize
+  touch-action: none
+  z-index: 12
 
-  &:hover
-    background: #f0f6ff
-    color: #00498f
-    border-color: #b3d0f5
+  &::before
+    position: absolute
+    content: ''
+    inset: 0 -6px
+
+  &::after
+    position: absolute
+    content: ''
+    width: 4px
+    border-radius: 4px
+    height: 42px
+    top: calc(50% - 21px)
+    left: -2px
+    background: var(--scholar-border-input)
+
+  &:hover::after, &:focus-visible::after
+    background: var(--scholar-primary)
 
 .detail-sidebar
-  border-left: 1px solid #e5e7eb
+  box-sizing: border-box
+  border: 0
   background: #fcfdfd
-  position: fixed
-  right: 0
-  top: var(--scholar-navbar-height)
-  bottom: 0
+  color: var(--scholar-text-1)
+  margin: 0
+  padding: 0
+  max-width: none
+  max-height: none
   overflow: hidden
-  display: flex
-  flex-direction: column
-  transition: width 0.25s ease
 
-.detail-sidebar--collapsed
-  width: 0 !important
-  border-left: none
+  &[open]
+    display: flex
+    flex-direction: column
+
+  &--docked
+    position: static
+    height: 100%
+    flex: none
+    border-left: 1px solid var(--scholar-divider)
+
+  &:modal
+    position: fixed
+    inset: 0 0 0 auto
+    width: min(440px, 100vw)
+    height: 100dvh
+    padding-bottom: env(safe-area-inset-bottom)
+
+  &::backdrop
+    background: rgba(15, 23, 42, .32)
 
 .sidebar-header
-  height: 48px
-  min-width: 0
   display: flex
   align-items: center
   gap: 8px
-  padding: 0 16px 0 20px
-  border-bottom: 1px solid #e5e7eb
+  padding: 6px 10px 6px 20px
+  border-bottom: 1px solid var(--scholar-divider)
   background: #fff
-  flex-shrink: 0
-  white-space: nowrap
-
-  :deep(.arco-icon)
-    font-size: 18px
-    color: #00498f
+  color: var(--scholar-primary)
 
 .sidebar-header-title
-  font-family: 'PingFang SC', sans-serif
   font-size: 15px
   font-weight: 600
   color: #0f172b
   flex: 1
 
-.sidebar-expand-fab
-  position: fixed
-  right: 20px
-  bottom: 28px
-  z-index: 20
-  height: 36px
-  padding: 0 14px
-  border: 1px solid #e5e7eb
-  border-radius: 999px
-  background: #fff
-  color: #00498f
-  font-family: 'PingFang SC', sans-serif
-  font-size: 13px
-  font-weight: 500
-  cursor: pointer
-  display: flex
-  align-items: center
-  gap: 6px
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08)
-  transition: box-shadow 0.15s, background 0.15s
-
-  :deep(.arco-icon)
-    font-size: 16px
-
-  &:hover
-    background: #f0f6ff
-    box-shadow: 0 4px 12px rgba(0, 73, 143, 0.15)
-
-// AI 对话
 .sidebar-ai
   flex: 1
   display: flex
   flex-direction: column
   overflow: hidden
+
+@container paper-reader (max-width: 540px)
+  .paper-detail-main-scroll:not(.paper-detail-main-scroll--reading)
+    padding: 16px 16px 48px
+  .paper-actions, .reader-tools
+    gap: 5px
+  .paper-actions:lang(en), .paper-actions--login
+    display: grid
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  .paper-actions :is(.read-fulltext-btn, .chat-btn, .paper-bookmark), .reader-tools button
+    padding: 0 7px
+    font-size: 14px
+    gap: 4px
+  .download-btn
+    padding: 0 2px
+    gap: 4px
+  .detail-review-row
+    gap: 6px 10px
+  .detail-topbar
+    margin-bottom: 14px
+
+@container paper-reader (max-width: 350px)
+  .paper-actions
+    display: grid
+    grid-template-columns: repeat(2, minmax(0, 1fr))
 </style>

@@ -106,46 +106,18 @@
       </section>
     </div>
 
-    <section v-if="canConfigureWorkflow" class="panel workflow-panel">
-      <div class="panel-heading">
-        <div>
-          <h2>{{ $t('degreeTheses.workflowTitle') }}</h2>
-          <p>{{ $t('degreeTheses.workflowSubtitle') }}</p>
-        </div>
-        <select v-model="workflowContentType" @change="loadWorkflow">
-          <option value="degree_thesis">{{ $t('degreeTheses.contentTypeThesis') }}</option>
-          <option value="paper">{{ $t('degreeTheses.contentTypePaper') }}</option>
-        </select>
-      </div>
-      <label class="workflow-name">
-        <span>{{ $t('degreeTheses.workflowName') }}</span>
-        <input v-model="workflowName" maxlength="100" />
-      </label>
-      <div class="workflow-steps">
-        <div v-for="(step, index) in workflowSteps" :key="index" class="workflow-step">
-          <span class="step-number">{{ index + 1 }}</span>
-          <input v-model="step.name" :placeholder="$t('degreeTheses.workflowStepName')" maxlength="100" />
-          <select v-model="step.roleGroup">
-            <option value="admins">{{ $t('degreeTheses.reviewerAdmins') }}</option>
-            <option value="reviewers">{{ $t('degreeTheses.reviewerExplicit') }}</option>
-            <option value="all">{{ $t('degreeTheses.reviewerAll') }}</option>
-          </select>
-          <button v-if="workflowSteps.length > 1" type="button" class="remove-btn" :aria-label="`${t('governance.removeStage')} ${index + 1}`" @click="removeStep(index)">×</button>
-        </div>
-      </div>
-      <div class="workflow-actions">
-        <button v-if="workflowSteps.length < 3" class="secondary-btn" type="button" @click="addStep">
-          {{ $t('degreeTheses.addReviewStep') }}
-        </button>
-        <button class="primary-btn" type="button" :disabled="workflowSaving" @click="saveWorkflow">
-          {{ workflowSaving ? $t('degreeTheses.saving') : $t('degreeTheses.saveWorkflow') }}
-        </button>
-      </div>
-    </section>
+    <DefaultReviewWorkflowPanel
+      v-if="canConfigureWorkflow && site.slug.value"
+      :key="site.slug.value"
+      :slug="site.slug.value"
+      :can-manage-governance="canManageGovernance"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
+import { governanceAccess } from '@/utils/governanceAccess'
 import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import ThesisFileScope from '@/components/ThesisFileScope.vue'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -155,24 +127,17 @@ import { useI18n } from 'vue-i18n'
 import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { getMyProfile } from '@/api/users'
 import {
-  getReviewWorkflow,
-  saveReviewWorkflow as saveInstitutionReviewWorkflow,
-  type ReviewWorkflowContentType,
-} from '@/api/institutions'
-import {
   listDegreeThesisReviewQueue,
   reviewDegreeThesis,
   type DegreeThesis,
 } from '@/api/theses'
-
-type RoleGroup = 'admins' | 'reviewers' | 'all'
-interface EditableStep { name: string; roleGroup: RoleGroup }
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const site = useSiteInstitution()
 const canConfigureWorkflow = ref(false)
+const canManageGovernance = ref(false)
 const queue = ref<DegreeThesis[]>([])
 const queueKinds = ['pending', 'imported'] as const
 type QueueKind = typeof queueKinds[number]
@@ -200,25 +165,9 @@ const queueLoading = ref(false)
 const searchQuery = ref('')
 const reviewNotes = ref('')
 const reviewing = ref(false)
-const workflowContentType = ref<ReviewWorkflowContentType>('degree_thesis')
-const workflowName = ref('')
-const workflowSteps = ref<EditableStep[]>([{ name: '', roleGroup: 'admins' }])
-const workflowSaving = ref(false)
 
 const queuePage = computed(() => Math.floor(queueOffset.value / queuePageSize) + 1)
 const queuePageCount = computed(() => Math.max(1, Math.ceil(queueTotal.value / queuePageSize)))
-
-const rolesForGroup = (group: RoleGroup): string[] => {
-  if (group === 'reviewers') return ['reviewer']
-  if (group === 'all') return ['owner', 'admin', 'reviewer']
-  return ['owner', 'admin']
-}
-
-const groupForRoles = (roles: string[]): RoleGroup => {
-  if (roles.includes('reviewer') && (roles.includes('owner') || roles.includes('admin'))) return 'all'
-  if (roles.includes('reviewer')) return 'reviewers'
-  return 'admins'
-}
 
 const loadQueue = async (): Promise<void> => {
   const id = ++requestId
@@ -285,22 +234,6 @@ const selectThesis = (thesis: DegreeThesis): void => {
   reviewNotes.value = ''
 }
 
-const loadWorkflow = async (): Promise<void> => {
-  if (!canConfigureWorkflow.value) return
-  try {
-    const workflow = await getReviewWorkflow(site.slug.value, workflowContentType.value)
-    workflowName.value = workflow?.name || t('degreeTheses.defaultWorkflowName')
-    workflowSteps.value = workflow?.steps.length
-      ? workflow.steps.map((step) => ({
-          name: step.name,
-          roleGroup: groupForRoles(step.reviewer_roles),
-        }))
-      : [{ name: t('degreeTheses.defaultReviewStep'), roleGroup: 'admins' }]
-  } catch {
-    Message.error(t('degreeTheses.workflowLoadFailed'))
-  }
-}
-
 const review = async (decision: 'approve' | 'request_changes'): Promise<void> => {
   if (imported.value || !selectedThesis.value?.can_review) return
   if (decision === 'request_changes' && !reviewNotes.value.trim()) {
@@ -322,45 +255,15 @@ const review = async (decision: 'approve' | 'request_changes'): Promise<void> =>
   }
 }
 
-const addStep = (): void => {
-  if (workflowSteps.value.length < 3) {
-    workflowSteps.value.push({ name: '', roleGroup: 'admins' })
-  }
-}
-
-const removeStep = (index: number): void => {
-  workflowSteps.value.splice(index, 1)
-}
-
-const saveWorkflow = async (): Promise<void> => {
-  if (!canConfigureWorkflow.value) return
-  if (workflowSteps.value.some((step) => !step.name.trim())) {
-    Message.warning(t('degreeTheses.workflowRequired'))
-    return
-  }
-  workflowSaving.value = true
-  try {
-    await saveInstitutionReviewWorkflow(site.slug.value, workflowContentType.value, {
-      name: workflowName.value.trim() || t('degreeTheses.defaultWorkflowName'),
-      steps: workflowSteps.value.map((step) => ({
-        name: step.name.trim(),
-        reviewer_roles: rolesForGroup(step.roleGroup),
-      })),
-    })
-    Message.success(t('degreeTheses.workflowSaved'))
-  } catch {
-    Message.error(t('degreeTheses.workflowSaveFailed'))
-  } finally {
-    workflowSaving.value = false
-  }
-}
-
 onMounted(async () => {
   try {
     const profile = await getMyProfile()
     canConfigureWorkflow.value = site.canManage(profile)
+    canManageGovernance.value = governanceAccess(
+      profile.platform_role === 'platform_admin', site.match(profile.institution_memberships)?.role,
+    ) === 'manage'
     queueKind.value = requestedQueue()
-    await Promise.all([loadQueue(), loadWorkflow()])
+    await loadQueue()
   } catch {
     Message.error(t('degreeTheses.loadFailed'))
   }
@@ -418,21 +321,15 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 .mini-steps li { display: flex; gap: 7px; align-items: center; padding: 7px 9px; border-radius: 8px; background: #f2f4f7; font-size: 12px; }
 .mini-step--pending { background: #fffaeb !important; }
 .mini-step--approved { background: #ecfdf3 !important; }
-.notes-field, .workflow-name { display: grid; gap: 7px; margin-top: 18px; }
-.notes-field textarea, .workflow-name input { width: 100%; box-sizing: border-box; }
-.review-actions, .workflow-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.notes-field { display: grid; gap: 7px; margin-top: 18px; }
+.notes-field textarea { width: 100%; box-sizing: border-box; }
+.review-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .primary-btn, .secondary-btn, .danger-btn, .text-btn { border-radius: 8px; padding: 9px 15px; text-decoration: none; font-weight: 600; cursor: pointer; }
 .primary-btn { border: 1px solid var(--scholar-primary); color: #fff; background: var(--scholar-primary); }
 .secondary-btn { border: 1px solid var(--scholar-border-input); color: var(--scholar-text-primary); background: #fff; }
 .danger-btn { border: 1px solid #f97066; color: #b42318; background: #fff4f2; }
 .text-btn { border: 0; color: var(--scholar-primary); background: transparent; padding: 4px; }
-.workflow-panel { margin-top: 18px; }
-.workflow-steps { display: grid; gap: 10px; margin-top: 16px; }
-.workflow-step { display: grid; grid-template-columns: 34px minmax(220px, 1fr) 220px 36px; gap: 10px; align-items: center; }
-.step-number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--scholar-primary-light); color: var(--scholar-primary); }
-.remove-btn { border: 0; background: transparent; color: #b42318; font-size: 22px; cursor: pointer; }
-.workflow-step > :is(input, select) { min-width: 0; max-width: 100%; }
-.review-actions, .workflow-actions { flex-wrap: wrap; }
+.review-actions { flex-wrap: wrap; }
 .admin-page { container: thesis-console / inline-size; }
 @container thesis-console (max-width: 860px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); }
@@ -440,9 +337,6 @@ select, input, textarea { border: 1px solid var(--scholar-border-input); border-
 }
 @media (max-width: 900px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); }
-  .workflow-step { grid-template-columns: 34px minmax(0, 1fr) auto; }
-  .workflow-step select { grid-column: 2; }
-  .workflow-step .remove-btn { grid-column: 3; grid-row: 1 / 3; }
 }
 @media (max-width: 650px) { .admin-page { padding: 28px 16px 60px; } .admin-header { align-items: flex-start; flex-direction: column; } }
 </style>

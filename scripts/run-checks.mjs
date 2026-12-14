@@ -234,7 +234,8 @@ const main = async () => {
   if (mode === '--quick' || mode === '--pre-push') {
     let files = null
     if (mode === '--pre-push') {
-      const pending = pendingPush(readFileSync(0, 'utf8'))
+      const input = readFileSync(0, 'utf8')
+      const pending = pendingPush(input)
       if (pending.empty) {
         console.log('No source update in this push')
         return
@@ -243,6 +244,8 @@ const main = async () => {
         throw new Error(
           'Pre-push requires a clean worktree so validation matches the pushed commit',
         )
+      const { auditOutgoing } = await import('./check-git-privacy.mjs')
+      auditOutgoing(input)
       if (pending.tags) {
         await execute('release:check')
         await execute('release:ci:check')

@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+node --input-type=module -e "import { auditStaged } from './scripts/check-git-privacy.mjs'; auditStaged()"

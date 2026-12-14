@@ -8,7 +8,11 @@ import {
   CreateDegreeThesisBodySchema,
   DegreeThesisReviewBodySchema,
 } from '../src/routes/v1/theses/schema'
-import { UpsertReviewWorkflowBodySchema } from '../src/routes/v1/institutions/schema'
+import {
+  ReviewWorkflowResponseSchema,
+  UpsertReviewWorkflowBodySchema,
+} from '../src/routes/v1/institutions/schema'
+import { getDefaultReviewWorkflow } from '../src/routes/v1/institutions/service.review-workflows'
 import jwtPlugin from '../src/plugins/global/jwt'
 import degreeThesisRoutes from '../src/routes/v1/theses'
 import {
@@ -66,6 +70,74 @@ test('degree thesis inputs and shared review workflows enforce structured limits
     }),
     false,
   )
+})
+
+test('a saved workflow is active only when it is the unambiguous effective default', async (t) => {
+  const app = Fastify({ logger: false })
+  await app.register(sensible)
+  t.after(async () => app.close())
+  const slug = 'example-university'
+  const primary = { workflowId: WORKFLOW_ID, priority: 100, workflow: { name: 'Default' } }
+  const other = { workflowId: CASE_ID, priority: 110, workflow: { name: 'Separate review' } }
+  let defaults: (typeof primary)[] = []
+  let governed = false
+  let unit = false
+  let manager = true
+  app.decorate('deployment', { institution: { slug } } as never)
+  app.decorate('prisma', {
+    users: { findUnique: async () => ({ platform_role: 'member' }) },
+    institution_memberships: { findUnique: async () => ({ role: manager ? 'owner' : 'member' }) },
+    institutions: { findUnique: async () => ({ id: INSTITUTION_ID, slug }) },
+    institution_review_workflows: {
+      count: async () => Number(governed),
+      findUnique: async () =>
+        defaults.length
+          ? {
+              id: WORKFLOW_ID,
+              name: 'Default',
+              updatedAt: new Date(),
+              bindings: [{}],
+              steps: [{ step_order: 1, name: 'Check', resolver_config: { roles: ['owner'] } }],
+            }
+          : null,
+    },
+    institution_review_workflow_bindings: {
+      findFirst: async () => (unit ? { id: CLAIM_ID } : null),
+      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+        assert.deepEqual(where, {
+          institutionId: INSTITUTION_ID,
+          content_type: 'degree_thesis',
+          is_active: true,
+          workflow: { institutionId: INSTITUTION_ID, is_active: true },
+          binding_type: 'institution_default',
+          nodeId: null,
+        })
+        return defaults
+      },
+    },
+  } as never)
+  const read = async () => {
+    const response = await getDefaultReviewWorkflow(app, slug, 'degree_thesis', SUBMITTER_ID)
+    assert.equal(Check(ReviewWorkflowResponseSchema, response), true)
+    return response.data
+  }
+  assert.equal((await read()).status, 'simple')
+  unit = true
+  defaults = [primary]
+  const active = await read()
+  assert.equal(active.status, 'active')
+  assert.equal(active.has_unit_workflow, true)
+  assert.deepEqual(active.workflow?.steps[0].reviewer_roles, ['owner'])
+  defaults = [other, primary]
+  assert.equal((await read()).status, 'other')
+  assert.equal((await read()).effective_name, 'Separate review')
+  defaults = [{ ...other, priority: 100 }, primary]
+  assert.equal((await read()).status, 'conflict')
+  governed = true
+  assert.equal((await read()).status, 'governed')
+  assert.equal((await read()).has_unit_workflow, false)
+  manager = false
+  await assert.rejects(read, (err: { statusCode?: number }) => err.statusCode === 403)
 })
 
 test('degree thesis record codes are opaque, institution-prefixed, and deterministic', () => {

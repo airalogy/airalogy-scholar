@@ -247,5 +247,16 @@ export const ReviewWorkflowResponseSchema = Type.Object({
   code: Type.Literal(0),
   data: Type.Object({
     workflow: Type.Union([ReviewWorkflowSchema, Type.Null()]),
+    status: Type.Union([
+      Type.Literal('simple'),
+      Type.Literal('active'),
+      Type.Literal('governed'),
+      Type.Literal('other'),
+      Type.Literal('conflict'),
+    ]),
+    effective_name: Type.Union([Type.String(), Type.Null()]),
+    has_unit_workflow: Type.Boolean(),
   }),
 })
+
+export type ReviewWorkflowResponse = Static<typeof ReviewWorkflowResponseSchema>

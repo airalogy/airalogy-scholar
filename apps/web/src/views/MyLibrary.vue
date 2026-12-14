@@ -9,7 +9,7 @@
       <div v-if="isLoading" class="library-empty">{{ $t('common.loading') }}</div>
 
       <div v-else-if="!papers.length" class="library-empty">
-        <IconBookmark class="library-empty-icon" />
+        <IconStar class="library-empty-icon" aria-hidden="true" />
         <p>{{ $t('myLibrary.empty') }}</p>
         <router-link to="/papers" class="library-go-btn">{{ $t('common.goBrowsePapers') }}</router-link>
       </div>
@@ -28,9 +28,7 @@
               <span v-for="kw in item.keywords.slice(0, 4)" :key="kw" class="library-kw-tag">{{ kw }}</span>
             </div>
           </router-link>
-          <button class="library-remove-btn" type="button" :aria-label="$t('paperDetail.removeBookmarkAria')" @click="removeItem(item.paperId)">
-            <IconBookmark />
-          </button>
+          <PaperBookmarkButton compact :paper-id="item.paperId" saved @change="removeItem(item.paperId, $event)" />
         </div>
       </div>
 
@@ -45,8 +43,9 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { IconBookmark } from '@arco-design/web-vue/es/icon'
-import { listBookmarks, removeBookmark } from '@/api/bookmarks'
+import PaperBookmarkButton from '@/components/PaperBookmarkButton.vue'
+import { IconStar } from '@arco-design/web-vue/es/icon'
+import { listBookmarks } from '@/api/bookmarks'
 import { getPaper } from '@/api/papers'
 
 interface LibraryPaper {
@@ -108,8 +107,8 @@ async function loadMore() {
   }
 }
 
-async function removeItem(paperId: string) {
-  await removeBookmark(paperId)
+const removeItem = (paperId: string, saved: boolean): void => {
+  if (saved) return
   papers.value = papers.value.filter((p) => p.paperId !== paperId)
   total.value -= 1
 }
@@ -185,13 +184,19 @@ async function removeItem(paperId: string) {
   background: #fff
   border: 1px solid var(--scholar-border-light)
   border-radius: 16px
-  padding: 22px 56px 22px 24px
+  display: flex
+  gap: 14px
+  align-items: flex-start
+  padding: 20px
   transition: border-color 0.2s
 
 .library-item:hover
   border-color: rgba(0, 73, 143, 0.2)
 
 .library-item-link
+  flex: 1
+  min-width: 0
+  overflow-wrap: anywhere
   display: block
   text-decoration: none
   color: inherit
@@ -224,7 +229,8 @@ async function removeItem(paperId: string) {
   gap: 6px
 
 .library-kw-tag
-  height: 24px
+  max-width: 100%
+  min-height: 24px
   line-height: 24px
   padding: 0 10px
   border: 1px solid var(--scholar-border-light)
@@ -232,26 +238,14 @@ async function removeItem(paperId: string) {
   font-size: 12px
   color: var(--scholar-text-3)
 
-.library-remove-btn
-  position: absolute
-  right: 18px
-  top: 22px
-  width: 30px
-  height: 30px
-  border: none
-  background: transparent
-  cursor: pointer
-  display: flex
-  align-items: center
-  justify-content: center
-  border-radius: 999px
-
-  :deep(.arco-icon)
-    font-size: 16px
-    color: #f18b1c
-
-.library-remove-btn:hover
-  background: #fff7ed
+@media (max-width: 600px)
+  .library-container
+    padding: 0 16px
+  .library-item
+    padding: 16px
+    flex-direction: column
+  .library-item-link
+    width: 100%
 
 .library-load-more
   display: flex

@@ -30,10 +30,10 @@ const metrics: api.PaperMetrics = { edition, rankings: [{ id: 'ranking-1', categ
 let app: App | undefined
 const paperId = ref('paper-1')
 const settle = async (): Promise<void> => { for (let i = 0; i < 30; i++) { await Promise.resolve(); await nextTick() } }
-const mount = async (component: Component): Promise<void> => {
+const mount = async (component: Component, props: Record<string, unknown> = {}): Promise<void> => {
   const root = document.createElement('div')
   document.body.append(root)
-  app = createApp({ render: () => h(component, { paperId: paperId.value }) }).use(i18n)
+  app = createApp({ render: () => h(component, { paperId: paperId.value, ...props }) }).use(i18n)
   app.mount(root)
   await settle()
 }
@@ -55,6 +55,34 @@ beforeEach(() => {
 afterEach(() => { app?.unmount(); app = undefined; document.body.replaceChildren(); useAuth().logout() })
 
 describe('paper bibliography details', () => {
+  it('aligns base and institution metadata once, omits empty text, and keeps real zeros', async () => {
+    vi.mocked(api.getPaperBibliography).mockResolvedValue({
+      ...details, identifiers: [{ scheme: 'doi', value: '10.1234/demo' }],
+      institution: { ...details.institution, signature_type: '   ' },
+    })
+    await mount(PaperBibliography, {
+      info: { doi: '10.1234/demo', language: 'English', citations: 0, pages: '', keywords: ['alpha', 'beta'] },
+    })
+    const groups = document.querySelectorAll('.bibliography-facts')
+    expect(groups).toHaveLength(1)
+    const labels = Array.from(groups[0]!.querySelectorAll('dt'), item => item.textContent)
+    expect(labels.filter(label => label === 'DOI')).toHaveLength(1)
+    expect(labels.filter(label => label === '语言')).toHaveLength(1)
+    expect(labels).not.toContain('机构署名类型')
+    expect(labels).not.toContain('页码')
+    expect(groups[0]?.textContent).toContain('引用次数0')
+    expect(groups[0]?.textContent).toContain('alpha · beta')
+    expect(groups[0]?.textContent).toContain('英语 · 法语')
+  })
+
+  it('retains base facts if the extended bibliography is unavailable', async () => {
+    vi.mocked(api.getPaperBibliography).mockRejectedValueOnce(new Error('offline'))
+    await mount(PaperBibliography, { info: { doi: '10.1234/demo', language: 'English' } })
+    expect(document.querySelector('dl')?.textContent).toContain('10.1234/demo')
+    expect(document.querySelector('dl')?.textContent).toContain('English')
+    expect(document.querySelector('[role="alert"] button')).not.toBeNull()
+  })
+
   it('localizes accepted document types and early-access status in both languages', async () => {
     vi.mocked(api.getPaperBibliography).mockResolvedValue({ ...details, document_type: 'meeting_abstract', publication_status: 'early_access' })
     await mount(PaperBibliography)

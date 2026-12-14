@@ -6,15 +6,14 @@ import {
   mkdtemp,
   mkdir,
   readFile,
-  readlink,
   rm,
   stat,
-  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { auditFile, auditPath } from './source-privacy.mjs'
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url))
 const checkOnly = process.argv.includes('--check')
@@ -74,43 +73,6 @@ const listCandidateFiles = () => {
     .sort()
 }
 
-const isBinary = (content) => content.includes(0)
-
-const auditText = (file, text) => {
-  const forbiddenInstitutionMarkers = (process.env.RELEASE_SOURCE_FORBIDDEN_MARKERS ?? '')
-    .split(',')
-    .map((marker) => marker.trim())
-    .filter(Boolean)
-  for (const marker of forbiddenInstitutionMarkers) {
-    if (text.toLocaleLowerCase('en-US').includes(marker.toLocaleLowerCase('en-US'))) {
-      throw new Error(`Release source contains an institution-specific marker in ${file}`)
-    }
-  }
-
-  const secretPatterns = [
-    /-----BEGIN (?:EC |OPENSSH |RSA )?PRIVATE KEY-----/u,
-    /\bAKIA[0-9A-Z]{16}\b/u,
-    /\bASIA[0-9A-Z]{16}\b/u,
-    /\bAIza[0-9A-Za-z_-]{35}\b/u,
-    /\bgh[pousr]_[0-9A-Za-z_]{30,}\b/u,
-    /\bgithub_pat_[0-9A-Za-z_]{30,}\b/u,
-    /\bglpat-[0-9A-Za-z_-]{20,}\b/u,
-    /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/u,
-    /\bnpm_[0-9A-Za-z]{36}\b/u,
-    /\bsk-[0-9A-Za-z]{32,}\b/u,
-    /\b(?:rk|sk)_live_[0-9A-Za-z]{16,}\b/u,
-    /\beyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+\b/u,
-    /^\s*\/\/registry\.[^:]+\/:_authToken\s*=/mu,
-    /\/Users\/[^/\s]+/u,
-    /\bC:\\Users\\[^\\\s]+/iu,
-  ]
-  for (const pattern of secretPatterns) {
-    if (pattern.test(text)) {
-      throw new Error(`Release source contains a credential-shaped value in ${file}`)
-    }
-  }
-}
-
 const compareReleaseVersions = (left, right) => {
   const leftParts = left.split('.').map(Number)
   const rightParts = right.split('.').map(Number)
@@ -140,13 +102,13 @@ const auditCandidates = async (files) => {
     throw new Error('Release source must preserve the published 3.0.0 initial migration')
   }
   for (const file of files) {
-    const content = await readFile(path.join(repositoryRoot, file))
-    if (!isBinary(content)) {
-      const text = content.toString('utf8')
-      auditText(file, text)
-      if (file === 'CHANGELOG.md' || file === 'CHANGELOG.zh-CN.md') {
-        auditPublicChangelog(file, text)
-      }
+    auditPath(file)
+    const source = path.join(repositoryRoot, file)
+    if (!(await lstat(source)).isFile()) throw new Error('Only regular files can enter release source')
+    const content = await readFile(source)
+    auditFile(file, content)
+    if (file === 'CHANGELOG.md' || file === 'CHANGELOG.zh-CN.md') {
+      auditPublicChangelog(file, content.toString('utf8'))
     }
   }
 }
@@ -166,12 +128,7 @@ const assertTargetDoesNotExist = async (target) => {
 const copyCandidate = async (file, targetRoot) => {
   const source = path.join(repositoryRoot, file)
   const target = path.join(targetRoot, file)
-  const sourceStat = await lstat(source)
   await mkdir(path.dirname(target), { recursive: true })
-  if (sourceStat.isSymbolicLink()) {
-    await symlink(await readlink(source), target)
-    return
-  }
   await copyFile(source, target)
 }
 

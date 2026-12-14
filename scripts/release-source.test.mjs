@@ -38,6 +38,7 @@ test('release exports preserve and checksum the complete published migration cha
     }
     await mkdir(path.join(source, 'scripts'))
     await copyFile(path.join(import.meta.dirname, path.basename(script)), path.join(source, script))
+    await copyFile(path.join(import.meta.dirname, 'source-privacy.mjs'), path.join(source, 'scripts/source-privacy.mjs'))
     run('git', ['init', '--quiet'])
     run('node', [script, '--update-manifest'])
     run('git', ['add', '.'])
@@ -135,6 +136,7 @@ if (process.env.FIXTURE_FAIL && args.includes('--group')) process.exitCode = 1
     await writeFile(path.join(source, initial), '-- disposable fixture\n')
     await writeFile(path.join(source, 'VERSION'), '5.2.0\n')
     await copyFile(path.join(import.meta.dirname, path.basename(script)), path.join(source, script))
+    await copyFile(path.join(import.meta.dirname, 'source-privacy.mjs'), path.join(source, 'scripts/source-privacy.mjs'))
     await writeFile(path.join(source, 'scripts/run-checks.mjs'), recorder)
     await writeFile(path.join(bin, 'pnpm'), `#!${process.execPath}\n${recorder}`)
     await chmod(path.join(bin, 'pnpm'), 0o755)

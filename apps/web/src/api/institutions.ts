@@ -16,31 +16,38 @@ export interface ReviewWorkflow {
   updated_at: string
 }
 
+export interface ReviewWorkflowState {
+  workflow: ReviewWorkflow | null
+  status: 'simple' | 'active' | 'governed' | 'other' | 'conflict'
+  effective_name: string | null
+  has_unit_workflow: boolean
+}
+
 interface ReviewWorkflowResponse {
   code: 0
-  data: { workflow: ReviewWorkflow | null }
+  data: ReviewWorkflowState
 }
 
 export const getReviewWorkflow = async (
   slug: string,
   contentType: ReviewWorkflowContentType,
-): Promise<ReviewWorkflow | null> => {
+): Promise<ReviewWorkflowState> => {
   const response = await apiClient.get<ReviewWorkflowResponse>(
     `/v1/institutions/${encodeURIComponent(slug)}/review-workflows/${contentType}`,
   )
-  return response.data.data.workflow
+  return response.data.data
 }
 
 export const saveReviewWorkflow = async (
   slug: string,
   contentType: ReviewWorkflowContentType,
   body: { name: string; steps: Array<{ name: string; reviewer_roles: string[] }> },
-): Promise<ReviewWorkflow | null> => {
+): Promise<ReviewWorkflowState> => {
   const response = await apiClient.put<ReviewWorkflowResponse>(
     `/v1/institutions/${encodeURIComponent(slug)}/review-workflows/${contentType}`,
     body,
   )
-  return response.data.data.workflow
+  return response.data.data
 }
 
 export type InstitutionRole = 'owner' | 'admin' | 'member'

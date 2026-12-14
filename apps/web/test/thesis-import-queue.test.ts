@@ -15,6 +15,14 @@ vi.mock('@/api/institutions', () => ({
 vi.mock('@/api/theses', () => ({
   getDegreeThesis: mocks.thesis, listDegreeThesisReviewQueue: mocks.queue, reviewDegreeThesis: mocks.review,
 }))
+const fallback = { status: 'simple', workflow: null, effective_name: null, has_unit_workflow: false }
+const active = {
+  status: 'active', effective_name: '论文复核', has_unit_workflow: false,
+  workflow: {
+    id: 'default', content_type: 'degree_thesis', name: '论文复核', updated_at: '2026-12-14T01:00:00Z',
+    steps: [{ order: 1, name: '复核题录', reviewer_roles: ['owner'] }],
+  },
+}
 const intake = {
   status: 'not_submitted',
   record_state: { source: 'integration', collection: 'collected', review: 'not_submitted', publication: 'unpublished' },
@@ -26,7 +34,7 @@ const settle = async (): Promise<void> => {
 const render = async (manager: boolean, manageable: Array<{ slug: string; role: string }> = [], imported = false): Promise<{ host: HTMLElement; stop: () => void }> => {
   setAppLocale('zh-CN')
   vi.clearAllMocks()
-  mocks.workflow.mockResolvedValue(null)
+  mocks.workflow.mockResolvedValue(fallback)
   mocks.profile.mockResolvedValue({
     platform_role: manager ? 'platform_admin' : 'member', manageable_institutions: manageable,
     institution_memberships: [{ id: 'one', slug: 'example-university', name: '示例大学', role: 'member', can_review_content: true }],
@@ -45,9 +53,10 @@ const render = async (manager: boolean, manageable: Array<{ slug: string; role: 
   })
   await router.push(imported ? '/admin/theses?queue=imported' : '/admin/theses')
   const app = createApp(AdminTheses).use(i18n).use(router)
+  document.body.append(host)
   app.mount(host)
   await settle()
-  return { host, stop: () => app.unmount() }
+  return { host, stop: () => { app.unmount(); host.remove() } }
 }
 it('previews metadata only, full text and internal access without carrying PDF grants to another audience', async () => {
   setAppLocale('zh-CN')
@@ -133,15 +142,96 @@ it('keeps imported records out of the ordinary reviewer queue even with a direct
   } finally { stop() }
 })
 
-it('saves workflows for the configured site even if another record comes first', async () => {
+it('shows the system fallback until a manager configures the site and the server confirms activation', async () => {
   const { host, stop } = await render(false, [
     { slug: 'another', role: 'owner' },
     { slug: 'example-university', role: 'admin' },
   ])
   try {
-    expect(host.querySelector('.queue-switch')).not.toBeNull()
-    host.querySelector<HTMLButtonElement>('.workflow-actions .primary-btn')!.click()
+    const panel = host.querySelector<HTMLElement>('.workflow-panel')!
+    expect(panel.textContent).toContain('系统默认')
+    expect(panel.textContent).toContain('单级内容审核')
+    expect(panel.querySelector('input, .primary-btn')).toBeNull()
+    expect(mocks.save).not.toHaveBeenCalled()
+    panel.querySelector<HTMLButtonElement>('.edit-btn')!.click()
+    await nextTick()
+    expect(panel.textContent).toContain('编辑中')
+    expect(panel.textContent).toContain('不能直接收录或发布')
+    expect(panel.querySelector<HTMLSelectElement>('.workflow-kind')!.disabled).toBe(true)
+    mocks.save.mockResolvedValueOnce(active)
+    panel.querySelector<HTMLButtonElement>('.workflow-actions .primary-btn')!.click()
     await settle()
-    expect(mocks.save).toHaveBeenCalledWith('example-university', 'degree_thesis', expect.any(Object))
+    expect(mocks.save).toHaveBeenCalledWith('example-university', 'degree_thesis', {
+      name: '默认审核流程', steps: [{ name: '机构内容审核', reviewer_roles: ['owner', 'admin'] }],
+    })
+    expect(panel.querySelector('form')).toBeNull()
+    expect(panel.textContent).toContain('已生效')
+    expect(panel.textContent).toContain('论文复核')
+    expect(panel.textContent).toContain('修改流程')
+    expect(panel.querySelector('time')?.dateTime).toBe(active.workflow.updated_at)
+  } finally { stop() }
+})
+
+it('cancels edits without mutating the saved steps, retains failed edits and preserves narrow roles', async () => {
+  mocks.workflow.mockResolvedValueOnce(active)
+  const { host, stop } = await render(true)
+  try {
+    const panel = host.querySelector<HTMLElement>('.workflow-panel')!
+    const click = async (selector: string): Promise<void> => {
+      panel.querySelector<HTMLButtonElement>(selector)!.click()
+      await settle()
+    }
+    const setName = async (): Promise<void> => {
+      const input = panel.querySelector<HTMLInputElement>('.workflow-name input')!
+      input.value = '调整后的流程'
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    expect(panel.querySelector('input')).toBeNull()
+    expect(panel.textContent).toContain('机构负责人')
+    expect(panel.textContent).not.toContain('或管理员')
+    await click('.edit-btn')
+    expect(panel.querySelector<HTMLButtonElement>('.primary-btn')!.disabled).toBe(true)
+    await setName()
+    await click('.add-btn')
+    await click('.workflow-actions button')
+    expect(panel.querySelectorAll('li')).toHaveLength(1)
+    expect(panel.textContent).not.toContain('调整后的流程')
+    expect(mocks.save).not.toHaveBeenCalled()
+    await click('.edit-btn')
+    await setName()
+    mocks.save.mockRejectedValueOnce(new Error('offline'))
+    await click('.primary-btn')
+    expect(panel.querySelector('[role="alert"]')?.textContent).toContain('修改已保留')
+    expect(panel.querySelector<HTMLInputElement>('.workflow-name input')?.value).toBe('调整后的流程')
+    expect(mocks.save.mock.calls[0][2].steps[0].reviewer_roles).toEqual(['owner'])
+    mocks.save.mockResolvedValueOnce({ ...active, status: 'governed', effective_name: null })
+    await click('.primary-btn')
+    expect(panel.textContent).not.toContain('已生效')
+    expect(panel.textContent).toContain('不是当前默认流程')
+    expect(panel.querySelector('a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review')
+    expect(panel.querySelector('form, .edit-btn')).toBeNull()
+  } finally { stop() }
+})
+
+it('does not offer a fake default on load failure or accept a late response for the other material', async () => {
+  mocks.workflow.mockRejectedValueOnce(new Error('offline'))
+  const { host, stop } = await render(true)
+  try {
+    const panel = host.querySelector<HTMLElement>('.workflow-panel')!
+    expect(panel.querySelector('.edit-btn, input')).toBeNull()
+    expect(panel.textContent).not.toContain('系统默认')
+    let finish!: (value: typeof active) => void
+    mocks.workflow.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    panel.querySelector<HTMLButtonElement>('[role="alert"] button')!.click()
+    const type = panel.querySelector<HTMLSelectElement>('.workflow-kind')!
+    type.value = 'paper'
+    type.dispatchEvent(new Event('change'))
+    await settle()
+    expect(mocks.workflow).toHaveBeenLastCalledWith('example-university', 'paper')
+    finish(active)
+    await settle()
+    expect(panel.textContent).toContain('系统默认')
+    expect(panel.textContent).not.toContain('论文复核')
   } finally { stop() }
 })

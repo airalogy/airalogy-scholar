@@ -25,12 +25,41 @@ dist/
 build/
 *.tsbuildinfo
 
-# Environment variables
+# Local deployment settings, keys and database exports
+.envrc
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+*.env
+*.env.*
+!.env.example
+.private/
+.ssh/
+*.key
+*.pem
+*.p12
+*.pfx
+.netrc
+.pgpass
+*.key.*
+*.pem.*
+*.p8
+*.ovpn
+*.jks
+*credentials.json
+*service-account*.json
+*.sql.xz
+*.sql.zip
+*.kdbx
+id_rsa
+id_ecdsa
+id_ed25519
+*.dump
+*.sql.gz
+*.sql.zst
+*.sql.bak
+*.pgdump
+*.backup
+*.bak
 
 # IDE & Editors
 .vscode/
@@ -80,6 +109,7 @@ pids/
 
 # Deployment runtime state and offline image bundles
 deploy/.env
+deploy/**/*.sql
 deploy/data/
 deploy/backups/
 deploy/state/

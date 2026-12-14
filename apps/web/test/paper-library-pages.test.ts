@@ -4,17 +4,21 @@ import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import i18n from '@/i18n'
 import Papers from '@/views/Papers.vue'
+import PaperDetail from '@/views/PaperDetail.vue'
 import Theses from '@/views/Theses.vue'
 import MyTheses from '@/views/MyTheses.vue'
 import { getDegreeThesisFacets, listDegreeTheses, listMyDegreeTheses, submitDegreeThesis, type DegreeThesis, type DegreeThesisVersion } from '@/api/theses'
-import { listPapers, type PaperResponse } from '@/api/papers'
+import { getPaper, listPapers, type PaperResponse } from '@/api/papers'
 import { searchAuthors } from '@/api/authors'
 import { getInstitution } from '@/api/institutions'
 import { getLab } from '@/api/labs'
 import { getThesisManagementSummary } from '@/api/theses'
 
 vi.mock('@/api/theses', () => ({ getThesisManagementSummary: vi.fn(), getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
-vi.mock('@/api/papers', () => ({ listPapers: vi.fn() }))
+vi.mock('@/api/papers', () => ({ listPapers: vi.fn(), getPaper: vi.fn() }))
+vi.mock('@/components/AiChatPanel.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/PaperBibliography.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/PdfViewer.vue', () => ({ default: { props: ['fileUrl'], template: '<div class="test-reader">{{ fileUrl }}</div>' } }))
 vi.mock('@/api/authors', () => ({ searchAuthors: vi.fn() }))
 vi.mock('@/api/bookmarks', () => ({ listBookmarks: vi.fn(), addBookmark: vi.fn(), removeBookmark: vi.fn() }))
 vi.mock('@/api/labs', () => ({ getLab: vi.fn() }))
@@ -59,6 +63,7 @@ const settle = async (): Promise<void> => {
 const mount = async (path: string): Promise<void> => {
   router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/papers', name: 'Papers', component: Papers },
+    { path: '/papers/:id', name: 'PaperDetail', component: PaperDetail },
     { path: '/institutions/:slug/papers', name: 'InstitutionPapers', component: Papers },
     { path: '/institutions/:slug/colleges/:collegeSlug/papers', name: 'InstitutionCollegePapers', component: Papers },
     { path: '/labs/:slug/papers', name: 'LabPapers', component: Papers },
@@ -113,6 +118,32 @@ afterEach(() => {
   app?.unmount()
   app = undefined
   document.body.replaceChildren()
+})
+
+describe('paper reading actions', () => {
+  it('opens the preview in place without turning a preview-only file into a download', async () => {
+    vi.mocked(getPaper).mockResolvedValue({ ...paper, preview_url: '/preview', file_url: '/legacy-file', download_url: null })
+    await mount('/papers/paper-demo')
+    expect(document.querySelector('.paper-actions .download-btn')).toBeNull()
+    expect(document.querySelector('.paper-actions .paper-bookmark')).not.toBeNull()
+    await clickText('阅读全文')
+    expect(document.querySelector('.test-reader')?.textContent).toBe('/preview')
+    document.querySelector<HTMLButtonElement>('.reading-mode-close')!.click()
+    await settle()
+    expect(document.activeElement).toBe(document.querySelector('.read-fulltext-btn'))
+  })
+
+  it('prompts for login on protected files and never links to a rejected URL', async () => {
+    vi.mocked(getPaper).mockResolvedValue({ ...paper, oss_file_id: 'file-demo', download_url: 'javascript:alert(1)' })
+    await mount('/papers/paper-demo')
+    expect(document.querySelector('.paper-actions a')).toBeNull()
+    const login = vi.fn()
+    window.addEventListener('auth:open-login', login, { once: true })
+    document.querySelector<HTMLButtonElement>('.read-fulltext-btn')!.click()
+    await settle()
+    expect(login).toHaveBeenCalledWith(expect.objectContaining({ detail: { returnTo: '/papers/paper-demo' } }))
+    expect(document.querySelector('.test-reader')).toBeNull()
+  })
 })
 
 describe('paper library pages', () => {

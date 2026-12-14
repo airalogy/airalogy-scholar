@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.7.0] - 2026-12-14
+
+- Show the effective default review workflow before editing. Distinguish saved configuration from the workflow used for submissions without changing routing rules.
+- Prioritize in-browser reading, group bookmark, AI chat and download actions, and consolidate paper metadata. Open chat on demand on narrow screens. Use consistent bookmark states and removal confirmation throughout the library.
+- Extend Git and Docker exclusions for private deployment files. Check staged files, outgoing revisions and release sources for sensitive paths and common credentials. Keep live settings, keys and backups outside the public repository.
+- No database migration is required. Upgrading does not change permissions, collection status or sync schedules.
+
 ## [6.6.0] - 2026-12-13
 
 - Distinguish import source, collection, review and catalog publication in paper and thesis management. Imported records no longer count as personal drafts. Full-text access remains separately controlled.

@@ -38,5 +38,8 @@ withDefaults(defineProps<{
 .record-abstract { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .record-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 6px; color: var(--scholar-text-desc); font-size: 12px; line-height: 1.5; }
 .record-keyword { max-width: 100%; padding: 1px 6px; background: var(--scholar-bg-sidebar); border-radius: 4px; }
-@media (max-width: 640px) { .record-heading h2 { font-size: 17px; } }
+@media (max-width: 640px) {
+  .record-heading { flex-wrap: wrap; gap: 6px; }
+  .record-heading h2 { flex: 1 1 240px; font-size: 17px; }
+}
 </style>

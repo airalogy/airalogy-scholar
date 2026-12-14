@@ -1,8 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../../prisma/generated/client'
+import { hasGovernedReview } from '../../../review/configuration'
 import { lockMutationScope } from '../../../utils/advisory-lock'
 import { assertCanEditInstitution } from '../../../utils/permissions'
-import type { ReviewWorkflowContentType, UpsertReviewWorkflowBody } from './schema'
+import type {
+  ReviewWorkflowContentType,
+  ReviewWorkflowResponse,
+  UpsertReviewWorkflowBody,
+} from './schema'
 import { loadImportInstitution } from './service.shared'
 
 const workflowKey = (contentType: ReviewWorkflowContentType): string => {
@@ -24,38 +29,64 @@ export const getDefaultReviewWorkflow = async (
   slug: string,
   contentType: ReviewWorkflowContentType,
   userId: string,
-) => {
+): Promise<ReviewWorkflowResponse> => {
   const institution = await loadImportInstitution(fastify, slug)
   await assertCanEditInstitution(fastify, userId, institution.id)
-  const workflow = await fastify.prisma.institution_review_workflows.findUnique({
-    where: {
-      institutionId_key: {
-        institutionId: institution.id,
-        key: workflowKey(contentType),
-      },
-    },
-    include: {
-      bindings: { where: { content_type: contentType, is_active: true } },
-      steps: { orderBy: { step_order: 'asc' } },
-    },
-  })
-  if (!workflow || workflow.bindings.length === 0) {
-    return { code: 0 as const, data: { workflow: null } }
+  const institutionId = institution.id
+  const active = {
+    institutionId,
+    content_type: contentType,
+    is_active: true,
+    workflow: { institutionId, is_active: true },
   }
+  // A saved workflow is not necessarily the default selected by resolveSubmissionWorkflow.
+  const [workflow, governed, defaults, unit] = await Promise.all([
+    fastify.prisma.institution_review_workflows.findUnique({
+      where: { institutionId_key: { institutionId, key: workflowKey(contentType) } },
+      include: {
+        bindings: { where: { content_type: contentType, is_active: true } },
+        steps: { orderBy: { step_order: 'asc' } },
+      },
+    }),
+    hasGovernedReview(fastify.prisma, institutionId, contentType),
+    fastify.prisma.institution_review_workflow_bindings.findMany({
+      where: { ...active, binding_type: 'institution_default', nodeId: null },
+      select: { priority: true, workflowId: true, workflow: { select: { name: true } } },
+      orderBy: { priority: 'desc' },
+      take: 2,
+    }),
+    fastify.prisma.institution_review_workflow_bindings.findFirst({
+      where: { ...active, binding_type: 'node_default', nodeId: { not: null } },
+      select: { id: true },
+    }),
+  ])
+  const [first, next] = defaults
+  const defaultStatus = (): ReviewWorkflowResponse['data']['status'] => {
+    if (governed) return 'governed'
+    if (!first) return 'simple'
+    if (next && next.priority === first.priority) return 'conflict'
+    return first.workflowId === workflow?.id ? 'active' : 'other'
+  }
+  const status = defaultStatus()
   return {
     code: 0 as const,
     data: {
-      workflow: {
-        id: workflow.id,
-        content_type: contentType,
-        name: workflow.name,
-        steps: workflow.steps.map((step) => ({
-          order: step.step_order,
-          name: step.name,
-          reviewer_roles: readRoles(step.resolver_config),
-        })),
-        updated_at: workflow.updatedAt.toISOString(),
-      },
+      status,
+      effective_name: status === 'other' || status === 'active' ? first.workflow.name : null,
+      has_unit_workflow: !governed && Boolean(unit),
+      workflow: workflow?.bindings.length
+        ? {
+            id: workflow.id,
+            content_type: contentType,
+            name: workflow.name,
+            steps: workflow.steps.map((step) => ({
+              order: step.step_order,
+              name: step.name,
+              reviewer_roles: readRoles(step.resolver_config),
+            })),
+            updated_at: workflow.updatedAt.toISOString(),
+          }
+        : null,
     },
   }
 }
@@ -66,7 +97,7 @@ export const upsertDefaultReviewWorkflow = async (
   contentType: ReviewWorkflowContentType,
   body: UpsertReviewWorkflowBody,
   userId: string,
-) => {
+): Promise<ReviewWorkflowResponse> => {
   const institution = await loadImportInstitution(fastify, slug)
   await assertCanEditInstitution(fastify, userId, institution.id)
   const now = new Date()

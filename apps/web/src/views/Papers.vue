@@ -132,10 +132,8 @@
           :details="paperDetails(paper)" :keywords="paper.keywords.slice(0, 5)"
         >
           <template #action>
-            <button class="paper-bookmark" type="button" :aria-pressed="bookmarkSet.has(paper.id)"
-              :aria-label="bookmarkSet.has(paper.id) ? $t('paperDetail.removeBookmarkAria') : $t('paperDetail.addBookmarkAria')"
-              @click="toggleBookmark(paper.id)"
-            ><IconBookmark aria-hidden="true" /></button>
+            <PaperBookmarkButton compact :paper-id="paper.id" :saved="bookmarkSet.has(paper.id)"
+              @change="setBookmark(paper.id, $event)" />
           </template>
         </PaperInfoCard>
       </div>
@@ -156,8 +154,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Message } from '@arco-design/web-vue'
-import { IconBookmark } from '@arco-design/web-vue/es/icon'
+import PaperBookmarkButton from '@/components/PaperBookmarkButton.vue'
 import { useI18n } from 'vue-i18n'
 import PaperInfoCard from '@/components/PaperInfoCard.vue'
 import OutputCatalogueLink from '@/components/OutputCatalogueLink.vue'
@@ -168,7 +165,7 @@ import {
   type ListPapersParams,
   type PaperResponse,
 } from '@/api/papers'
-import { addBookmark, listBookmarks, removeBookmark } from '@/api/bookmarks'
+import { listBookmarks } from '@/api/bookmarks'
 import { searchAuthors, type AuthorResponse } from '@/api/authors'
 import {
   getInstitution,
@@ -491,42 +488,9 @@ const loadPapers = async (): Promise<void> => {
   }
 }
 
-const toggleBookmark = async (paperId: string): Promise<void> => {
-  if (!isLoggedIn.value) {
-    window.dispatchEvent(new CustomEvent('auth:open-login', {
-      detail: { returnTo: route.fullPath },
-    }))
-    return
-  }
-
-  const next = new Set(bookmarkSet.value)
-  const isBookmarked = next.has(paperId)
-
-  if (isBookmarked) {
-    next.delete(paperId)
-  } else {
-    next.add(paperId)
-  }
-  bookmarkSet.value = next
-
-  try {
-    if (isBookmarked) {
-      await removeBookmark(paperId)
-      Message.success(t('paperDetail.bookmarkRemoved'))
-    } else {
-      await addBookmark(paperId)
-      Message.success(t('paperDetail.bookmarkAdded'))
-    }
-  } catch (error) {
-    const rollback = new Set(bookmarkSet.value)
-    if (isBookmarked) {
-      rollback.add(paperId)
-    } else {
-      rollback.delete(paperId)
-    }
-    bookmarkSet.value = rollback
-    Message.error(getErrorMessage(error, t('papersPage.bookmarkActionFailed')))
-  }
+const setBookmark = (paperId: string, saved: boolean): void => {
+  if (saved) bookmarkSet.value.add(paperId)
+  else bookmarkSet.value.delete(paperId)
 }
 
 watch(token, (nextToken, previousToken) => {
@@ -591,9 +555,6 @@ watch(
 .results-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 10px; color: var(--scholar-text-2); font-size: 13px; }
 .sort-control { display: inline-flex; align-items: center; gap: 6px; }
 .sort-control select { min-height: 44px; border-color: transparent; color: var(--scholar-primary); cursor: pointer; }
-.paper-bookmark { flex: 0 0 44px; width: 44px; height: 44px; margin: -8px 0; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--scholar-text-desc); font-size: 18px; cursor: pointer; }
-.paper-bookmark:hover, .paper-bookmark[aria-pressed="true"] { background: var(--scholar-primary-light); color: var(--scholar-primary); }
-.paper-bookmark[aria-pressed="true"] svg { fill: currentColor; }
 .papers-pagination { display: flex; justify-content: center; margin-top: 18px; }
 .papers-state { padding: 32px 12px; border-top: 1px solid var(--scholar-divider); text-align: center; color: var(--scholar-text-2); }
 :where(input, button, summary, select, a):focus-visible { outline: 2px solid var(--scholar-primary); outline-offset: 2px; }
