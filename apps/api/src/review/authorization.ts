@@ -125,7 +125,12 @@ export const canActOnTask = async (
   userId: string,
   task: content_review_tasks,
 ): Promise<boolean> => {
-  if (task.status !== 'pending' || task.exception || (task.dueAt && task.dueAt <= new Date()))
+  if (
+    task.kind === 'cc' ||
+    task.status !== 'pending' ||
+    task.exception ||
+    (task.dueAt && task.dueAt <= new Date())
+  )
     return false
   const person = await tx.institution_people.findUnique({
     where: { institutionId_userId: { institutionId, userId } },

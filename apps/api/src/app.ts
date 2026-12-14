@@ -61,6 +61,8 @@ const resolveLogger = (): FastifyServerOptions['logger'] => {
       'res.headers.set-cookie',
       'req.body.proofToken',
       'body.proofToken',
+      'body.password',
+      'req.body.password',
     ],
     censor: '[REDACTED]',
   }

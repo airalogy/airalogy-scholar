@@ -10,6 +10,7 @@ import { completeOauth } from '@/api/auth'
 import { useAuth } from '@/composables/useAuth'
 import IdentityReviewRequest from '@/components/IdentityReviewRequest.vue'
 import IdentityPersonPicker from '@/components/IdentityPersonPicker.vue'
+import ReviewCcPicker from '@/components/ReviewCcPicker.vue'
 import InstitutionIdentityRequestsPanel from '@/components/InstitutionIdentityRequestsPanel.vue'
 import InstitutionIdentifiersPanel from '@/components/InstitutionIdentifiersPanel.vue'
 import AiralogyOauthCallback from '@/views/AiralogyOauthCallback.vue'
@@ -223,6 +224,42 @@ describe('identity callback and administration', () => {
     const signal = vi.mocked(identity.listIdentityPeople).mock.calls[0][3]
     app?.unmount(); app = undefined
     expect(signal?.aborted).toBe(true)
+  })
+  it('searches only on request, hides migration IDs, and never adds a reviewer or duplicate to CC', async () => {
+    const update = vi.fn()
+    const remember = vi.fn()
+    const migrated = { ...person, id: 'm', displayName: 'Official Name', internalId: 'legacy-user:12345678-1234-1234-1234-123456789abc' }
+    vi.mocked(identity.listIdentityPeople).mockResolvedValue({
+      items: [person, migrated, { ...person, id: 'other' }, { ...person, id: 'left', is_active: false }], total: 4,
+    })
+    await mount(ReviewCcPicker, {
+      slug: 'example', disabled: false, reviewerId: person.id, modelValue: ['other'],
+      recipients: new Map([['other', { ...person, id: 'other', active: true, linked: true }]]),
+      'onUpdate:modelValue': update, onRemember: remember,
+    })
+    expect(document.querySelector('.person-search')).toBeNull()
+    element<HTMLButtonElement>('.cc-toggle').click()
+    await settle()
+    expect(identity.listIdentityPeople).not.toHaveBeenCalled()
+    await input('.person-search input', '  Same Name  ')
+    element<HTMLButtonElement>('.person-search button').click()
+    await settle()
+    expect(identity.listIdentityPeople).toHaveBeenCalledWith('example', 'Same Name', 0, expect.any(AbortSignal))
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('.person-results button')]
+    expect(rows.map(row => row.disabled)).toEqual([true, false, true, true])
+    expect(rows[1]?.textContent).toContain('Official Name')
+    expect(rows[1]?.textContent).not.toContain('Same Name')
+    expect(document.body.textContent).not.toContain('legacy-')
+    expect(update).not.toHaveBeenCalled()
+    rows[1]!.click()
+    expect(remember).toHaveBeenCalledWith(expect.objectContaining({ id: 'm', name: 'Official Name', internalId: null }))
+    expect(update).toHaveBeenCalledWith(['other', 'm'])
+    await input('.person-search input', 'Another name')
+    expect(document.querySelector('.person-results')).toBeNull()
+    element<HTMLButtonElement>('.cc-toggle').click()
+    await settle()
+    expect(document.querySelector('.person-search')).toBeNull()
+    expect(document.querySelector('.cc-chips')).not.toBeNull()
   })
   it('requires explicit selection and verification before approving; replies require an applicant message', async () => {
     await mount(InstitutionIdentityRequestsPanel, { slug: 'example' })

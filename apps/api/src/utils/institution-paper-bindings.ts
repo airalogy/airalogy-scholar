@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import { buildObjectKey } from './oss'
 import {
@@ -115,7 +116,7 @@ export const resolveInstitutionPaperBoundMembersMap = async (
       select: {
         id: true,
         userId: true,
-        name: true,
+        ...personNameFields(institutionId),
       },
     }),
     fastify.prisma.authors.findMany({
@@ -182,7 +183,7 @@ export const resolveInstitutionPaperBoundMembersMap = async (
         paperId: binding.paperId,
         institutionPersonId: binding.personId,
         userId: person.userId,
-        name: person.name,
+        name: personName(person),
         avatar: user?.avatar ? (avatarMap.get(user.avatar) ?? null) : null,
         authorId: binding.authorId,
         authorName: authorMap.get(binding.authorId) ?? '',

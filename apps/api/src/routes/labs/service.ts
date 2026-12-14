@@ -1,3 +1,4 @@
+import { accountName, accountNames } from '../../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { UpdateLabBody, UpsertLabMembershipBody } from './schema'
 import { resolveAvatarUrl } from '../../utils/avatar'
@@ -155,13 +156,14 @@ const resolveLabMembers = async (
   if (memberships.length === 0) {
     const fallbackUsers = await fastify.prisma.users.findMany({
       where: { laboratory: lab.name },
+      include: accountNames(lab.institutionId ?? fastify.deployment.institution),
       orderBy: { name: 'asc' },
     })
 
     return Promise.all(
       fallbackUsers.map(async (user) => ({
         userId: user.id,
-        name: user.name,
+        name: accountName(user),
         email: user.email,
         avatar: await resolveAvatarUrl(fastify, user.avatar),
         degree: user.degree,
@@ -175,6 +177,7 @@ const resolveLabMembers = async (
   const userIds = memberships.map((membership) => membership.userId)
   const users = await fastify.prisma.users.findMany({
     where: { id: { in: userIds } },
+    include: accountNames(lab.institutionId ?? fastify.deployment.institution),
   })
   const userMap = new Map(users.map((user) => [user.id, user]))
 
@@ -187,7 +190,7 @@ const resolveLabMembers = async (
 
       return {
         userId: user.id,
-        name: user.name,
+        name: accountName(user),
         email: user.email,
         avatar: await resolveAvatarUrl(fastify, user.avatar),
         degree: user.degree,

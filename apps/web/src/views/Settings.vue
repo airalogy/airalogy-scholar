@@ -52,7 +52,8 @@
               <a-form :model="profileForm" layout="vertical" class="profile-form">
                 <div class="grid-row">
                   <a-form-item field="name" :label="$t('settings.name')">
-                    <a-input v-model="profileForm.name" :placeholder="$t('settings.namePlaceholder')" />
+                    <span v-if="nameManaged" class="managed-name">{{ profileForm.name }}<small>{{ $t('memberName.managed') }}</small></span>
+                    <a-input v-else v-model="profileForm.name" :placeholder="$t('settings.namePlaceholder')" />
                   </a-form-item>
                   <a-form-item field="gender" :label="$t('settings.gender')">
                     <a-select v-model="profileForm.gender" :placeholder="$t('settings.genderPlaceholder')" allow-clear>
@@ -304,6 +305,7 @@ const institutionPapers = ref<UserInstitutionPaper[]>([])
 const visibleInstitutionPapers = computed(() => showAllInstitutionPapers.value
   ? institutionPapers.value
   : institutionPapers.value.slice(0, PAPER_PREVIEW_LIMIT))
+const nameManaged = ref(false)
 const { updateName, updateAvatar } = useAuth()
 const { t } = useI18n()
 
@@ -394,6 +396,7 @@ const fillProfile = async (): Promise<void> => {
   loadError.value = false
   try {
     const data = await getMyProfile()
+    nameManaged.value = Boolean(data.name_managed)
     profileForm.name = data.name ?? ''
     profileForm.email = data.email ?? ''
     profileForm.phone = data.phone ?? ''
@@ -420,6 +423,7 @@ const fillProfile = async (): Promise<void> => {
     institutionMemberships.value = data.institution_memberships ?? []
     institutionPapers.value = data.institution_papers ?? []
     profileLoaded.value = true
+    updateName(profileForm.name)
     updateAvatar(avatarPreview.value)
   } catch {
     loadError.value = true
@@ -477,7 +481,7 @@ const saveProfile = async (options?: { silentSuccess?: boolean }): Promise<boole
   savingProfile.value = true
   try {
     const message = await updateMyProfile({
-      name: profileForm.name.trim(),
+      ...(!nameManaged.value ? { name: profileForm.name.trim() } : {}),
       avatar: profileForm.avatar.trim(),
       gender: profileForm.gender.trim(),
       grade: profileForm.grade.trim(),
@@ -501,7 +505,7 @@ const saveProfile = async (options?: { silentSuccess?: boolean }): Promise<boole
         }))
         .filter((item) => item.title),
     })
-    updateName(profileForm.name.trim())
+    if (!nameManaged.value) updateName(profileForm.name.trim())
     updateAvatar(avatarPreview.value)
     if (!options?.silentSuccess) {
       Message.success(message || t('settings.saveSuccess'))
@@ -683,6 +687,12 @@ onMounted(() => {
     width: 100%
     height: 100%
     object-fit: cover
+
+.managed-name
+  display: grid
+  gap: 4px
+  small
+    color: var(--scholar-text-2)
 
 .profile-name
   margin: 0 0 12px

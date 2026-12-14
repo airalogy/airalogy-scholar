@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { Prisma, institution_review_routes } from '../../prisma/generated/client'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +9,7 @@ import { lockMutationScope } from '../utils/advisory-lock'
 import { resolveApplicableWorkflow } from '../utils/institution-org-structure'
 import { snapshotJson } from './rounds'
 import { GovernedStepSchema } from './governance-schema'
+import { ccIds, ccRecipients, validateCc } from './cc'
 import { eligibleGrantPeople, eligibleNamed } from './authorization'
 import type { RouteInput, SimulationInput } from './routing-schema'
 import { hasGovernedReview } from './configuration'
@@ -36,6 +38,7 @@ export interface RouteSimulation {
   stages: Array<{
     name: string
     reviewers: Array<{ personId: string; name: string; role: string }>
+    copies: string[]
     problems: string[]
   }>
 }
@@ -258,13 +261,7 @@ export const saveReviewRoute = async (
       })) !== nodeIds.length
     )
       throw fastify.httpErrors.badRequest('Rule units must be active units in this institution')
-    const cc = [...new Set(input.steps.flatMap((step) => step.ccPersonIds ?? []))]
-    if (
-      (await tx.institution_people.count({
-        where: { institutionId: admin.institutionId, id: { in: cc } },
-      })) !== cc.length
-    )
-      throw fastify.httpErrors.badRequest('CC recipient is outside this institution')
+    await validateCc(fastify, tx, admin.institutionId, input.steps, !input.enabled)
     if (input.enabled)
       for (const step of input.steps)
         for (const group of step.groups) {
@@ -338,6 +335,12 @@ export const simulateReviewRoute = async (
 ): Promise<RouteSimulation> => {
   const context = await loadRoutingContext(tx, institutionId, input, true)
   const result = await resolveRoutedWorkflow(tx, institutionId, input.contentType, null, context)
+  const copies = await ccRecipients(
+    tx,
+    institutionId,
+    (result?.steps ?? []).flatMap((s) => ccIds(s.resolver_config)),
+  )
+  const copyNames = new Map(copies.map((p) => [p.id, p.name]))
   const stages = []
   for (const stage of result?.steps ?? []) {
     const problems: string[] = []
@@ -347,11 +350,12 @@ export const simulateReviewRoute = async (
         if (group.kind === 'designated') {
           const person = await tx.institution_people.findFirst({
             where: { institutionId, id: group.personId },
-            select: { name: true },
+            select: { ...personNameFields(institutionId) },
           })
           if (!person || !(await eligibleNamed(tx, institutionId, stage, group)))
             problems.push('Named reviewer is no longer eligible')
-          else reviewers.push({ personId: group.personId, name: person.name, role: group.role })
+          else
+            reviewers.push({ personId: group.personId, name: personName(person), role: group.role })
         }
         const scopes =
           group.kind === 'departments'
@@ -366,12 +370,12 @@ export const simulateReviewRoute = async (
           if (!people.length) problems.push(`No eligible reviewer: ${scope.role}`)
           const names = await tx.institution_people.findMany({
             where: { institutionId, id: { in: people.map((person) => person.id) } },
-            select: { id: true, name: true },
+            select: { id: true, ...personNameFields(institutionId) },
           })
           reviewers.push(
             ...names.map((person) => ({
               personId: person.id,
-              name: person.name,
+              name: personName(person),
               role: scope.role,
             })),
           )
@@ -381,12 +385,12 @@ export const simulateReviewRoute = async (
         if (group.kind === 'authors' && context.personIds.length) {
           const authors = await tx.institution_people.findMany({
             where: { institutionId, id: { in: context.personIds } },
-            select: { id: true, name: true },
+            select: { id: true, ...personNameFields(institutionId) },
           })
           reviewers.push(
             ...authors.map((person) => ({
               personId: person.id,
-              name: person.name,
+              name: personName(person),
               role: 'author',
             })),
           )
@@ -417,15 +421,15 @@ export const simulateReviewRoute = async (
                   { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
                 ],
               },
-              include: { relatedPerson: { select: { name: true } } },
+              include: { relatedPerson: { select: { ...personNameFields(institutionId) } } },
             })
             if (!relations.length) problems.push(`Missing ${kind} relationship for ${personId}`)
             for (const relation of relations) {
               if (!eligible.some((person) => person.id === relation.relatedPersonId))
-                problems.push(`No explicit ${kind} grant: ${relation.relatedPerson.name}`)
+                problems.push(`No explicit ${kind} grant: ${personName(relation.relatedPerson)}`)
               reviewers.push({
                 personId: relation.relatedPersonId,
-                name: relation.relatedPerson.name,
+                name: personName(relation.relatedPerson),
                 role: kind,
               })
             }
@@ -436,6 +440,7 @@ export const simulateReviewRoute = async (
     }
     stages.push({
       name: stage.name,
+      copies: ccIds(stage.resolver_config).flatMap((id) => copyNames.get(id) ?? []),
       reviewers: [
         ...new Map(
           reviewers.map((reviewer) => [`${reviewer.personId}:${reviewer.role}`, reviewer]),

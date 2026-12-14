@@ -30,6 +30,7 @@
           <li v-for="(step, index) in liveStages" :key="index">
             <strong>{{ step.name }}</strong>
             <span>{{ step.reviewer }}</span>
+            <small v-if="step.copies.length" class="cc-summary">{{ t('reviewCc.summary', { names: cc.names(step.copies, t('reviewCc.unavailable')) }) }}</small>
             <small v-if="step.note">{{ step.note }}</small>
           </li>
         </ol>
@@ -120,7 +121,7 @@
               >{{ $t('governance.person')
               }}<select v-model="grantForm.personId" required>
                 <option v-for="person in people" :key="person.id" :value="person.id" :disabled="!person.is_active">
-                  {{ personLabel(person) }} · {{ person.internalId }}
+                  {{ personOption(person) }}
                 </option>
               </select></label
             >
@@ -169,7 +170,7 @@
               >{{ $t('governance.workflowName')
               }}<input v-model="workflowName" required maxlength="100"
             /></label>
-            <fieldset v-for="(step, index) in stages" :key="index">
+            <fieldset v-for="(step, index) in stages" :key="stageKey(step)">
               <legend>{{ $t('governance.stage', { number: index + 1 }) }}</legend>
               <label
                 >{{ $t('governance.stageName')
@@ -225,14 +226,14 @@
                   <option value="">{{ t('reviewPlanning.noFixedUnit') }}</option><option value="pending">{{ t('reviewPlanning.unitLater') }}</option><option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option>
                 </select></label>
               </template>
-              <label
-                >{{ $t('governance.ccRecipients')
-                }}<select v-model="step.ccPersonIds" multiple>
-                  <option v-for="person in people" :key="person.id" :value="person.id">
-                    {{ person.name }} · {{ person.internalId }}
-                  </option>
-                </select></label
-              >
+              <ReviewCcPicker
+                v-model="step.ccPersonIds"
+                :slug="slug"
+                :disabled="busy"
+                :recipients="cc.recipients"
+                :reviewer-id="namedReviewer(step)?.personId"
+                @remember="cc.remember"
+              />
               <button v-if="stages.length > 1" type="button" @click="stages.splice(index, 1)">
                 {{ $t('governance.removeStage') }}
               </button>
@@ -250,11 +251,14 @@
                 {{ row.order }} · {{ stages[row.order - 1]?.name }} · {{ row.name }} ·
                 {{ t(row.linked ? 'governance.activated' : 'governance.notActivated') }}
               </p>
+              <p v-for="step in copiedStages" :key="stageKey(step)">
+                {{ step.name }} · {{ t('reviewCc.summary', { names: cc.names(step.ccPersonIds!, t('reviewCc.unavailable')) }) }}
+              </p>
             </div>
             <div class="ws-actions">
               <button type="submit" :disabled="busy || pending">{{ t('reviewPlanning.saveDraft') }}</button>
-              <button type="button" :disabled="busy || needsUnit || pending" @click="checkWorkflow">{{ t('reviewPlanning.check') }}</button>
-              <button type="button" class="ws-primary" :disabled="busy || needsUnit || pending || !checked"  @click="activateWorkflow">{{ $t('governance.saveWorkflow') }}</button>
+              <button type="button" :disabled="busy || needsUnit || pending || invalidCc" @click="checkWorkflow">{{ t('reviewPlanning.check') }}</button>
+              <button type="button" class="ws-primary" :disabled="busy || needsUnit || pending || invalidCc || !checked" @click="activateWorkflow">{{ $t('governance.saveWorkflow') }}</button>
             </div>
           </form>
         </details>
@@ -323,7 +327,7 @@
             >{{ $t('governance.person')
             }}<select v-model="assignment.personId" required>
               <option v-for="person in people" :key="person.id" :value="person.id">
-                {{ person.name }} · {{ person.internalId }}
+                {{ personOption(person) }}
               </option>
             </select></label
           >
@@ -343,22 +347,31 @@
           ><button type="button" @click="selectedTask = null">{{ $t('governance.cancel') }}</button>
         </form>
       </section>
-      <section class="ws-card">
-        <h3>{{ $t('governance.notifications') }}</h3>
-        <p v-for="item in state.notifications" :key="item.status">
-          {{ item.status }}: {{ item._count }}
-        </p>
+      <section v-if="state.externalInboxEnabled" class="ws-card">
+        <div class="ws-row">
+          <h3>{{ t('governance.notifications') }}</h3>
+          <span class="ws-badge">{{ t('reviewCc.connected') }}</span>
+        </div>
+        <p class="ws-note">{{ t('reviewCc.delivery') }}</p>
+        <div class="ws-actions">
+          <span v-for="item in state.notifications" :key="item.status" class="ws-badge">
+            {{ notificationStatus(item.status) }} · {{ item._count }}
+          </span>
+        </div>
         <form class="settings-form" @submit.prevent="retryNotifications">
-          <label
-            >{{ $t('governance.reason')
-            }}<input v-model="retryNotes" required maxlength="2000" /></label
-          ><button :disabled="busy">{{ $t('governance.retryNotifications') }}</button>
+          <label>{{ t('governance.reason') }}<input v-model="retryNotes" required maxlength="2000" /></label>
+          <button :disabled="busy || !retryNotes.trim()">{{ t('governance.retryNotifications') }}</button>
+          <button type="button" :disabled="busy || !retryNotes.trim()" @click="reconcileNotifications">
+            {{ t('governance.reconcileNotifications') }}
+          </button>
         </form>
-        <button :disabled="busy || !retryNotes.trim()" @click="reconcileNotifications">
-          {{ $t('governance.reconcileNotifications') }}
-        </button>
+      </section>
+      <section class="ws-card">
         <div class="ws-section">
           <h3>{{ $t('governance.executionFailures') }}</h3>
+          <label v-if="state.executionFailures.length">{{ t('governance.reason') }}
+            <input v-model="executionNotes" required maxlength="2000" />
+          </label>
           <p v-if="!state.executionFailures.length" class="ws-note">
             {{ $t('workspace.noFailures') }}
           </p>
@@ -367,7 +380,7 @@
             <router-link :to="`/reviews/cases/${failure.caseId}`">{{
               $t('reviewProgress.open')
             }}</router-link
-            ><button :disabled="busy || !retryNotes.trim()" @click="retryExecution(failure.id)">
+            ><button :disabled="busy || !executionNotes.trim()" @click="retryExecution(failure.id)">
               {{ $t('governance.retryExecution') }}
             </button>
           </article>
@@ -386,6 +399,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import IdentityPersonPicker from '@/components/IdentityPersonPicker.vue'
+import ReviewCcPicker from './ReviewCcPicker.vue'
+import { useReviewCc } from '@/composables/useReviewCc'
 import ReviewerRecordImport from '@/components/ReviewerRecordImport.vue'
 import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
 import type { ReviewWorkflowContentType } from '@/api/institutions'
@@ -400,19 +415,24 @@ import {
   type ReviewStage,
   type ReviewGroup,
   type ReviewerPlan,
+  type CcRecipient,
 } from '@/api/governance'
 import { listIdentityPeople, type IdentityPerson } from '@/api/identity'
 const props = defineProps<{ slug: string; contentType?: ReviewWorkflowContentType }>()
 const emit = defineEmits<{ select: [kind: ReviewWorkflowContentType] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
+const notificationStatus = (status: string): string =>
+  te('reviewCc.events.' + status) ? t('reviewCc.events.' + status) : status
 const state = ref<ReviewAdminState | null>(null)
 const offset = ref(0)
 const nodeSearch = ref('')
 const people = ref<IdentityPerson[]>([])
 const search = ref('')
 const personLabel = (person: { name: string; displayName?: string | null }): string =>
-  person.displayName && person.displayName !== person.name ? `${person.displayName} (${person.name})` : person.name
+  person.displayName?.trim() || person.name
 const busy = ref(false)
+const personOption = (person: IdentityPerson): string =>
+  [personLabel(person), /^legacy-(user|scholar):/i.test(person.internalId) ? person.email : person.internalId].filter(Boolean).join(' · ')
 const error = ref('')
 const feedback = ref('')
 const controller = new AbortController()
@@ -448,6 +468,7 @@ const unitRequired = computed(() => requiresUnit(grantForm.role))
 const institutionOnly = computed(() => ['supervisor', 'responsible'].includes(grantForm.role))
 const revokeNotes = ref('')
 const retryNotes = ref('')
+const executionNotes = ref('')
 const contentType = computed(() => props.contentType ?? 'paper')
 const typeLabel = computed(() => t(contentType.value === 'degree_thesis' ? 'governance.thesis' : 'governance.paper'))
 const workflowVersion = ref(0)
@@ -463,6 +484,15 @@ const showDraft = (): void => {
 }
 const workflowName = ref('')
 const stages = ref<ReviewStage[]>([])
+const cc = useReviewCc()
+const copiedStages = computed(() => stages.value.filter(step => step.ccPersonIds?.length))
+const invalidCc = computed(() => stages.value.some(cc.invalid))
+const stageKeys = new WeakMap<ReviewStage, string>()
+const stageKey = (stage: ReviewStage): string => {
+  const key = stageKeys.get(stage) ?? crypto.randomUUID()
+  stageKeys.set(stage, key)
+  return key
+}
 const selectedTask = ref<ReviewAdminState['tasks'][number] | null>(null)
 const assignment = reactive({ personId: '', nodeId: '', notes: '' })
 const participantTask = ref<ReviewAdminState['tasks'][number] | null>(null)
@@ -478,6 +508,7 @@ const prepareRestart = (task: ReviewAdminState['tasks'][number]): void => {
 const base = (): string => `${governanceBase(props.slug)}/review-governance`
 const refresh = async (): Promise<void> => {
   state.value = await loadReviewAdmin(props.slug, controller.signal, offset.value, nodeSearch.value)
+  state.value.ccRecipients?.forEach(cc.remember)
 }
 const page = async (next: number): Promise<void> =>
   perform(async () => {
@@ -620,6 +651,7 @@ watch(contentType, () => {
 }, { flush: 'sync' })
 interface WorkflowPreview {
   digest: string
+  ccRecipients?: CcRecipient[]
   reviewers: Array<{ order: number; name: string; linked: boolean }>
 }
 const checked = ref<WorkflowPreview | null>(null)
@@ -664,6 +696,7 @@ const liveStages = computed(() => {
     const reviewer = group && data.assignedReviewers?.find(item => item.id === group.grantId && item.personId === group.personId)
     return {
       name: stage.name,
+      copies: stage.ccPersonIds ?? [],
       reviewer: group ? reviewer?.name : t('reviewPlanning.rules'),
       note: !group ? '' : !reviewer?.active ? t('reviewPlanning.unavailable')
         : !reviewer.linked ? t('reviewPlanning.notLinked') : '',
@@ -712,7 +745,10 @@ const checkWorkflow = async (event: MouseEvent): Promise<void> => {
   await perform(async () => {
     try {
       const preview = await governancePost<WorkflowPreview>(url, JSON.parse(data), controller.signal)
-      if (data === JSON.stringify(workflowPayload()) && url === base() + '/workflows/' + contentType.value + '/check') checked.value = preview
+      if (data === JSON.stringify(workflowPayload()) && url === base() + '/workflows/' + contentType.value + '/check') {
+        preview.ccRecipients?.forEach(cc.remember)
+        checked.value = preview
+      }
     } catch {
       checkError.value = t('reviewPlanning.checkFailed')
     }
@@ -724,7 +760,7 @@ const activateWorkflow = (event: MouseEvent): void => {
 }
 const saveWorkflow = async (draftOnly: boolean): Promise<void> =>
   perform(async () => {
-    if (editingDefault.value || pending.value || (!draftOnly && (needsUnit.value || !checked.value))) return
+    if (editingDefault.value || pending.value || (!draftOnly && (needsUnit.value || invalidCc.value || !checked.value))) return
     await governancePut(
       `${base()}/workflows/${contentType.value}`,
       { ...workflowPayload(), draftOnly, ...(draftOnly ? {} : { checkedDigest: checked.value?.digest }) },
@@ -789,7 +825,7 @@ const retryNotifications = async (): Promise<void> =>
   )
 const retryExecution = async (id: string): Promise<void> =>
   perform(() =>
-    governancePost(`${base()}/changes/${id}/retry`, { notes: retryNotes.value }, controller.signal),
+    governancePost(`${base()}/changes/${id}/retry`, { notes: executionNotes.value }, controller.signal),
   )
 const restartRound = async (): Promise<void> =>
   perform(async () => {
@@ -834,6 +870,7 @@ onUnmounted(() => controller.abort())
 .live-stages li { margin-block: 4px; overflow-wrap: anywhere; }
 .live-stages span { margin-inline-start: 12px; }
 .live-stages small { display: block; color: #854000; }
+.live-stages .cc-summary { color: inherit; }
 .workflow-panel { margin-bottom: 0; }
 .active-review-modes .mode-row { display: grid; justify-items: start; align-content: space-between; }
 .draft-preview { border-radius: 0 10px 10px 0; }

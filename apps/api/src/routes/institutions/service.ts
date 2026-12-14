@@ -1,3 +1,4 @@
+import { accountName, accountNames, institutionName } from '../../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type {
   BindInstitutionPaperAuthorBody,
@@ -59,6 +60,7 @@ const ANONYMOUS_INSTITUTION_ACCESS = {
 interface ResolvedInstitutionMember {
   displayName: string | null
   accountName: string
+  defaultName: string
   userId: string
   institutionPersonId: string | null
   internalId: string | null
@@ -178,7 +180,7 @@ const resolveInstitutionMembers = async (
     }),
     fastify.prisma.institution_people.findMany({
       where: { institutionId, userId: { in: userIds } },
-      select: { id: true, userId: true, internalId: true },
+      select: { id: true, userId: true, internalId: true, name: true },
     }),
     resolveInstitutionMemberPaperStats(fastify, institutionId, userIds),
   ])
@@ -205,7 +207,8 @@ const resolveInstitutionMembers = async (
         userId: user.id,
         institutionPersonId: personMap.get(user.id)?.id ?? null,
         internalId: personMap.get(user.id)?.internalId ?? null,
-        name: membership.displayName ?? user.name,
+        name: institutionName(membership.displayName, personMap.get(user.id)?.name, user.name),
+        defaultName: institutionName(null, personMap.get(user.id)?.name, user.name),
         accountName: user.name,
         displayName: membership.displayName ?? null,
         email: user.email,
@@ -266,7 +269,7 @@ const resolveInstitutionProvisions = async (
     claimedUserIds.length > 0
       ? await fastify.prisma.users.findMany({
           where: { id: { in: claimedUserIds } },
-          select: { id: true, name: true },
+          select: { id: true, name: true, ...accountNames(institutionId) },
         })
       : [],
     fastify.prisma.institution_people.findMany({
@@ -277,7 +280,7 @@ const resolveInstitutionProvisions = async (
       select: { provisionId: true, internalId: true },
     }),
   ])
-  const claimedUserMap = new Map(claimedUsers.map((user) => [user.id, user.name]))
+  const claimedUserMap = new Map(claimedUsers.map((user) => [user.id, accountName(user)]))
   const personInternalIdMap = new Map(
     people
       .filter((person): person is typeof person & { provisionId: string } =>
@@ -572,6 +575,7 @@ export const listInstitutionMemberships = async (
       institutionPersonId: item.institutionPersonId,
       displayName: item.displayName,
       accountName: item.accountName,
+      defaultName: item.defaultName,
       internalId: item.internalId,
       name: item.name,
       email: item.email,

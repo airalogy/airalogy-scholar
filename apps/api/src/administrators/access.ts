@@ -1,3 +1,4 @@
+import { accountName, accountNames } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { userAdmitted } from '../directory/policy'
@@ -13,14 +14,17 @@ export const permissionContext = async (
   },
 ): Promise<void> => {
   const actor = input.actorUserId
-    ? await tx.users.findUnique({ where: { id: input.actorUserId }, select: { name: true } })
+    ? await tx.users.findUnique({
+        where: { id: input.actorUserId },
+        select: { name: true, ...(input.institutionId ? accountNames(input.institutionId) : {}) },
+      })
     : null
   await tx.$queryRawUnsafe(
     'SELECT set_config($1, $2, true)',
     'scholar.permission_context',
     JSON.stringify({
       ...input,
-      actorLabel: actor?.name ?? input.actorLabel ?? 'System',
+      actorLabel: actor ? accountName(actor) : (input.actorLabel ?? 'System'),
     }),
   )
 }

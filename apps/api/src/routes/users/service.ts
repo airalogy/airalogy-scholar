@@ -1,3 +1,4 @@
+import { accountNames, accountName, institutionName } from '../../identity/names'
 import bcrypt from 'bcrypt'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../prisma/generated/client'
@@ -86,7 +87,7 @@ export async function getMyProfile(fastify: FastifyInstance, userId: string) {
       where: { userId, institutionId: fixedInstitution.id },
     }),
     fastify.prisma.institution_people.findMany({
-      where: { userId, institutionId: fixedInstitution.id, is_active: true },
+      where: { userId, institutionId: fixedInstitution.id },
       orderBy: { createdAt: 'asc' },
       include: {
         identifiers: {
@@ -165,8 +166,13 @@ export async function getMyProfile(fastify: FastifyInstance, userId: string) {
     institutionMemberships,
     labMemberships,
   })
-  const institutionPerson =
-    institutionPeople.find((person) => person.institutionId === fixedInstitution.id) ?? null
+  const linkedPerson = institutionPeople.find(
+    (person) => person.institutionId === fixedInstitution.id,
+  )
+  const institutionPerson = linkedPerson?.is_active === false ? null : (linkedPerson ?? null)
+  const managedName = institutionMemberships.find(
+    (member) => member.institutionId === fixedInstitution.id,
+  )?.displayName
   const institutionPaperBindings = institutionPerson
     ? await fastify.prisma.institution_paper_author_bindings.findMany({
         where: { personId: institutionPerson.id },
@@ -194,7 +200,8 @@ export async function getMyProfile(fastify: FastifyInstance, userId: string) {
       username: user.username,
       email: user.email,
       phone: (profile.phone as string | null) ?? null,
-      name: user.name,
+      name: institutionName(managedName, linkedPerson?.name, user.name),
+      name_managed: Boolean(managedName?.trim() || linkedPerson?.name?.trim()),
       avatar,
       avatar_url: avatarUrl,
       gender: (profile.gender as string | null) ?? null,
@@ -318,9 +325,21 @@ export async function searchUsers(fastify: FastifyInstance, query: UserSearchQue
     return { items: [] }
   }
 
+  const institution = { slug: fastify.deployment.institution.slug }
   const users = await fastify.prisma.users.findMany({
+    include: accountNames(institution),
     where: {
       OR: [
+        {
+          institution_memberships: {
+            some: { institution, displayName: { contains: keyword, mode: 'insensitive' } },
+          },
+        },
+        {
+          linked_institution_people: {
+            some: { institution, name: { contains: keyword, mode: 'insensitive' } },
+          },
+        },
         { username: { contains: keyword, mode: 'insensitive' } },
         { name: { contains: keyword, mode: 'insensitive' } },
         { email: { contains: keyword, mode: 'insensitive' } },
@@ -337,7 +356,7 @@ export async function searchUsers(fastify: FastifyInstance, query: UserSearchQue
     users.map(async (user) => ({
       id: user.id,
       username: user.username,
-      name: user.name,
+      name: accountName(user),
       email: user.email,
       avatar: await resolveAvatarUrl(fastify, user.avatar),
       degree: user.degree,
@@ -355,7 +374,10 @@ export async function updateMyProfile(
   userId: string,
   body: UpdateUserProfileBody,
 ) {
-  const existing = await fastify.prisma.users.findUnique({ where: { id: userId } })
+  const existing = await fastify.prisma.users.findUnique({
+    where: { id: userId },
+    include: accountNames({ slug: fastify.deployment?.institution?.slug ?? '' }),
+  })
   if (!existing) {
     throw fastify.httpErrors.notFound('User not found')
   }
@@ -363,7 +385,17 @@ export async function updateMyProfile(
   const now = new Date()
   const data: Prisma.usersUncheckedUpdateInput = { updatedAt: now }
 
-  if (body.name !== undefined) data.name = body.name
+  if (body.name !== undefined) {
+    const managed =
+      existing.institution_memberships?.[0]?.displayName ||
+      existing.linked_institution_people?.[0]?.name
+    if (managed && body.name.trim() !== managed.trim())
+      throw fastify.httpErrors.forbidden('Institution name is managed by the institution')
+    if (!managed) {
+      if (!body.name.trim()) throw fastify.httpErrors.badRequest('Name is required')
+      data.name = body.name.trim()
+    }
+  }
   if (body.avatar !== undefined) {
     const avatar = body.avatar.trim()
     await assertCanUseProfileAvatar(fastify, userId, existing.avatar, avatar)

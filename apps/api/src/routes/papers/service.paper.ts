@@ -1,3 +1,4 @@
+import { accountName, accountNames } from '../../identity/names'
 import { recordState } from '../../review/record-state'
 import type { FastifyInstance } from 'fastify'
 import type { papers as PaperRecord } from '../../../prisma/generated/client'
@@ -549,7 +550,11 @@ export async function formatPapers(
     uploaderIds.length > 0
       ? fastify.prisma.users.findMany({
           where: { id: { in: uploaderIds } },
-          select: { id: true, name: true },
+          select: {
+            id: true,
+            name: true,
+            ...accountNames({ slug: fastify.deployment?.institution?.slug ?? '' }),
+          },
         })
       : Promise.resolve([]),
     institutionIds.length > 0
@@ -602,7 +607,7 @@ export async function formatPapers(
     users.map((user) => [
       user.id,
       {
-        name: user.name,
+        name: accountName(user),
       },
     ]),
   )

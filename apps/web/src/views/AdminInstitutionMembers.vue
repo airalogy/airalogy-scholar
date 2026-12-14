@@ -91,7 +91,6 @@
                 <tr v-if="expandedMember === member.userId" :id="'details-' + member.userId" class="member-expanded"><td colspan="3">
                   <div class="member-facts">
                     <div v-if="member.internalId">{{ $t('adminInstitutionMembers.internalIdLabel') }}：{{ member.internalId }}</div>
-                    <div v-if="member.displayName" class="search-meta">{{ $t('memberName.account') }}：{{ member.accountName }}</div>
                     <div v-if="member.degree || member.major">
                       {{ [member.degree, member.major].filter(Boolean).join(' / ') }}
                     </div>
@@ -494,10 +493,10 @@
         </section>
         <a-modal :visible="Boolean(nameTarget)" :title="$t('memberName.edit')" :footer="false" :mask-closable="false" :closable="!nameBusy" :esc-to-close="!nameBusy" width="min(480px, 94vw)" @cancel="nameTarget = null">
           <form v-if="nameTarget" class="change-form" @submit.prevent="saveMemberName">
-            <strong>{{ nameTarget.accountName || nameTarget.name }} · {{ nameTarget.email }}</strong>
+            <strong>{{ nameTarget.name }} · {{ nameTarget.email }}</strong>
             <p>{{ $t('memberName.hint') }}</p>
             <label for="institution-display-name">{{ $t('memberName.label') }}</label>
-            <a-input id="institution-display-name" v-model="nameText" :max-length="100" allow-clear :disabled="nameBusy" :placeholder="nameTarget.accountName || nameTarget.name" />
+            <a-input id="institution-display-name" v-model="nameText" :max-length="100" allow-clear :disabled="nameBusy" :placeholder="nameTarget.defaultName || nameTarget.accountName || nameTarget.name" />
             <label for="institution-name-reason">{{ $t('administrators.reason') }}</label>
             <a-input id="institution-name-reason" v-model="nameReason" :max-length="500" :disabled="nameBusy" />
             <p v-if="nameError" role="alert">{{ nameError }}</p>
@@ -665,7 +664,7 @@ const visibleMembers = computed(() => {
   const query = rosterQuery.value.toLocaleLowerCase()
   return memberships.value.filter(member =>
     (!managersOnly.value || member.role === 'admin' || member.role === 'owner') &&
-    [member.name, member.accountName, member.email, member.internalId].some(value => value?.toLocaleLowerCase().includes(query)),
+    [member.name, member.defaultName, member.accountName, member.email, member.internalId].some(value => value?.toLocaleLowerCase().includes(query)),
   )
 })
 

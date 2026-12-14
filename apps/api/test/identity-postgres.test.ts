@@ -705,12 +705,19 @@ describe(
       const before = await prisma.institution_person_identifiers.findMany({
         where: { personId: f.person.id },
       })
+      const rename = await f.app.inject({
+        method: 'PUT',
+        url: '/users/me',
+        headers: f.headers(f.original.id),
+        payload: { name: 'Updated display name' },
+      })
+      assert.equal(rename.statusCode, 403, rename.body)
       const update = await f.app.inject({
         method: 'PUT',
         url: '/users/me',
         headers: f.headers(f.original.id),
         payload: {
-          name: 'Updated display name',
+          bio: 'Updated biography',
           internalId: 'FORGED',
           identifiers: [{ value: 'FORGED', kind: 'temporary', isPrimary: true }],
           institution_identity: { internalId: 'FORGED' },
@@ -719,6 +726,13 @@ describe(
         },
       })
       assert.equal(update.statusCode, 200, update.body)
+      const account = await prisma.users.findUniqueOrThrow({ where: { id: f.original.id } })
+      assert.equal(account.name, f.original.name)
+      assert.equal(account.bio, 'Updated biography')
+      assert.equal(
+        (await prisma.institution_people.findUniqueOrThrow({ where: { id: f.person.id } })).name,
+        f.person.name,
+      )
       assert.deepEqual(
         await prisma.institution_person_identifiers.findMany({ where: { personId: f.person.id } }),
         before,

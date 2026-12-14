@@ -25,6 +25,8 @@ export const personalTaskWhere = async (
     : []
   return {
     step: { institutionId },
+    // A future CC is queued at submission. It must not expose material before its stage.
+    NOT: { kind: 'cc', status: { not: 'notified' } },
     OR: [
       { completedBy: userId },
       ...(person ? [{ personId: person.id }, { assignedPersonId: person.id }] : []),
@@ -48,7 +50,7 @@ export const canReadReviewTask = async (
   const task = await tx.content_review_tasks.findFirst({
     where: { id: taskId, step: { institutionId } },
   })
-  if (!task) return false
+  if (!task || (task.kind === 'cc' && task.status !== 'notified')) return false
   if (await canActOnTask(tx, institutionId, userId, task)) return true
   const person = await tx.institution_people.findUnique({
     where: { institutionId_userId: { institutionId, userId } },

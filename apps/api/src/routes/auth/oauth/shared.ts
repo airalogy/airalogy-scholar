@@ -1,3 +1,4 @@
+import { currentAccountName } from '../../../identity/names'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { InstitutionIdentityClaims } from '../../../utils/institution-identifiers'
@@ -296,7 +297,7 @@ export const normalizeGenderValue = (value: string | null | undefined): string |
   return null
 }
 
-export const buildOauthCallbackResponse = (
+export const buildOauthCallbackResponse = async (
   fastify: FastifyInstance,
   user: {
     id: string
@@ -306,11 +307,11 @@ export const buildOauthCallbackResponse = (
   avatarUrl: string | null,
   returnTo: string,
   identity: InstitutionIdentityClaims = {},
-): OauthCallbackResponse => {
+): Promise<OauthCallbackResponse> => {
   return {
     access_token: signAccessToken(fastify, user.id, identity),
     token_type: 'bearer',
-    name: user.name,
+    name: await currentAccountName(fastify, user.id),
     username: user.username,
     avatar_url: avatarUrl,
     redirect_to: normalizeReturnTo(returnTo),

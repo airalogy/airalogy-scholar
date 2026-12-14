@@ -107,6 +107,7 @@ const {
   canAccessAdmin,
   logout,
   updateAvatar,
+  updateName,
   updateAdminAccess,
 } = useAuth()
 const { locale, arcoLocale, languageOptions, updateLocale } = useLocale()
@@ -157,33 +158,37 @@ const handleLocaleChange = (value: unknown): void => {
   }
 }
 
-const syncUserAvatar = async (): Promise<void> => {
+const syncUserProfile = async (): Promise<void> => {
   if (!isLoggedIn.value || isDevAuthBypassEnabled) {
     return
   }
 
+  const activeToken = token.value
   try {
     const profile = await getMyProfile(false)
+    if (token.value !== activeToken) return
+    updateName(profile.name)
     updateAvatar(profile.avatar_url ?? profile.avatar ?? '')
     updateAdminAccess(profile.admin_access)
   } catch (error) {
+    if (token.value !== activeToken) return
     updateAdminAccess(null)
     if (error instanceof ApiError && error.response.status === 401) {
       logout()
     }
-    // 忽略头像拉取失败，避免影响页面可用性
+    // 忽略个人资料拉取失败，避免影响页面可用性
   }
 }
 
 onMounted(() => {
   window.addEventListener('auth:unauthorized', handleUnauthorized)
   window.addEventListener('auth:open-login', handleOpenLogin)
-  void syncUserAvatar()
+  void syncUserProfile()
 })
 
 watch(token, (nextToken) => {
   if (nextToken) {
-    void syncUserAvatar()
+    void syncUserProfile()
     return
   }
 

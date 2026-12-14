@@ -34,7 +34,7 @@ export interface Correction {
   sourceValue: string
   status: string
   reason: string
-  expiresAt: string
+  expiresAt: string | null
   requestedBy: string
   approvedBy: string | null
   person?: { name: string }
@@ -103,6 +103,7 @@ export interface Simulation {
   stages: Array<{
     name: string
     reviewers: Array<{ personId: string; name: string; role: string }>
+    copies?: string[]
     problems: string[]
   }>
 }

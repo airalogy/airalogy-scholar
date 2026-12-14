@@ -42,7 +42,7 @@ test('local deployment material is excluded and still rejected when force-added'
 })
 
 test('credentials cannot hide in templates, renamed files or binary-prefixed content', () => {
-  for (const value of ['JWT_SECRET=' + sample, 'ghp_' + 'x'.repeat(40), '-----BEGIN ' + 'ENCRYPTED PRIVATE KEY-----']) {
+  for (const value of ['REVIEW_SMTP_KEY=' + 'a'.repeat(64), 'JWT_SECRET=' + sample, 'ghp_' + 'x'.repeat(40), '-----BEGIN ' + 'ENCRYPTED PRIVATE KEY-----']) {
     for (const encoding of ['utf8', 'utf16le']) {
       assert.throws(() => auditFile('deploy/.env.example', Buffer.from('\0' + value, encoding)),
         error => /credential/i.test(error.message) && !error.message.includes(value))

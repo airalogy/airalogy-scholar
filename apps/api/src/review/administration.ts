@@ -9,6 +9,7 @@ import { ReviewerGrantSchema, GovernedWorkflowSchema } from './governance-schema
 import { snapshotJson } from './rounds'
 import { enqueueInboxEvent } from './tasks'
 import { checkAssignments, publishAssignments } from './designated'
+import { validateCc, type CcRecipientSchema } from './cc'
 import { eligibleGrantPeople } from './authorization'
 import { assertPermissionManager, permissionContext } from '../administrators/access'
 
@@ -126,6 +127,7 @@ export const saveGovernedWorkflow = async (
   checkedDigest?: string,
 ): Promise<{
   digest: string
+  ccRecipients: Static<typeof CcRecipientSchema>[]
   reviewers: { order: number; name: string; linked: boolean }[]
 } | null> => {
   const admin = await requireIdentityAdmin(fastify, slug, userId)
@@ -206,15 +208,7 @@ export const saveGovernedWorkflow = async (
             'Configure active, scoped reviewer grants before enabling this workflow: ' + stage.name,
           )
       }
-    for (const step of input.steps)
-      for (const personId of step.ccPersonIds ?? []) {
-        if (
-          !(await tx.institution_people.findFirst({
-            where: { id: personId, institutionId: admin.institutionId },
-          }))
-        )
-          throw fastify.httpErrors.badRequest('A CC recipient is outside this institution')
-      }
+    const ccRecipients = await validateCc(fastify, tx, admin.institutionId, input.steps, draftOnly)
     for (const step of input.steps)
       for (const group of step.groups)
         if ((group.kind === 'role' || group.kind === 'designated') && group.nodeId) {
@@ -227,6 +221,7 @@ export const saveGovernedWorkflow = async (
     if (checkOnly)
       return {
         digest: checked.digest,
+        ccRecipients,
         reviewers: checked.assignments.map(({ order, name, linked }) => ({ order, name, linked })),
       }
     if (draftOnly) {

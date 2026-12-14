@@ -117,16 +117,24 @@ it('editing a published rule preserves revision and clones stages without mutati
           resolverConfig: {
             name: 'Final',
             groups: [{ kind: 'role', role: 'library_final' }],
+            ccPersonIds: ['outside-search'],
             deadlineHours: 24,
           },
         },
       ],
     },
   }
-  vi.mocked(personnelGet).mockResolvedValue({ items: [rule], nextOffset: null })
+  vi.mocked(personnelGet).mockResolvedValue({
+    items: [rule], nextOffset: null,
+    ccRecipients: [{ id: 'outside-search', name: 'Observer', active: true, linked: true, internalId: null }],
+  })
   await mount(ReviewRoutePanel)
   button('Edit rule').click()
   await settle()
+  expect(document.querySelector('.cc-chips')?.textContent).toContain('Observer')
+  document.querySelector<HTMLButtonElement>('.cc-remove')!.click()
+  await settle()
+  expect(rule.workflow.steps[0]!.resolverConfig.ccPersonIds).toEqual(['outside-search'])
   const reason = document.querySelector<HTMLTextAreaElement>('form textarea')!
   reason.value = 'Reviewed revised rule'
   reason.dispatchEvent(new Event('input', { bubbles: true }))
@@ -137,10 +145,39 @@ it('editing a published rule preserves revision and clones stages without mutati
   await settle()
   expect(governancePost).toHaveBeenCalledWith(
     '/v1/institutions/example/review-governance/routes',
-    expect.objectContaining({ key: 'doctoral', expectedRevision: 3 }),
+    expect.objectContaining({ key: 'doctoral', expectedRevision: 3, steps: [expect.objectContaining({ ccPersonIds: [] })] }),
     expect.any(AbortSignal),
   )
   expect(rule.workflow.steps[0]!.resolverConfig.name).toBe('Final')
+})
+it('keeps verified names across sync by default, but always requires an admission deadline', async () => {
+  vi.mocked(personnelGet).mockImplementation(async (_slug, path) =>
+    path.endsWith('/history')
+      ? {
+          person: { id: 'person', name: 'Institution Name', sourceName: 'Imported name', source: { name: 'Directory' } },
+          identities: [], relationships: [], appointments: [], corrections: [], nextOffset: null,
+        }
+      : { items: [], nextOffset: null },
+  )
+  await mount(PersonnelHistoryPanel)
+  button('Pick person').click()
+  await settle()
+  const field = document.querySelector<HTMLSelectElement>('.correction-form select')!
+  const expiry = document.querySelector<HTMLInputElement>('.correction-form input[type=datetime-local]')!
+  expect(expiry.required).toBe(false)
+  expect(document.body.textContent).toContain('Institution Name')
+  expect(document.body.textContent).toContain('Imported name')
+  field.value = 'admission'
+  field.dispatchEvent(new Event('change'))
+  await settle()
+  expect(expiry.required).toBe(true)
+  expiry.value = '2031-01-01T10:00'
+  expiry.dispatchEvent(new Event('input'))
+  field.value = 'name'
+  field.dispatchEvent(new Event('change'))
+  await settle()
+  expect(expiry.value).toBe('')
+  expect(expiry.required).toBe(false)
 })
 it('correction approval requires notes and does not expose an unrestricted source editor', async () => {
   vi.mocked(personnelGet).mockImplementation(async (_slug, path) =>

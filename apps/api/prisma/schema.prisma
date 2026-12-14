@@ -471,6 +471,7 @@ model lab_memberships {
 }
 
 model institutions {
+  review_mail                institution_review_mail?
   reviewer_plans             institution_reviewer_plans[]
   workflow_drafts            institution_workflow_drafts[]
   outputPolicy               institution_output_policy?
@@ -1728,6 +1729,7 @@ model content_review_tasks {
 }
 
 model review_inbox_events {
+  mail_jobs   review_mail_jobs[]
   id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   taskId      String               @db.Uuid
   sequence    Int
@@ -1744,6 +1746,42 @@ model review_inbox_events {
 
   @@unique([taskId, sequence])
   @@index([status, availableAt])
+}
+
+model institution_review_mail {
+  institutionId     String             @id @db.Uuid
+  institution       institutions       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  revision          String             @db.Uuid
+  host              String
+  port              Int
+  username          String
+  sender            String
+  encryptedPassword String
+  testedAt          DateTime           @db.Timestamp(6)
+  enabled           Boolean            @default(false)
+  tasks             Boolean            @default(true)
+  copies            Boolean            @default(false)
+  reminders         Boolean            @default(false)
+  jobs              review_mail_jobs[]
+}
+
+model review_mail_jobs {
+  id            String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String                  @db.Uuid
+  settings      institution_review_mail @relation(fields: [institutionId], references: [institutionId], onDelete: Cascade)
+  eventId       String                  @db.Uuid
+  event         review_inbox_events     @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  personId      String                  @db.Uuid
+  kind          String                  @db.VarChar(16)
+  status        String                  @default("pending") @db.VarChar(16)
+  attempts      Int                     @default(0)
+  availableAt   DateTime                @db.Timestamp(6)
+  leaseToken    String?                 @db.Uuid
+  finishedAt    DateTime?               @db.Timestamp(6)
+  error         String?                 @db.VarChar(32)
+
+  @@unique([eventId, personId, kind])
+  @@index([institutionId, status, availableAt])
 }
 
 model institution_intake_policies {
@@ -2290,7 +2328,7 @@ model institution_directory_corrections {
   approvedBy       String?                       @db.Uuid
   createdAt        DateTime                      @default(now()) @db.Timestamp(6)
   approvedAt       DateTime?                     @db.Timestamp(6)
-  expiresAt        DateTime                      @db.Timestamp(6)
+  expiresAt        DateTime?                     @db.Timestamp(6)
   closedAt         DateTime?                     @db.Timestamp(6)
   source           institution_directory_sources @relation(fields: [sourceId, institutionId], references: [id, institutionId], onDelete: Restrict)
   person           institution_people            @relation(fields: [personId, institutionId], references: [id, institutionId], onDelete: Restrict)

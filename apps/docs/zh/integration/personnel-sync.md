@@ -201,7 +201,7 @@ curl --fail-with-body --silent --show-error "$RUNS/$RUN_ID/apply" \
 | 离职 / 毕业 | 完整 `person` 记录，`status` 改为 `departed/graduated` | 限制准入，保留资料和历史，撤销相应权限 |
 | 返校 | 同一人员键恢复 `active` 并同步新关系 | 不新建重复人员；旧高权限需重新明确授权 |
 | 学院改名 / 合并 | 改名保留键；合并按真实新单位建键并结束旧关系 | 保留历史，不重写过去论文署名 |
-| 源系统错误 | 优先修复上游/适配器后增量提交 | 必要的临时更正须由另一管理员核验、有期限、留痕 |
+| 源系统错误 | 优先修复上游/适配器后增量提交 | 更正须由另一管理员核验并留痕；临时准入必须设期限 |
 
 ## 7. 联调验收清单
 
@@ -228,13 +228,13 @@ curl --fail-with-body --silent --show-error "$RUNS/$RUN_ID/apply" \
 | --- | --- |
 | `GET /directory/people/:personId/history` | 来源、身份、关系、任职及更正记录 |
 | `GET /directory/organization-history` | 观测到的组织关系历史 |
-| `GET/POST /directory/corrections` | 查看/申请临时更正 |
+| `GET/POST /directory/corrections` | 查看/申请更正 |
 | `POST /directory/corrections/:id/decision` | `approve`、`reject`、`revoke`，需 `notes` |
 | `GET/POST /review-governance/routes` | 查看规则、发布新版本 |
 | `POST /review-governance/simulate` | 对人员和发表时单位试运行 |
 | `POST /review-governance/cases/:caseId/reroute` | 当前待审材料开始新轮次，需 `versionId`、`notes` |
 
-更正请求包含 `personId`、`field`（`name` 或 `admission`）、`value`、`expiresAt`、`reason`。临时准入的值固定为 `allow`，最长 7 天；姓名最长 30 天。申请人、批准人及被更正人员的账号不能违反独立核验要求。不会修改源状态或授予权限。
+更正请求包含 `personId`、`field`（`name` 或 `admission`）、`value`、`expiresAt`、`reason`。临时准入的值固定为 `allow`，必须指定到期时间，最长 7 天。姓名更正可省略 `expiresAt`（保留至撤销，返回 `null`），指定时最长 30 天。同步只更新来源姓名，不覆盖有效更正或管理员设置的机构姓名。申请人、批准人及被更正人员的账号不能违反独立核验要求。不会修改源状态或授予权限。
 
 规则请求包含 `key`、`name`、`contentType`、`priority`、`identityCodes`、`nodeIds`、`requestKinds`、`enabled`、`expectedRevision`、`notes`、`steps`。创建时 `expectedRevision` 为 0，更新时使用当前版本号；过期版本拒绝写入。每机构最多 100 个规则代号。阶段沿用治理流程的 `name`、`groups`、`deadlineHours`、可选 `ccPersonIds`。新增组类型 `supervisors`、`responsible` 对应显式授权角色 `supervisor`、`responsible`。
 

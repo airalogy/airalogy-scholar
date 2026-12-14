@@ -1,3 +1,4 @@
+import { accountNames, accountName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma, institution_output_candidates } from '../../prisma/generated/client'
 import { assertPermissionManager } from '../administrators/access'
@@ -125,7 +126,10 @@ export const correct = async (
     }
     await tx.$executeRaw`RELEASE SAVEPOINT output_correction_referral`
   }
-  const actor = await tx.users.findUniqueOrThrow({ where: { id: user }, select: { name: true } })
+  const actor = await tx.users.findUniqueOrThrow({
+    where: { id: user },
+    select: { name: true, ...accountNames(inst) },
+  })
   await tx.institution_output_candidates.update({
     where: { id: row.id },
     data: {
@@ -135,7 +139,7 @@ export const correct = async (
       revision: { increment: 1 },
       history: [
         ...hist,
-        entry(action, user, notes, actor.name),
+        entry(action, user, notes, accountName(actor)),
         ...(correction === 'formal' ? [entry('formalCorrection', 'policy', '')] : []),
       ].map((e) => ({ ...e })),
     },

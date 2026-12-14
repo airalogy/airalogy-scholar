@@ -1,3 +1,4 @@
+import { accountName, accountNames } from '../../identity/names'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma, type feedbacks } from '../../../prisma/generated/client'
 import type {
@@ -126,11 +127,14 @@ const loadUserSummaries = async (
     select: {
       id: true,
       name: true,
+      ...accountNames(fastify.deployment.institution),
       email: true,
     },
   })
 
-  return new Map(users.map((user) => [user.id, user]))
+  return new Map(
+    users.map((user) => [user.id, { id: user.id, email: user.email, name: accountName(user) }]),
+  )
 }
 
 const formatFeedbackItem = (

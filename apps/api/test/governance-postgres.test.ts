@@ -1,3 +1,5 @@
+import { getMyProfile, searchUsers, updateMyProfile } from '../src/routes/users/service'
+import { listRoster } from '../src/roster/service'
 import assert from 'node:assert/strict'
 import { after, before, describe, test, type TestContext } from 'node:test'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -6,6 +8,11 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
+import dns from 'node:dns/promises'
+import nodemailer from 'nodemailer'
+import { sealPassword } from '../src/review/mail/smtp'
+import { ccRecipients } from '../src/review/cc'
+import { claimMail, deliverMail } from '../src/review/mail/delivery'
 import sensible from '@fastify/sensible'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../prisma/generated/client'
@@ -1017,7 +1024,7 @@ describe(
       assert.equal(overdue.statusCode, 200, overdue.body)
       assert.equal(
         overdue.json().data.round.stages[0].tasks[0].assignedPersonName,
-        'Original reviewer',
+        'Renamed person',
       )
       assert.equal(overdue.json().data.round.stages[0].tasks[0].overdue, true)
       assert.equal(overdue.json().data.round.stages[0].tasks[0].canAct, false)
@@ -1053,8 +1060,13 @@ describe(
         data: { completedBy: librarian.id, completedAt: new Date(), status: 'approved' },
       })
       await prisma.users.update({ where: { id: librarian.id }, data: { name: 'Renamed login' } })
+      await prisma.institution_people.update({
+        where: { id: person.id },
+        data: { name: 'Later change' },
+      })
       const completed = (await get('progress')).json().data.round.stages[0].tasks[0]
-      assert.equal(completed.completedByName, 'progress-reviewer')
+      assert.equal(completed.completedByName, 'Renamed person')
+      assert.equal(completed.assignedPersonName, 'Original reviewer')
       const past = (await get('progress?roundNumber=1')).json().data
       assert.equal(past.title, 'Frozen title 1')
       assert.equal(past.round.workflowName, 'Frozen workflow 1')
@@ -1382,7 +1394,7 @@ describe(
       assert.equal(
         (await prisma.institution_directory_corrections.findUniqueOrThrow({ where: { id } }))
           .status,
-        'resolved',
+        'active',
       )
       await prisma.institution_people.update({
         where: { id: person.id },
@@ -1456,7 +1468,66 @@ describe(
       )
     })
 
-    test('expired or conflicted corrections stop applying and foreign institutions cannot inspect personnel', async (t) => {
+    test('institution names survive linkage and later imports without changing account identity', async (t) => {
+      const f = await fixture(t)
+      const institutionId = f.institution.id
+      const userId = f.member.id
+      await f.sync([personRow('A')])
+      const person = await prisma.institution_people.findFirstOrThrow({
+        where: { institutionId, internalId: 'A' },
+      })
+      const url = f.base + '/directory/corrections'
+      const input = { personId: person.id, reason: 'Official spelling confirmed by registrar' }
+      assert.equal(
+        (await f.post(url, { ...input, field: 'admission', value: 'allow' })).statusCode,
+        400,
+      )
+      const requested = await f.post(url, { ...input, field: 'name', value: 'Verified Name' })
+      assert.equal(requested.statusCode, 200, requested.body)
+      const id = requested.json().data.id
+      const decision = await f.post(
+        url + '/' + id + '/decision',
+        { decision: 'approve', notes: 'Checked against signed record' },
+        f.platform.id,
+      )
+      assert.equal(decision.statusCode, 200, decision.body)
+      await f.sync([{ ...personRow('A'), name: 'Verified Name' }])
+      await f.sync([{ ...personRow('A'), name: 'Older spelling' }])
+      const directory = await prisma.institution_directory_people.findUniqueOrThrow({
+        where: { personId: person.id },
+      })
+      assert.equal(directory.sourceName, 'Older spelling')
+      await prisma.institution_people.update({ where: { id: person.id }, data: { userId } })
+      const profile = async () => (await getMyProfile(f.app, userId)).data
+      assert.equal((await profile()).name, 'Verified Name')
+      assert.equal((await profile()).name_managed, true)
+      await assert.rejects(updateMyProfile(f.app, userId, { name: 'Nickname' }), {
+        statusCode: 403,
+      })
+      const setName = async (displayName: string | null) =>
+        prisma.institution_memberships.updateMany({
+          where: { userId, institutionId },
+          data: { displayName },
+        })
+      await setName('Preferred spelling')
+      await f.sync([personRow('A')])
+      assert.equal((await profile()).name, 'Preferred spelling')
+      assert.equal(
+        (await searchUsers(f.app, { q: 'Preferred spelling' })).items.find(
+          (row) => row.id === userId,
+        )?.name,
+        'Preferred spelling',
+      )
+      assert.equal(
+        (await listRoster(f.app, institutionId, { q: 'Preferred spelling' }, 1)).items[0]?.name,
+        'Preferred spelling',
+      )
+      assert.equal((await profile()).username, f.member.username)
+      await setName(null)
+      assert.equal((await profile()).name, 'Verified Name')
+    })
+
+    test('expired and revoked corrections stop applying and foreign institutions cannot inspect personnel', async (t) => {
       const f = await fixture(t)
       await f.sync([personRow('A')])
       const person = await prisma.institution_people.findFirstOrThrow({
@@ -1507,16 +1578,26 @@ describe(
         ).status,
         'expired',
       )
-      const conflictedId = await create()
+      const protectedId = await create()
       await f.sync([{ ...personRow('A'), name: 'Another authoritative name' }])
       assert.equal(
         (
           await prisma.institution_directory_corrections.findUniqueOrThrow({
-            where: { id: conflictedId },
+            where: { id: protectedId },
           })
         ).status,
-        'conflicted',
+        'active',
       )
+      assert.equal(
+        (await prisma.institution_people.findUniqueOrThrow({ where: { id: person.id } })).name,
+        'Temporary name',
+      )
+      const revoke = await f.post(
+        f.base + '/directory/corrections/' + protectedId + '/decision',
+        { decision: 'revoke', notes: 'Use the new authoritative value' },
+        f.platform.id,
+      )
+      assert.equal(revoke.statusCode, 200, revoke.body)
       assert.equal(
         (await prisma.institution_people.findUniqueOrThrow({ where: { id: person.id } })).name,
         'Another authoritative name',
@@ -2219,9 +2300,108 @@ describe(
     test('output lifecycle across two institutions: suggestion, waiver, independent review, dispute, restricted catalogue and formal final', async (t) => {
       await exerciseOutputClaims(prisma, await fixture(t), await fixture(t))
     })
+    test('SMTP management tests only the active admin, encrypts the password and requires separate activation', async (t) => {
+      const f = await fixture(t)
+      const url = f.base + '/review-mail'
+      f.app.config.REVIEW_INBOX_URL = ''
+      for (const action of ['retry', 'reconcile']) {
+        const external = await f.post(f.base + '/review-governance/notifications/' + action, {
+          notes: 'Not configured',
+        })
+        assert.equal(external.statusCode, 404)
+      }
+      const read = async (id: string) =>
+        f.app.inject({ url, headers: { authorization: 'Bearer ' + f.token(id) } })
+      assert.equal((await read(f.member.id)).statusCode, 403)
+      assert.equal((await read(f.platform.id)).json().data.ready, false)
+      await prisma.institution_memberships.update({
+        where: { institutionId_userId: { institutionId: f.institution.id, userId: f.member.id } },
+        data: { role: 'admin' },
+      })
+      const payload = {
+        host: 'smtp.example.invalid',
+        port: 587,
+        username: 'service',
+        sender: 'sender@example.invalid',
+        password: randomBytes(20).toString('hex'),
+        revision: null as string | null,
+      }
+      const probe = async (data: typeof payload) => f.post(url + '/test', data, f.member.id)
+      assert.equal((await probe(payload)).statusCode, 400)
+      Object.assign(f.app.config, {
+        REVIEW_SMTP_HOSTS: payload.host + ',alt.example.invalid',
+        REVIEW_SMTP_KEY: randomBytes(32).toString('hex'),
+      })
+      assert.equal((await probe({ ...payload, host: 'untrusted.example.invalid' })).statusCode, 400)
+      const lookup = t.mock.method(dns, 'lookup', async () => [{ address: '127.0.0.1', family: 4 }])
+      const sent: Array<{ to: string; text: string }> = []
+      let fail = false
+      t.mock.method(
+        nodemailer,
+        'createTransport',
+        (options: {
+          requireTLS: boolean
+          tls: { servername: string; rejectUnauthorized: boolean }
+        }) => {
+          assert.equal(options.requireTLS, true)
+          assert.equal(options.tls.servername, payload.host)
+          assert.equal(options.tls.rejectUnauthorized, true)
+          return {
+            close: () => {},
+            sendMail: async (message: { to: string; text: string }) => {
+              if (fail) throw new Error(payload.password)
+              sent.push(message)
+              return { accepted: [message.to] }
+            },
+          }
+        },
+      )
+      assert.equal((await probe(payload)).statusCode, 422)
+      lookup.mock.mockImplementation(async () => [{ address: '10.0.0.1', family: 4 }])
+      const saved = await probe(payload)
+      assert.equal(saved.statusCode, 200, saved.body)
+      assert.deepEqual(
+        sent.map((item) => item.to),
+        [f.member.email],
+      )
+      const row = await prisma.institution_review_mail.findUniqueOrThrow({
+        where: { institutionId: f.institution.id },
+      })
+      assert.equal(row.enabled, false)
+      assert.notEqual(row.encryptedPassword, payload.password)
+      const result = await read(f.member.id)
+      assert.equal(result.json().data.usable, true)
+      assert.ok(
+        !result.body.includes(payload.password) && !result.body.includes(row.encryptedPassword),
+      )
+      const savedInput = { ...payload, revision: row.revision, password: '' }
+      assert.equal((await probe({ ...savedInput, host: 'alt.example.invalid' })).statusCode, 400)
+      fail = true
+      const failed = await probe(savedInput)
+      assert.equal(failed.statusCode, 422)
+      assert.ok(!failed.body.includes(payload.password))
+      const update = {
+        revision: row.revision,
+        tasks: true,
+        copies: true,
+        reminders: false,
+        enabled: true,
+      }
+      assert.equal((await f.post(url + '/settings', update)).statusCode, 200)
+      assert.equal((await f.post(url + '/settings', update)).statusCode, 409)
+      const active = (await read(f.owner.id)).json().data.settings
+      assert.equal(active.enabled, true)
+      assert.equal((await f.post(url + '/clear', { revision: active.revision })).statusCode, 200)
+      assert.equal((await read(f.owner.id)).json().data.settings, null)
+    })
     test('parallel author tasks require every author; final grant revocation, versioning and outbox are enforced', async (t) => {
       const f = await fixture(t)
-      await f.sync([personRow('AUTHOR-A'), personRow('AUTHOR-B'), personRow('LIBRARY')])
+      await f.sync([
+        personRow('AUTHOR-A'),
+        personRow('AUTHOR-B'),
+        personRow('LIBRARY'),
+        personRow('OBSERVER'),
+      ])
       const people = await prisma.institution_people.findMany({
         where: { institutionId: f.institution.id },
         orderBy: { internalId: 'asc' },
@@ -2233,6 +2413,7 @@ describe(
         [people[0]!, authorA],
         [people[1]!, authorB],
         [people[2]!, librarian],
+        [people[3]!, f.member],
       ] as const)
         await prisma.institution_people.update({
           where: { id: person.id },
@@ -2254,7 +2435,12 @@ describe(
           name: 'Parallel confirmation',
           steps: [
             { name: 'Authors', groups: [{ kind: 'authors' }], deadlineHours: 24 },
-            { name: 'Final', groups: [{ kind: 'role', role: 'library_final' }], deadlineHours: 24 },
+            {
+              name: 'Final',
+              groups: [{ kind: 'role', role: 'library_final' }],
+              deadlineHours: 24,
+              ccPersonIds: [people[3]!.id],
+            },
           ],
         },
       })
@@ -2316,6 +2502,34 @@ describe(
           versionId: submission.id,
         }),
       )
+      const institutionId = f.institution.id
+      const account = {
+        institutionId,
+        host: 'smtp.example.invalid',
+        port: 465,
+        sender: 'mail@example.invalid',
+        username: 'review',
+      }
+      const key = randomBytes(32).toString('hex')
+      Object.assign(f.app.config, { REVIEW_SMTP_HOSTS: account.host, REVIEW_SMTP_KEY: key })
+      await prisma.institution_review_mail.create({
+        data: {
+          ...account,
+          revision: randomUUID(),
+          encryptedPassword: sealPassword(key, account, 'test'),
+          enabled: true,
+          copies: true,
+          reminders: true,
+          testedAt: new Date(),
+        },
+      })
+      const out: string[] = []
+      const drain = async (): Promise<void> => {
+        for (const claim of await claimMail(f.app, institutionId))
+          await deliverMail(f.app, claim, async (_config, _account, _password, msg) => {
+            out.push(msg.kind + ':' + msg.to)
+          })
+      }
       const missingAuthor = await prisma.content_review_tasks.findFirstOrThrow({
         where: { kind: 'author', step: { caseId: review.id } },
       })
@@ -2334,6 +2548,56 @@ describe(
       const taskA = tasks.find((task) => task.personId === people[0]!.id)!
       const taskB = tasks.find((task) => task.personId === people[1]!.id)!
       const taskFinal = tasks.find((task) => task.role === 'library_final')!
+      const cc = tasks.find((task) => task.kind === 'cc')!
+      const asObserver = async (url: string) =>
+        f.app.inject({
+          url,
+          headers: { authorization: 'Bearer ' + f.token(f.member.id) },
+        })
+      assert.equal(cc.status, 'queued')
+      await prisma.institution_memberships.update({
+        where: { institutionId_userId: { institutionId, userId: f.member.id } },
+        data: { displayName: 'Institution name' },
+      })
+      assert.equal(
+        (await ccRecipients(prisma, institutionId, [people[3]!.id]))[0]?.name,
+        'Institution name',
+      )
+      const batch = await claimMail(f.app, institutionId)
+      assert.equal(batch.length, 2)
+      assert.equal((await claimMail(f.app, institutionId)).length, 0)
+      for (const claim of batch)
+        await deliverMail(f.app, claim, async () => {
+          throw new Error('Test outage')
+        })
+      assert.equal(
+        await prisma.review_mail_jobs.count({
+          where: { institutionId, attempts: 1, status: 'pending' },
+        }),
+        2,
+      )
+      await prisma.review_mail_jobs.updateMany({
+        where: { institutionId, kind: 'task' },
+        data: { availableAt: new Date(0) },
+      })
+      await drain()
+      assert.deepEqual(out.sort(), ['task:' + authorA.email, 'task:' + authorB.email])
+      out.length = 0
+      await prisma.review_mail_jobs.updateMany({
+        where: { institutionId, personId: people[0]!.id, kind: 'reminder' },
+        data: { availableAt: new Date(0) },
+      })
+      await drain()
+      await drain()
+      assert.deepEqual(out, ['reminder:' + authorA.email])
+      out.length = 0
+      const reconcile = await f.post(f.base + '/review-governance/notifications/reconcile', {
+        notes: 'Verify queued CC is not sent',
+      })
+      assert.equal(reconcile.statusCode, 200, reconcile.body)
+      assert.equal(await prisma.review_inbox_events.count({ where: { taskId: cc.id } }), 0)
+      assert.equal((await asObserver('/v1/reviews/tasks/' + cc.id)).statusCode, 404)
+      assert.equal((await asObserver('/v1/reviews/tasks')).json().data.items.length, 0)
       const decide = async (taskId: string, userId: string, versionId = submission.id) =>
         prisma.$transaction(async (tx) => {
           await lockMutationScope(tx, 'paper-claim', claimId)
@@ -2354,6 +2618,20 @@ describe(
         1,
       )
       await decide(taskB.id, authorB.id)
+      const notice = await asObserver('/v1/reviews/tasks/' + cc.id)
+      assert.equal(notice.statusCode, 200, notice.body)
+      assert.equal(notice.json().data.status, 'notified')
+      assert.equal(notice.json().data.canAct, false)
+      assert.equal(notice.json().data.dueAt, null)
+      assert.equal((await asObserver('/v1/reviews/tasks?inbox=cc')).json().data.items[0].id, cc.id)
+      assert.equal((await asObserver('/v1/reviews/tasks?inbox=tasks')).json().data.items.length, 0)
+      assert.deepEqual(
+        (await asObserver('/v1/reviews/tasks'))
+          .json()
+          .data.items.map((item: { id: string }) => item.id),
+        [cc.id],
+      )
+      await assert.rejects(decide(cc.id, f.member.id))
       assert.equal(
         (await prisma.content_review_cases.findUniqueOrThrow({ where: { id: review.id } }))
           .currentStep,
@@ -2363,6 +2641,18 @@ describe(
         notes: 'Revoked before final decision',
       })
       await assert.rejects(decide(taskFinal.id, librarian.id), /authority|unavailable/)
+      await drain()
+      assert.deepEqual(out, ['cc:' + f.member.email])
+      assert.equal(
+        await prisma.review_mail_jobs.count({
+          where: { institutionId, kind: 'reminder', status: 'skipped' },
+        }),
+        1,
+      )
+      assert.equal(
+        await prisma.review_mail_jobs.count({ where: { institutionId, error: 'ineligible' } }),
+        1,
+      )
       await f.post(`${f.base}/review-governance/grants`, {
         personId: people[2]!.id,
         role: 'library_final',
@@ -2475,6 +2765,11 @@ describe(
         return task
       }
       const proposedChange = proposed.json().data as { id: string; caseId: string }
+      const firstStageCopy = await prisma.content_review_tasks.findFirstOrThrow({
+        where: { kind: 'cc', step: { caseId: proposedChange.caseId } },
+      })
+      assert.equal(firstStageCopy.status, 'notified')
+      assert.equal(firstStageCopy.dueAt, null)
       await approveChange(proposedChange)
       assert.equal(
         (
@@ -3498,6 +3793,27 @@ describe(
       }
       assert.equal((await enable(body)).statusCode, 409)
       const checkedDigest = await check()
+      const withCopies = (ids: string[]) => ({
+        ...body,
+        steps: [{ ...body.steps[0], ccPersonIds: ids }, body.steps[1]],
+      })
+      for (const ids of [[first.id], [randomUUID()], [next.id, next.id]])
+        assert.equal((await f.post(url + '/check', withCopies(ids))).statusCode, 400)
+      const copied = await f.post(url + '/check', withCopies([next.id]))
+      assert.equal(copied.statusCode, 200, copied.body)
+      assert.deepEqual(copied.json().data.ccRecipients, [
+        { id: next.id, name: next.name, linked: false, active: true, internalId: next.internalId },
+      ])
+      assert.equal((await enable({ ...withCopies([next.id]), checkedDigest })).statusCode, 409)
+      await prisma.institution_people.update({
+        where: { id: next.id },
+        data: { manually_suspended: true },
+      })
+      assert.equal((await f.post(url + '/check', withCopies([next.id]))).statusCode, 409)
+      await prisma.institution_people.update({
+        where: { id: next.id },
+        data: { manually_suspended: false },
+      })
       assert.equal((await enable({ ...body, name: 'Changed', checkedDigest })).statusCode, 409)
       assert.equal(await prisma.institution_reviewer_grants.count({ where: { institutionId } }), 0)
       const live = await enable({ ...body, checkedDigest })
@@ -3567,8 +3883,34 @@ describe(
         )
       assert.equal((await current()).assignedPersonId, first.id)
       assert.equal((await decide(b.id)).statusCode, 403)
+      await prisma.institution_memberships.create({
+        data: { institutionId, userId: a.id, role: 'member', displayName: 'Official reviewer' },
+      })
+      const dashboard = await f.app.inject({
+        url: f.base + '/review-governance',
+        headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+      })
+      assert.equal(dashboard.statusCode, 200, dashboard.body)
+      assert.equal(
+        dashboard
+          .json()
+          .data.assignedReviewers.find((r: { personId: string }) => r.personId === first.id)?.name,
+        'Official reviewer',
+      )
       const returned = await decide(a.id, 'request_changes')
       assert.equal(returned.statusCode, 200, returned.body)
+      await prisma.institution_memberships.updateMany({
+        where: { institutionId, userId: a.id },
+        data: { displayName: 'Revised reviewer' },
+      })
+      assert.equal(
+        (
+          await prisma.content_review_actions.findFirstOrThrow({
+            where: { caseId: review.id, actorId: a.id },
+          })
+        ).actorName,
+        'Official reviewer',
+      )
       await prisma.$transaction((tx) =>
         submitReviewCase(f.app, tx, {
           caseId: review.id,

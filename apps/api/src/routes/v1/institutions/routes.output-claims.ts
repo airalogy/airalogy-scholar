@@ -21,7 +21,13 @@ import { Assist, assist, assistedMaterials } from '../../../output-claims/assist
 import { delegatedUnits } from '../../../output-claims/delegation'
 import { ledger } from '../../../output-claims/ledger'
 import { decide } from '../../../output-claims/decisions'
-import { readPolicy, policySave, offer, activePerson } from '../../../output-claims/service'
+import {
+  readPolicy,
+  readPolicyForAdmin,
+  policySave,
+  offer,
+  activePerson,
+} from '../../../output-claims/service'
 import {
   settingsResponse,
   itemsResponse,
@@ -90,7 +96,7 @@ export const outputRoutes: FastifyPluginAsyncTypebox = async (app) => {
   )
   app.get(root + '/policy', { schema: { params, response: settingsResponse } }, async (req) => ({
     code: 0 as const,
-    data: await readPolicy(
+    data: await readPolicyForAdmin(
       app.prisma,
       (await requireIdentityAdmin(app, req.params.slug, req.user.userId)).institutionId,
     ),

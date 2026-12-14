@@ -1,3 +1,4 @@
+import { personNameFields, personSummary } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { requireIdentityAdmin } from '../identity/service'
@@ -30,7 +31,7 @@ export const participantCandidates = async (
     const claim = await tx.paper_claims.findUniqueOrThrow({ where: { id: reviewCase.subjectId } })
     const bindings = await tx.institution_paper_author_bindings.findMany({
       where: { paperId: claim.paperId, institutionId: reviewCase.institutionId },
-      include: { person: { select: { id: true, name: true } } },
+      include: { person: { select: { id: true, ...personNameFields(reviewCase.institutionId) } } },
     })
     const people = new Map(bindings.map(({ person }) => [person.id, person]))
     // A delegate identifies internal authors for this version only, not the public byline.
@@ -62,11 +63,11 @@ export const participantCandidates = async (
     if (ids.length) {
       const delegatesAuthors = await tx.institution_people.findMany({
         where: { institutionId: reviewCase.institutionId, id: { in: ids } },
-        select: { id: true, name: true },
+        select: { id: true, ...personNameFields(reviewCase.institutionId) },
       })
       for (const person of delegatesAuthors) people.set(person.id, person)
     }
-    return Array.from(people.values())
+    return Array.from(people.values(), personSummary)
   }
   const version = reviewCase.currentVersionId
     ? await tx.degree_thesis_versions.findUnique({ where: { id: reviewCase.currentVersionId } })
@@ -79,9 +80,9 @@ export const participantCandidates = async (
         normalizedValue: normalizeInstitutionInternalId(version.student_id),
       },
     },
-    include: { person: { select: { id: true, name: true } } },
+    include: { person: { select: { id: true, ...personNameFields(reviewCase.institutionId) } } },
   })
-  return identifier && !identifier.revokedAt ? [identifier.person] : []
+  return identifier && !identifier.revokedAt ? [personSummary(identifier.person)] : []
 }
 
 export const verifyReviewParticipants = async (

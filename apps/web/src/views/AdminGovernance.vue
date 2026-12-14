@@ -10,9 +10,9 @@
       </nav>
       <header class="ws-header">
         <div>
-          <h1>{{ t(access === 'monitor' && tab==='review' ? 'degreeTheses.workflowTitle' : access === 'monitor' && tab==='people' ? 'roster.adminTitle' : access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
+          <h1>{{ t(tab === 'mail' ? 'reviewMail.title' : access === 'monitor' && tab==='review' ? 'degreeTheses.workflowTitle' : access === 'monitor' && tab==='people' ? 'roster.adminTitle' : access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
           <p>
-            {{ t(access === 'monitor' && tab==='review' ? 'degreeTheses.workflowSubtitle' : access === 'monitor' && tab==='people' ? 'roster.adminHint' : access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
+            {{ t(tab === 'mail' ? 'reviewMail.subtitle' : access === 'monitor' && tab==='review' ? 'degreeTheses.workflowSubtitle' : access === 'monitor' && tab==='people' ? 'roster.adminHint' : access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
           </p>
         </div>
         <a class="ws-tool" :href="handbook" target="_blank" rel="noopener"
@@ -60,6 +60,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   IconBook,
+  IconEmail,
   IconBranch,
   IconFile,
   IconLink,
@@ -73,6 +74,7 @@ import OutputClaimsPanel from '@/components/OutputClaimsPanel.vue'
 import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
 import type { ReviewWorkflowContentType } from '@/api/institutions'
 import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
+import ReviewMailSettingsPanel from '@/components/ReviewMailSettingsPanel.vue'
 import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
 import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
 import { governanceAccess, type GovernanceAccess } from '@/utils/governanceAccess'
@@ -110,6 +112,7 @@ const tabs = [
     panel: ReviewGovernancePanel,
   },
   { key: 'routes', label: 'routing.title', icon: IconBranch, panel: ReviewRoutePanel },
+  { key: 'mail', label: 'reviewMail.title', icon: IconEmail, panel: ReviewMailSettingsPanel },
   { key: 'claims', label: 'outputs.title', icon: IconFile, panel: OutputClaimsPanel },
   {
     key: 'integrations',
@@ -119,7 +122,7 @@ const tabs = [
   },
 ] as const
 const access = ref<GovernanceAccess>('none')
-const allowedTabs=computed(()=>access.value==='manage'?tabs:tabs.filter(i=>i.key==='integrations'||i.key==='people'||i.key==='review'))
+const allowedTabs=computed(()=>access.value==='manage'?tabs:tabs.filter(i=>i.key==='integrations'||i.key==='people'||i.key==='review'||i.key==='mail'))
 const tabNav = ref<HTMLElement | null>(null)
 const checking = ref(true)
 const failed = ref(false)
@@ -144,7 +147,7 @@ const checkAccess = async (): Promise<void> => {
 watch(slug, checkAccess, { immediate: true })
 const tab = computed(() =>
   access.value === 'monitor'
-    ? (route.query.tab === 'people' || route.query.tab === 'review' ? route.query.tab : 'integrations')
+    ? (route.query.tab === 'people' || route.query.tab === 'review' || route.query.tab === 'mail' ? route.query.tab : 'integrations')
     : (tabs.find((item) => item.key === route.query.tab)?.key ?? 'directory'),
 )
 watch(

@@ -1,3 +1,4 @@
+import { personName } from './names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma, institution_person_identifiers } from '../../prisma/generated/client'
 import { getConfiguredInstitution } from '../utils/institution-scope'
@@ -261,6 +262,7 @@ export const findIdentityPeople = async (
   return {
     items: items.map(({ user, ...person }) => ({
       ...person,
+      name: personName({ ...person, user }),
       displayName: user?.institution_memberships[0]?.displayName ?? null,
     })),
     total,

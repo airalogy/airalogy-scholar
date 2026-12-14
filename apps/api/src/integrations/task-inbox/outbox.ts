@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../prisma/generated/client'
 import { eligibleGrantPeople, activeNamedTask } from '../../review/authorization'
+import { ccRecipients } from '../../review/cc'
 
 export const claimInboxEvents = async (
   tx: Prisma.TransactionClient,
@@ -38,9 +39,17 @@ export const deliverInboxEvent = async (
   })
   if (!event) return
   const timestamp = new Date().toISOString()
+  // Retries and reconciliation can outlive a stage or a recipient's eligibility.
+  const suppressCopy =
+    event.task.kind === 'cc' &&
+    (event.task.status !== 'notified' ||
+      !event.task.personId ||
+      !(await ccRecipients(fastify.prisma, event.task.step.institutionId, [event.task.personId]))[0]
+        ?.active)
   const recipients =
-    event.task.kind === 'designated' &&
-    !(await activeNamedTask(fastify.prisma, event.task.step.institutionId, event.task))
+    suppressCopy ||
+    (event.task.kind === 'designated' &&
+      !(await activeNamedTask(fastify.prisma, event.task.step.institutionId, event.task)))
       ? []
       : event.task.assignedPersonId
         ? [event.task.assignedPersonId]

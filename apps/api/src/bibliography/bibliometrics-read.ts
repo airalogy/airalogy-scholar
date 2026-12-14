@@ -1,3 +1,4 @@
+import { accountNames, accountName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma, bibliometric_editions } from '../../prisma/generated/client'
 import type { EditionFilter, EditionOutput, PageInput } from '../routes/v2/bibliometrics/schema'
@@ -93,7 +94,9 @@ export const getEditionDetail = async (fastify: FastifyInstance, id: string, que
       where: { editionId: id },
       take: 50,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: { actor: { select: { name: true } } },
+      include: {
+        actor: { select: { name: true, ...accountNames(fastify.deployment.institution) } },
+      },
     }),
   ])
   return {
@@ -106,7 +109,7 @@ export const getEditionDetail = async (fastify: FastifyInstance, id: string, que
         id: row.id,
         action: row.action,
         notes: row.notes,
-        actor_name: row.actor?.name ?? null,
+        actor_name: row.actor ? accountName(row.actor) : null,
         created_at: row.createdAt.toISOString(),
       })),
     },

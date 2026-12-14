@@ -1,3 +1,4 @@
+import { personNameFields, personSummary } from '../identity/names'
 import { isAbstractReference } from '../utils/abstract-text'
 import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
@@ -256,27 +257,22 @@ export const createReviewChange = async (
         )
       if (!admin && input.change.personId !== person?.id)
         throw fastify.httpErrors.forbidden('Authors may propose only their own attribution changes')
-      if (
-        !(await tx.institution_people.findFirst({
-          where: { id: input.change.personId, institutionId },
-        }))
-      )
-        throw fastify.httpErrors.badRequest('Person is outside this institution')
+      const target = await tx.institution_people.findFirst({
+        where: { id: input.change.personId, institutionId },
+        select: { id: true, ...personNameFields(institutionId) },
+      })
+      if (!target) throw fastify.httpErrors.badRequest('Person is outside this institution')
       if (
         !(await tx.paper_authors.findFirst({
           where: { paperId: String(before.paperId), authorId: input.change.authorId },
         }))
       )
         throw fastify.httpErrors.badRequest('Select an author in the paper byline')
-      const target = await tx.institution_people.findUniqueOrThrow({
-        where: { id: input.change.personId },
-        select: { id: true, name: true },
-      })
       const author = await tx.authors.findUniqueOrThrow({
         where: { id: input.change.authorId },
         select: { id: true, name: true },
       })
-      attributionTarget = { person: target, author }
+      attributionTarget = { person: personSummary(target), author }
     }
     if (
       input.subjectType === 'degree_thesis' &&

@@ -108,6 +108,7 @@ export const upsertInstitutionPerson = async (
   const key = input.key?.trim()
   const [byInternalId, byKey, byUser, byScholar, byProvision] = await Promise.all([
     prisma.institution_people.findUnique({
+      include: { directory_record: { select: { personId: true } } },
       where: {
         institutionId_normalizedInternalId: {
           institutionId: input.institutionId,
@@ -117,21 +118,25 @@ export const upsertInstitutionPerson = async (
     }),
     key
       ? prisma.institution_people.findFirst({
+          include: { directory_record: { select: { personId: true } } },
           where: { institutionId: input.institutionId, key },
         })
       : Promise.resolve(null),
     input.userId
       ? prisma.institution_people.findFirst({
+          include: { directory_record: { select: { personId: true } } },
           where: { institutionId: input.institutionId, userId: input.userId },
         })
       : Promise.resolve(null),
     input.scholarId
       ? prisma.institution_people.findFirst({
+          include: { directory_record: { select: { personId: true } } },
           where: { institutionId: input.institutionId, scholarId: input.scholarId },
         })
       : Promise.resolve(null),
     input.provisionId
       ? prisma.institution_people.findFirst({
+          include: { directory_record: { select: { personId: true } } },
           where: { institutionId: input.institutionId, provisionId: input.provisionId },
         })
       : Promise.resolve(null),
@@ -178,7 +183,7 @@ export const upsertInstitutionPerson = async (
               key: key || existing.key,
               internalId,
               normalizedInternalId,
-              name: input.name.trim(),
+              name: existing.directory_record ? undefined : input.name.trim(),
               email: input.email?.trim().toLowerCase() || existing.email,
               userId: input.userId ?? existing.userId,
               scholarId: input.scholarId ?? existing.scholarId,

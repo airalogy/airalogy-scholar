@@ -120,7 +120,7 @@ export const report = async (
         total: number
       })[]
     >`
-     SELECT a.id,a.action,a.reason,a."createdAt" AS at,a.until,coalesce(u.name,'—') AS actor,t.name AS target,count(*) OVER()::int AS total
+     SELECT a.id,a.action,a.reason,a."createdAt" AS at,a.until,coalesce(scholar_account_name(a."institutionId",u.id),'—') AS actor,scholar_account_name(a."institutionId",t.id) AS target,count(*) OVER()::int AS total
      FROM resource_access_actions a LEFT JOIN users u ON a."actorId"=u.id LEFT JOIN users t ON a."targetId"=t.id
      WHERE a."institutionId"=${institutionId}::uuid AND a."createdAt">=${start}
      ORDER BY a.id DESC LIMIT 20 OFFSET ${offset}`
@@ -157,7 +157,7 @@ export const report = async (
        (SELECT p.title FROM paper_submissions s JOIN papers p ON s."paperId"=p.id WHERE s.oss_file_id=g.id
          AND s."institutionId"=${institutionId}::uuid LIMIT 1),g.filename) AS label,
        CASE WHEN prefix='scholar/theses' THEN 'thesis' ELSE 'paper' END AS detail`
-       : Prisma.sql`u.name AS label,u.username AS detail`
+       : Prisma.sql`scholar_account_name(${institutionId}::uuid,u.id) AS label,u.username AS detail`
    }
    FROM grouped g ${resource ? Prisma.empty : Prisma.sql`JOIN users u ON u.id=g.id`}
    ${view === 'alerts' ? Prisma.sql`WHERE g.blocked>0 OR g.warnings>0` : Prisma.empty}

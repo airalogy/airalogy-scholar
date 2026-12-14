@@ -82,6 +82,7 @@ export const UserProfileSchema = Type.Object({
   email: Type.String(),
   phone: Type.Union([Type.String(), Type.Null()]),
   name: Type.String(),
+  name_managed: Type.Boolean(),
   avatar: Type.Union([Type.String(), Type.Null()]),
   avatar_url: Type.Union([Type.String(), Type.Null()]),
   gender: Type.Union([Type.String(), Type.Null()]),

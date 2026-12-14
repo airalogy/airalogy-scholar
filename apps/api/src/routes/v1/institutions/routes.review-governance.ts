@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../../../identity/names'
 import { Type } from 'typebox'
 import {
   TypeBoxValidatorCompiler,
@@ -15,9 +16,11 @@ import { publicReviewMaterial } from '../../../review/queries'
 import { participantCandidates, verifyReviewParticipants } from '../../../review/participants'
 import { enqueueInboxEvent } from '../../../review/tasks'
 import { personnelGovernanceRoutes } from './routes.personnel-governance'
+import { reviewMailRoutes } from './routes.review-mail'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
 import { importReviewer, ReviewerRecordSchema } from '../../../review/reviewer-record'
 import { reviewMode } from '../../../review/configuration'
+import { CcRecipientSchema, ccIds, ccRecipients } from '../../../review/cc'
 import {
   ConfirmPlan,
   PlanSchema,
@@ -32,6 +35,7 @@ const note = Type.String({ minLength: 1, maxLength: 2000 })
 
 export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   await fastify.register(personnelGovernanceRoutes)
+  await fastify.register(reviewMailRoutes)
   fastify.setValidatorCompiler(TypeBoxValidatorCompiler)
   const planParams = Type.Object({ slug: Type.String(), planId: Type.String({ format: 'uuid' }) })
   const emptyResponse = { 200: Type.Object({ code: Type.Literal(0), data: Type.Null() }) }
@@ -221,17 +225,9 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             include: {
               person: {
                 select: {
-                  name: true,
+                  ...personNameFields(admin.institutionId),
                   userId: true,
                   is_active: true,
-                  user: {
-                    select: {
-                      institution_memberships: {
-                        where: { institutionId: admin.institutionId },
-                        select: { displayName: true },
-                      },
-                    },
-                  },
                 },
               },
             },
@@ -258,11 +254,13 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             include: { step: { include: { round: true } } },
           }),
-          fastify.prisma.review_inbox_events.groupBy({
-            by: ['status'],
-            where: { task: { step: { institutionId: admin.institutionId } } },
-            _count: true,
-          }),
+          fastify.config.REVIEW_INBOX_URL
+            ? fastify.prisma.review_inbox_events.groupBy({
+                by: ['status'],
+                where: { task: { step: { institutionId: admin.institutionId } } },
+                _count: true,
+              })
+            : [],
           fastify.prisma.content_review_changes.findMany({
             where: { institutionId: admin.institutionId, status: 'failed' },
             take: 100,
@@ -300,21 +298,37 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             id: true,
             personId: true,
             person: {
-              select: { name: true, userId: true, is_active: true, manually_suspended: true },
+              select: {
+                ...personNameFields(admin.institutionId),
+                userId: true,
+                is_active: true,
+                manually_suspended: true,
+              },
             },
           },
         }),
       ])
+      const copyIds = workflows.flatMap((w) => w.steps.flatMap((s) => ccIds(s.resolver_config)))
+      for (const { definition } of drafts) {
+        if (
+          definition &&
+          typeof definition === 'object' &&
+          !Array.isArray(definition) &&
+          Array.isArray(definition.steps)
+        )
+          copyIds.push(...definition.steps.flatMap(ccIds))
+      }
       return {
         code: 0 as const,
         data: {
           modes,
+          ccRecipients: await ccRecipients(fastify.prisma, admin.institutionId, copyIds),
           plans,
           drafts,
           assignedReviewers: assignedReviewers.map(({ id, personId, person }) => ({
             id,
             personId,
-            name: person.name,
+            name: personName(person),
             linked: !!person.userId,
             active: person.is_active && !person.manually_suspended,
           })),
@@ -327,11 +341,13 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             ...grant,
             person: {
               ...person,
+              name: personName({ ...person, user }),
               displayName: user?.institution_memberships[0]?.displayName ?? null,
             },
           })),
           workflows,
           nodes,
+          externalInboxEnabled: Boolean(fastify.config.REVIEW_INBOX_URL),
           notifications,
           tasks: tasks.map((task) => ({
             id: task.id,
@@ -423,6 +439,7 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
             code: Type.Literal(0),
             data: Type.Object({
               digest: Type.String(),
+              ccRecipients: Type.Array(CcRecipientSchema),
               reviewers: Type.Array(
                 Type.Object({ order: Type.Integer(), name: Type.String(), linked: Type.Boolean() }),
               ),
@@ -511,6 +528,7 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
     { schema: { params, body: Type.Object({ notes: note }), response } },
     async (request) => {
       const admin = await requireIdentityAdmin(fastify, request.params.slug, request.user.userId)
+      if (!fastify.config.REVIEW_INBOX_URL) throw fastify.httpErrors.notFound()
       const result = await fastify.prisma.$transaction(async (tx) => {
         const updated = await tx.review_inbox_events.updateMany({
           where: { status: 'failed', task: { step: { institutionId: admin.institutionId } } },
@@ -543,10 +561,14 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
     },
     async (request) => {
       const admin = await requireIdentityAdmin(fastify, request.params.slug, request.user.userId)
+      if (!fastify.config.REVIEW_INBOX_URL) throw fastify.httpErrors.notFound()
       const count = await fastify.prisma.$transaction(async (tx) => {
         await lockMutationScope(tx, 'institution-identity', admin.institutionId)
         const tasks = await tx.content_review_tasks.findMany({
-          where: { step: { institutionId: admin.institutionId } },
+          where: {
+            step: { institutionId: admin.institutionId },
+            NOT: { kind: 'cc', status: 'queued' },
+          },
           orderBy: { id: 'asc' },
           take: 100,
           skip: request.body.offset ?? 0,

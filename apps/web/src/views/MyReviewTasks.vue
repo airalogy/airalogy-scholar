@@ -11,7 +11,7 @@
         </div>
         <MyClaimInboxLink />
       </header>
-      <nav class="ws-tabs" :aria-label="t('governance.myReviews')">
+      <nav class="ws-tabs inbox-tabs" :aria-label="t('governance.myReviews')">
         <button
           type="button"
           :disabled="sending"
@@ -28,10 +28,13 @@
         >
           <icon-file aria-hidden="true" />{{ t('governance.applications') }}
         </button>
+        <button type="button" :disabled="sending" :aria-pressed="tab === 'cc'" @click="changeTab('cc')">
+          <icon-copy aria-hidden="true" />{{ t('reviewCc.inbox') }}
+        </button>
       </nav>
       <section class="ws-card review-inbox" :aria-busy="loading">
         <header class="ws-row">
-          <h2>{{ t(tab === 'tasks' ? 'workspace.queue' : 'workspace.requests') }}</h2>
+          <h2>{{ t(tab === 'cc' ? 'reviewCc.inbox' : tab === 'tasks' ? 'workspace.queue' : 'workspace.requests') }}</h2>
         </header>
         <div v-if="error" class="ws-message" role="alert">
           {{ error }}
@@ -40,12 +43,12 @@
           </button>
         </div>
         <p v-if="loading" class="ws-message" role="status">{{ t('common.loading') }}</p>
-        <template v-if="tab === 'tasks'">
+        <template v-if="tab !== 'applications'">
           <WorkspaceState
             v-if="!loading && !error && !tasks.length"
-            :title="t('workspace.tasksClear')"
-            :description="t('governance.noTasks')"
-            ><template #icon><icon-check-circle /></template
+            :title="t(tab === 'cc' ? 'reviewCc.empty' : 'workspace.tasksClear')"
+            :description="t(tab === 'cc' ? 'reviewCc.emptyHint' : 'governance.noTasks')"
+            ><template #icon><icon-copy v-if="tab === 'cc'" /><icon-check-circle v-else /></template
           ></WorkspaceState>
           <article v-for="task in tasks" :key="task.id" class="record review-record">
             <div class="ws-row">
@@ -57,7 +60,8 @@
               <span class="ws-badge" :data-review-state="task.status">{{ statusLabel(task.status) }}</span>
             </div>
             <p class="review-meta"><strong>{{ task.stage }}</strong><span>{{ t('governance.round', { number: task.round }) }}</span></p>
-            <p v-if="task.dueAt">
+            <p v-if="task.kind === 'cc'" class="ws-note">{{ t('reviewCc.readOnly') }}</p>
+            <p v-else-if="task.dueAt">
               {{ t('governance.due') }}
               <time :datetime="task.dueAt">{{ new Date(task.dueAt).toLocaleString(locale) }}</time>
             </p>
@@ -129,7 +133,7 @@
 </template>
 <script setup lang="ts">
 import MyClaimInboxLink from '@/components/MyClaimInboxLink.vue'
-import { IconBook, IconCheckCircle, IconFile, IconRight } from '@arco-design/web-vue/es/icon'
+import { IconBook, IconCheckCircle, IconCopy, IconFile, IconRight } from '@arco-design/web-vue/es/icon'
 import WorkspaceState from '@/components/WorkspaceState.vue'
 import '@/theme/workspace.css'
 import '@/theme/review-workspace.css'
@@ -146,7 +150,8 @@ import {
 const { t, te, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const tab = ref<'tasks' | 'applications'>('tasks')
+type InboxTab = 'tasks' | 'applications' | 'cc'
+const tab = ref<InboxTab>('tasks')
 const tasks = ref<ReviewTask[]>([])
 const applications = ref<ReviewApplication[]>([])
 const loading = ref(false)
@@ -172,8 +177,8 @@ const load = async (offset = 0): Promise<void> => {
   loading.value = true
   error.value = ''
   try {
-    if (tab.value === 'tasks') {
-      const data = await loadReviewTasks(offset, current.signal)
+    if (tab.value !== 'applications') {
+      const data = await loadReviewTasks(offset, current.signal, tab.value)
       if (current.signal.aborted) return
       tasks.value = offset ? [...tasks.value, ...data.items] : data.items
       nextOffset.value = data.nextOffset
@@ -190,14 +195,14 @@ const load = async (offset = 0): Promise<void> => {
     if (controller === current) loading.value = false
   }
 }
-const changeTab = (value: 'tasks' | 'applications'): void => {
+const changeTab = (value: InboxTab): void => {
   if (tab.value === value || sending.value) return
   void router.push({ path: route.path, query: { ...route.query, tab: value } })
 }
 watch(
   () => route.query.tab,
   (value) => {
-    tab.value = value === 'applications' ? 'applications' : 'tasks'
+    tab.value = value === 'applications' || value === 'cc' ? value : 'tasks'
     withdrawing.value = null
     withdrawNotes.value = ''
     tasks.value = []

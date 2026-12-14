@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import { catalogue } from './catalogue'
 import { Prisma } from '../../prisma/generated/client'
@@ -63,7 +64,7 @@ export const listOutputs = async (
   for (const { id } of ids.slice(0, 25)) {
     const c = await tx.institution_output_candidates.findFirst({
       where: { id, institutionId: inst },
-      include: { person: { select: { name: true } } },
+      include: { person: { select: personNameFields(inst) } },
     })
     if (!c) continue
     const m = await material(tx, inst, c.claimId, c.authorId)
@@ -117,7 +118,7 @@ export const listOutputs = async (
       revision: c.revision,
       title: m?.title ?? '—',
       doi: m?.doi ?? null,
-      name: c.person.name,
+      name: personName(c.person),
       byline: m?.byline ?? '—',
       status: c.status,
       hidden: c.hidden,

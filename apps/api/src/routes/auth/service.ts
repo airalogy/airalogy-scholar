@@ -1,3 +1,4 @@
+import { accountName, accountNames, currentAccountName } from '../../identity/names'
 import bcrypt from 'bcrypt'
 import type { FastifyInstance } from 'fastify'
 import type {
@@ -225,6 +226,7 @@ export async function signinUser(
 
   const user = await fastify.prisma.users.findUnique({
     where: loginWhere,
+    include: accountNames(fastify.deployment.institution),
   })
 
   if (!user || !user.password_hash) {
@@ -239,7 +241,7 @@ export async function signinUser(
   return {
     access_token: signAccessToken(fastify, user.id),
     token_type: 'bearer',
-    name: user.name,
+    name: accountName(user),
     username: user.username,
   }
 }
@@ -372,7 +374,7 @@ export async function activateInstitutionProvision(
   return {
     access_token: signAccessToken(fastify, user.id),
     token_type: 'bearer',
-    name: user.name,
+    name: await currentAccountName(fastify, user.id),
     username: user.username,
   }
 }

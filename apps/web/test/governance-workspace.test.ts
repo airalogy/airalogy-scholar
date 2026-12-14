@@ -6,7 +6,7 @@ import AdminGovernance from '@/views/AdminGovernance.vue'
 import i18n from '@/i18n'
 import { getReviewWorkflow } from '@/api/institutions'
 import { getMyProfile, type UserProfile } from '@/api/users'
-import { loadDirectory, loadReviewAdmin } from '@/api/governance'
+import { loadDirectory, loadReviewAdmin, loadReviewMail, governancePost } from '@/api/governance'
 import { loadConnectors } from '@/api/connectors'
 import { personnelGet } from '@/api/personnel-governance'
 import { listIdentityPeople } from '@/api/identity'
@@ -17,6 +17,8 @@ vi.mock('@/api/governance', async (original) => ({
   ...(await original<typeof import('@/api/governance')>()),
   loadDirectory: vi.fn(),
   loadReviewAdmin: vi.fn(),
+  loadReviewMail: vi.fn(),
+  governancePost: vi.fn(),
 }))
 vi.mock('@/api/connectors', async (original) => ({
   ...(await original<typeof import('@/api/connectors')>()),
@@ -84,11 +86,11 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 it.each(['owner', 'platform'])(
-  '%s has five shareable views and an active default for invalid links',
+  '%s has seven shareable views and an active default for invalid links',
   async (role) => {
     vi.mocked(getMyProfile).mockResolvedValue(fixture(role))
     const router = await open(base + '?tab=bad')
-    expect(document.querySelectorAll('.ws-tabs a')).toHaveLength(6)
+    expect(document.querySelectorAll('.ws-tabs a')).toHaveLength(7)
     expect(document.querySelector('[aria-current=page]')?.textContent).toContain(
       i18n.global.t('governance.directory'),
     )
@@ -100,6 +102,44 @@ it.each(['owner', 'platform'])(
     expect(document.body.textContent).toContain(i18n.global.t('workspace.newConnection'))
   },
 )
+it('allows an institution admin to configure email separately without viewing workflow grants', async () => {
+  vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
+  const settings = { host: 'smtp.example.invalid', port: 465 as const, username: 'sender', sender: 'sender@example.invalid',
+    revision: 'version', testedAt: new Date().toISOString(), tasks: true, copies: false, reminders: false, enabled: false }
+  const state = { settings, ready: true, hosts: [settings.host], usable: true, counts: { sent: 2 } }
+  vi.mocked(loadReviewMail).mockResolvedValueOnce(state).mockResolvedValue({ ...state, settings: { ...settings, enabled: true, copies: true } })
+  vi.mocked(governancePost).mockResolvedValue(null)
+  await open(base + '?tab=mail')
+  expect(document.body.textContent).toContain('Tested · Off')
+  expect(document.querySelector('input[type=password]')).toBeNull()
+  expect(loadReviewAdmin).not.toHaveBeenCalled()
+  const boxes = document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')
+  boxes[1]!.click()
+  await settle()
+  document.querySelector<HTMLButtonElement>('.mail-panel .ws-primary')!.click()
+  await settle()
+  expect(governancePost).toHaveBeenCalledWith(expect.stringMatching(/review-mail\/settings$/), {
+    revision: 'version', tasks: true, copies: true, reminders: false, enabled: true,
+  }, expect.any(AbortSignal))
+  expect(document.body.textContent).toContain('Enabled')
+  document.querySelector<HTMLButtonElement>('.mail-panel header button')!.click()
+  await settle()
+  const password = document.querySelector<HTMLInputElement>('input[type=password]')!
+  expect(password.value).toBe('')
+  expect(password.required).toBe(false)
+  const sender = document.querySelector<HTMLInputElement>('input[type=email]')!
+  sender.value = 'other@example.invalid'
+  sender.dispatchEvent(new Event('input'))
+  await settle()
+  expect(password.required).toBe(true)
+})
+it('does not offer SMTP setup or sending without deployment prerequisites', async () => {
+  vi.mocked(loadReviewMail).mockResolvedValue({ settings: null, ready: false, usable: false, hosts: [], counts: {} })
+  await open(base + '?tab=mail')
+  expect(document.body.textContent).toContain('Setup required')
+  expect(document.querySelector('.mail-panel button')).toBeNull()
+  expect(governancePost).not.toHaveBeenCalled()
+})
 it('keeps the ordinary admin on the requested type without exposing grants or reviewer records', async () => {
   vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
   const router = await open(base + '?tab=review&content=degree_thesis')
@@ -122,7 +162,7 @@ it.each(['', '?tab=integrations'])(
     vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
     await open(base + query)
     expect(loadConnectors).toHaveBeenCalledOnce()
-    expect([...document.querySelectorAll('.ws-tabs a')].map(link => new URL((link as HTMLAnchorElement).href).searchParams.get('tab'))).toEqual(['people','review','integrations'])
+    expect([...document.querySelectorAll('.ws-tabs a')].map(link => new URL((link as HTMLAnchorElement).href).searchParams.get('tab'))).toEqual(['people','review','mail','integrations'])
     expect(document.querySelector('form')).toBeNull()
     expect(loadDirectory).not.toHaveBeenCalled()
     expect(loadReviewAdmin).not.toHaveBeenCalled()

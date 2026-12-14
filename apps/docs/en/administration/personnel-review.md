@@ -105,7 +105,9 @@ Matching names or email addresses do not cause people to be merged automatically
 
 ## Granting or revoking review authority
 
-To change how a member is named in the institution membership list, choose **Edit institution display name** on that row and enter a reason. Clear the field to restore the account name. This does not rename the account, source roster or public scholar profile, change account links or grant review authority.
+Use one institution name per member, with no separate nickname. Choose **Edit institution name** on the member row and enter a reason. An administrator's setting takes precedence over the roster and survives synchronization. Clearing it restores the current roster name (including any approved correction), falling back to the account profile name. Changes do not affect login, identity links, public scholar names, publication bylines, past reviews or permissions.
+
+A username is used to sign in. An external ID identifies a person within a source system. Matching strings alone do not justify linking accounts or granting access.
 
 For a reviewer who has never signed in, select their active roster record if available. Otherwise choose **Plan by primary institutional ID**, preserve leading zeroes, select the role and enter a reason. Saving the plan creates no person, account or grant. After the roster changes, choose **Recheck roster**, verify the ID, person and unit, then explicitly confirm the grant. A unit-scoped role still needs a current appointment there. Cancel an incorrect plan and enter the correct ID.
 
@@ -156,7 +158,11 @@ Use **Save draft only** to prepare stages before reviewers are ready and resume 
 2. Choose **Paper** or **Degree thesis** under **Content type**, then enter the **Workflow name**. Configure and save each type separately.
 3. Configure 1–10 stages in displayed order. Give each stage a name, a deadline of 1–8760 hours and review groups. Use **Add stage / Remove stage** to change the number of stages.
 4. The default form currently offers library intake, each verified institution author, each verified publication department and library final review. Configure supervisor/responsible-person stages in conditional rules in the next step. The last stage must include library final review.
-5. For CC notices, first load people using the search above the workflow form, then select recipients in the relevant stage. CC recipients do not vote.
+5. CC is optional and starts empty. In the relevant stage, choose **Add CC recipients (optional)**. Search by name, staff or student ID, or email, verify the person, then add them. Closing search keeps the selection. Use **×** beside a name to remove it. Default workflows and routing rules have separate CC lists. Check each stage before enabling and recheck the default workflow after changing recipients.
+
+   **Recipients can see the submission, including any attached full text.** Once the stage begins, eligible recipients can open **My reviews → Copied to me** with their linked account. A copy gives no voting rights, requires no response and does not delay review.
+
+   A copy requires no approval. Institutions can enable email reminders separately. The external inbox section appears only if that integration is configured.
 6. Verify the settings and click **Use for future submissions**. Neither the example stages nor saved drafts are active; only this action updates the live default for that material type. Publication units and supervisors that depend on the specific submission are checked when the material is routed.
 
 Stages run sequentially; every approval task generated within a stage must pass. Author confirmation creates tasks for each verified author; publication-unit review creates tasks for each verified unit. A role task needs one eligible reviewer to decide, not separate decisions from every candidate.
@@ -214,6 +220,15 @@ PI material may use another conditional rule. Concurrent identities or multiple 
 - **Revocation, expiry or lost eligibility** is checked at every decision. Having received a task earlier does not let someone continue approving after losing authority; completed review history remains. Adding a grant does not automatically resolve an exception task: inspect it and reassign or start a new round as appropriate for its type.
 - **Accounts and historical data** are separate: review settings are not the place to link accounts, change a primary institutional identifier or link a paper to a different author. Configuration requires no person deletion, account recreation or history clearing. Account links, primary-identifier rules and historical data continue to be managed as before.
 
+## Review email
+
+Institution admins, owners and platform admins can open **Email notifications** in the review workspace. My reviews works without SMTP. The external inbox is configured separately.
+
+1. Set the API environment: `REVIEW_PUBLIC_ORIGIN` (HTTPS origin without a path), `REVIEW_SMTP_HOSTS` (comma-separated approved hostnames without ports), and an independent `REVIEW_SMTP_KEY` generated with `openssl rand -hex 32`. Use the same private key on every replica. Back it up separately from the database. Re-enter the SMTP password and retest after key rotation.
+2. Choose TLS on 465 or STARTTLS on 587 and supply a sender, username and password or app password. Only the current admin receives the test. Acceptance saves the configuration, pauses delivery and cancels queued emails. Failure keeps the previous configuration. Check your inbox before enabling.
+3. Choose new assignments (including reassignment), copies and deadline reminders separately. Only newly assigned workflow tasks are eligible. A single reminder is scheduled 24 hours before the deadline or halfway through periods under 48 hours. Disabling cancels queued messages.
+4. Each linked account receives a separate notification with a sign-in link, never a submission or attachment. Missing accounts, stale tasks and withdrawn permissions cause skips. Delivery retries after 1, 5 and 25 minutes. Server acceptance is not a read receipt. Always check the current task in Scholar.
+
 ## Tasks and handover
 
 Submitters track their applications; reviewers use **My reviews**. An existing paper with the same DOI (its unique publication identifier) is detected before file upload: request a correction from that paper instead of overwriting it. If a network problem requires retrying the same unchanged form, the system avoids creating duplicate material versions.
@@ -244,18 +259,18 @@ Rule simulation reuses the diagram, explicitly marked as a simulation, without c
 
 First identify where the problem arose. If the original institution record is wrong, ask the responsible department to correct it, then synchronize again. If that record is correct but Scholar differs after synchronization, contact the integration or maintenance team; after repair, check and resynchronize the affected records. An authorized administrator corrects review grants or workflow settings in Scholar.
 
-Two temporary corrections are available:
+Two corrections are available:
 
 | Type | Boundary |
 | --- | --- |
-| Display name | Up to 30 days; retain source name and never change identifiers/account ownership |
+| Roster name | Until revoked by default, or optionally for up to 30 days; retain source name and never change identifiers/account ownership |
 | Temporary login permission | Up to 7 days when the institution source incorrectly marks someone as no longer active, employed or enrolled; other personnel-list and appointment requirements still apply, manual suspension is not lifted, and reviewer authority is not granted or restored |
 
 An independent administrator must approve. Administrators cannot request or approve corrections for their own linked identity. Record a verification reference, not passwords, identity-document numbers or unrelated personal details. If the source changes before approval, submit a new request based on the updated information.
 
-Synchronization continues to update information from the institution. Once the original record is corrected, the temporary correction ends automatically. If the source changes to another conflicting value, the temporary correction stops taking effect and its history is retained. Temporary login permission expires immediately; the system restores name display, normally within 30 seconds. Administrators can also revoke corrections early. Normal permissions still depend on current personnel information. Expiry does not delete an account or restore an old grant.
+Imports refresh the source name without replacing an approved correction, even if the source first agrees and then changes back. Revocation or expiry restores the latest source name. A name set on the member row still takes precedence. Temporary login permission stops on source resolution, conflict or expiry and does not restore previous grants.
 
-This page supports only these two temporary corrections. It cannot reassign employee or student identifiers, replace accounts, merge people or change appointments supplied by the institution. Other changes require the appropriate identity verification or correction of the original record by the responsible department.
+This page supports only these two corrections. It cannot reassign employee or student identifiers, replace accounts, merge people or change appointments supplied by the institution. Other changes require the appropriate identity verification or correction of the original record by the responsible department.
 
 ## Synchronization incidents and handover
 

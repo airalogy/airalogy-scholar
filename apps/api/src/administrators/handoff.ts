@@ -1,3 +1,4 @@
+import { institutionName } from '../identity/names'
 import { createHash } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
@@ -100,8 +101,17 @@ export const handoffSnapshot = async (
     orderBy: { id: 'asc' },
   })
   const snapshot = {
-    from,
-    to,
+    from: {
+      ...from,
+      user: {
+        ...from.user,
+        name: institutionName(from.displayName, fromPerson.name, from.user.name),
+      },
+    },
+    to: {
+      ...to,
+      user: { ...to.user, name: institutionName(to.displayName, toPerson.name, to.user.name) },
+    },
     fromPersonId: fromPerson.id,
     toPersonId: toPerson.id,
     labs,

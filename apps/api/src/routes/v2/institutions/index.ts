@@ -1,3 +1,4 @@
+import { accountNames, accountName } from '../../../identity/names'
 import {
   TypeBoxValidatorCompiler,
   type FastifyPluginAsyncTypebox,
@@ -198,7 +199,10 @@ const routes: FastifyPluginAsyncTypebox = async (fastify) => {
           issues: true,
           decisions: {
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            include: { actor: { select: { name: true } }, credential: { select: { name: true } } },
+            include: {
+              actor: { select: { name: true, ...accountNames(record.institutionId) } },
+              credential: { select: { name: true } },
+            },
           },
         },
       })
@@ -232,7 +236,9 @@ const routes: FastifyPluginAsyncTypebox = async (fastify) => {
             actor_name:
               decision.actorType === 'integration'
                 ? (decision.credential?.name ?? null)
-                : (decision.actor?.name ?? null),
+                : decision.actor
+                  ? accountName(decision.actor)
+                  : null,
             created_at: decision.createdAt.toISOString(),
           })),
         },

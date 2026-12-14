@@ -45,7 +45,7 @@ export const directoryRecordBefore = async (
       ? {
           kind: row.kind,
           externalId: row.externalId,
-          name: person.name,
+          name: owned?.sourceName ?? person.name,
           category: person.personnel_category,
           status: person.lifecycle_status,
           email: person.email,

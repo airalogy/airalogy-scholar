@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { Type, type Static } from 'typebox'
@@ -73,7 +74,7 @@ export const listPlans = async (
       normalizedValue: true,
       id: true,
       version: true,
-      person: { select: { id: true, name: true } },
+      person: { select: { id: true, ...personNameFields(institutionId) } },
     },
   })
   const byId = new Map(matches.map((match) => [match.normalizedValue, match]))
@@ -89,7 +90,7 @@ export const listPlans = async (
       candidate: match
         ? {
             personId: match.person.id,
-            name: match.person.name,
+            name: personName(match.person),
             identifierId: match.id,
             version: match.version,
           }

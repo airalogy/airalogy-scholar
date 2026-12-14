@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../../../identity/names'
 import { Type } from 'typebox'
 import {
   TypeBoxValidatorCompiler,
@@ -13,6 +14,7 @@ import {
 } from '../../../directory/corrections'
 import { RouteSchema, SimulationSchema } from '../../../review/routing-schema'
 import { saveReviewRoute, simulateReviewRoute } from '../../../review/routing'
+import { ccRecipients } from '../../../review/cc'
 import { ReviewRoutesResponseSchema, toReviewRouteResponse } from '../../../review/routing-response'
 import { submitReviewCase } from '../../../review/service'
 
@@ -45,6 +47,7 @@ export const personnelGovernanceRoutes: FastifyPluginAsyncTypebox = async (fasti
         const person = await tx.institution_people.findFirst({
           where: { id: personId, institutionId: admin.institutionId },
           include: {
+            user: personNameFields(admin.institutionId).user,
             directory_record: {
               include: { source: { select: { name: true, lastAppliedAt: true } } },
             },
@@ -63,7 +66,7 @@ export const personnelGovernanceRoutes: FastifyPluginAsyncTypebox = async (fasti
             where,
             ...page,
             orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-            include: { relatedPerson: { select: { name: true } } },
+            include: { relatedPerson: { select: personNameFields(admin.institutionId) } },
           }),
           tx.institution_appointment_history.findMany({
             where,
@@ -82,14 +85,17 @@ export const personnelGovernanceRoutes: FastifyPluginAsyncTypebox = async (fasti
           data: {
             person: {
               id: person.id,
-              name: person.name,
+              name: personName(person),
               sourceName: person.directory_record?.sourceName ?? null,
               lifecycleStatus: person.lifecycle_status,
               manuallySuspended: person.manually_suspended,
               source: person.directory_record?.source ?? null,
             },
             identities,
-            relationships,
+            relationships: relationships.map((row) => ({
+              ...row,
+              relatedPerson: { name: personName(row.relatedPerson) },
+            })),
             appointments,
             corrections,
             nextOffset:
@@ -137,15 +143,18 @@ export const personnelGovernanceRoutes: FastifyPluginAsyncTypebox = async (fasti
         take: 100,
         skip: request.query.offset ?? 0,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        include: { person: { select: { name: true } } },
+        include: { person: { select: personNameFields(admin.institutionId) } },
       })
       return {
         code: 0 as const,
         data: {
           items: items.map((item) => ({
             ...item,
+            person: { name: personName(item.person) },
             status:
-              ['requested', 'active'].includes(item.status) && item.expiresAt <= new Date()
+              ['requested', 'active'].includes(item.status) &&
+              item.expiresAt &&
+              item.expiresAt <= new Date()
                 ? 'expired'
                 : item.status,
           })),
@@ -215,10 +224,15 @@ export const personnelGovernanceRoutes: FastifyPluginAsyncTypebox = async (fasti
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: { workflow: { include: { steps: { orderBy: { step_order: 'asc' } } } } },
       })
+      const routes = items.map(toReviewRouteResponse)
+      const copyIds = routes.flatMap((r) =>
+        r.workflow.steps.flatMap((s) => s.resolverConfig.ccPersonIds ?? []),
+      )
       return {
         code: 0 as const,
         data: {
-          items: items.map(toReviewRouteResponse),
+          items: routes,
+          ccRecipients: await ccRecipients(fastify.prisma, admin.institutionId, copyIds),
           nextOffset: items.length === 100 ? (request.query.offset ?? 0) + 100 : null,
         },
       }

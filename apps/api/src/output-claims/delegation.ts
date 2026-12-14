@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { activeAppointmentWhere, personAdmitted } from '../directory/policy'
@@ -43,6 +44,7 @@ export const validateGrants = async (
     }
     const a = await appointment(tx, inst, g.personId, g.nodeId, saved?.appointmentId)
     const p = await tx.institution_people.findFirst({
+      select: { id: true, ...personNameFields(inst) },
       where: {
         id: g.personId,
         institutionId: inst,
@@ -60,7 +62,7 @@ export const validateGrants = async (
       personId: g.personId,
       nodeId: g.nodeId,
       verify: g.verify,
-      personName: p.name,
+      personName: personName(p),
       nodeName: a.position.node.name,
       appointmentId: a.id,
     })

@@ -51,7 +51,7 @@ export const auditFile = (file, content) => {
   if (/^-- PostgreSQL database (?:cluster )?dump\b/mu.test(text) || secretPatterns.some(pattern => pattern.test(text))) {
     throw new Error('Credential-shaped value or local home path detected in ' + JSON.stringify(file))
   }
-  const assignments = /^[ \t]*(?:export[ \t]+)?([A-Z0-9_]*(?:PASSWORD|_SECRET|_API_KEY|ACCESS_KEY_ID|_ACCESS_TOKEN)|DATABASE_URL|API_KEY|SECRET|ACCESS_TOKEN)[ \t]*=([^\r\n]*)$/gmu
+  const assignments = /^[ \t]*(?:export[ \t]+)?([A-Z0-9_]*(?:PASSWORD|_SECRET|_API_KEY|ACCESS_KEY_ID|_ACCESS_TOKEN)|REVIEW_SMTP_KEY|DATABASE_URL|API_KEY|SECRET|ACCESS_TOKEN)[ \t]*=([^\r\n]*)$/gmu
   for (const [, key, raw] of text.matchAll(assignments)) {
     const value = raw.trim().replace(/^['"]|['"]$/gu, '')
     if (!value || /^(?:replace-with-|\$|<)/u.test(value)) continue

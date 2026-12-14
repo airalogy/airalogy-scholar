@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.9.0] - 2026-12-14
+
+- Show a consistent institution name across member lists, profiles, review assignments and notifications. Preserve administrator corrections across directory imports without changing sign-in identifiers, publication bylines or past review signatures.
+- Search for and select review copy recipients. Copies are informational, not approval tasks, and do not confer review authority. External tasks are shown only when configured.
+- Add optional SMTP notifications for new tasks, copies and reminders. Administrators test the connection before enabling delivery. The deployment encryption key and allowed SMTP hosts are unset by default.
+- Includes two database migrations for name corrections and review email. Name corrections may omit the expiry to last until revoked; temporary admission still requires a deadline. Upgrading does not enable mail or change review permissions.
+
 ## [6.8.0] - 2026-12-14
 
 - Assign an individual reviewer to a specific stage of a default paper or thesis workflow. Check eligibility and assignments before activation, show active stages separately from drafts, and keep these grants out of general roles.

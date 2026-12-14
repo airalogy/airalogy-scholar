@@ -201,7 +201,7 @@ If creation times out before returning `runId`, resend the same declaration and 
 | Departure / graduation | Complete `person` with `departed/graduated` status | Restrict admission, retain records/history and revoke applicable privileges |
 | Return | Same person key, `active`, current relationships | No duplicate person; old elevated permissions require explicit regrant |
 | Unit rename / merger | Keep key for rename; create a real successor and end old relationships for merger | Preserve history and historical publication affiliations |
-| Incorrect upstream fact | Repair upstream/adapter and send an increment | Temporary exceptions require independent approval, expiry and audit |
+| Incorrect upstream fact | Repair upstream/adapter and send an increment | Corrections require independent approval and audit; admission requires expiry |
 
 ## 7. Integration acceptance checklist
 
@@ -228,13 +228,13 @@ These endpoints require institution owner/platform administrator sessions, rejec
 | --- | --- |
 | `GET /directory/people/:personId/history` | Provenance, identities, relationships, appointments and corrections |
 | `GET /directory/organization-history` | Observed organizational history |
-| `GET/POST /directory/corrections` | List/request temporary corrections |
+| `GET/POST /directory/corrections` | List/request corrections |
 | `POST /directory/corrections/:id/decision` | `approve`, `reject`, `revoke` with `notes` |
 | `GET/POST /review-governance/routes` | List/publish routing versions |
 | `POST /review-governance/simulate` | Preview routing for people and publication units |
 | `POST /review-governance/cases/:caseId/reroute` | New round for current pending material, with `versionId` and `notes` |
 
-Correction input: `personId`, `field` (`name` or `admission`), `value`, `expiresAt`, `reason`. Admission value is `allow`, at most 7 days; names at most 30 days. Independent verification is mandatory. Source status and authority remain unchanged.
+Correction input: `personId`, `field` (`name` or `admission`), `value`, `expiresAt`, `reason`. For admission use `allow` and a required expiry within 7 days. For names, omit `expiresAt` to retain the correction until revoked (returns `null`), or set up to 30 days. Imports update the source name without replacing approved corrections or institution names set by administrators. Independent verification is mandatory. Source status and authority remain unchanged.
 
 Rule input: `key`, `name`, `contentType`, `priority`, `identityCodes`, `nodeIds`, `requestKinds`, `enabled`, `expectedRevision`, `notes`, `steps`. Use revision 0 to create or the current revision to update. Stale writes fail. At most 100 rule keys per institution. Stages use the existing `name`, `groups`, `deadlineHours` and optional `ccPersonIds`. New groups `supervisors` and `responsible` require explicit `supervisor` and `responsible` grants respectively.
 

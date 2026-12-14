@@ -2,6 +2,11 @@
 .review-workspace .ws-container { max-width: 1080px; }
 .review-workspace .ws-crumbs { color: var(--ws-accent); font-weight: 600; }
 .review-workspace .ws-tabs { width: fit-content; max-width: 100%; }
+.review-workspace .inbox-tabs { gap: 4px; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .review-workspace .inbox-tabs > button { padding-inline: 8px; font-size: 14px; }
+  .review-workspace .inbox-tabs > button svg { display: none; }
+}
 .review-inbox > .ws-row { padding-bottom: 12px; border-bottom: 1px solid var(--ws-line); }
 .review-workspace .review-record { padding: 18px 0; margin: 0; }
 .review-record + .review-record { border-top: 1px solid var(--ws-line); }

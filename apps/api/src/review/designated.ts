@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import { createHash } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
@@ -42,7 +43,7 @@ export const checkAssignments = async (
       const person = await tx.institution_people.findFirst({
         where: { id: group.personId, institutionId },
         select: {
-          name: true,
+          ...personNameFields(institutionId),
           id: true,
           userId: true,
           is_active: true,
@@ -79,7 +80,7 @@ export const checkAssignments = async (
       assignments.push({
         order: i + 1,
         personId: person.id,
-        name: person.name,
+        name: personName(person),
         linked: !!person.userId,
         role: group.role,
         nodeId: group.nodeId ?? null,

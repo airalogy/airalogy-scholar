@@ -10,7 +10,7 @@ export const CorrectionSchema = Type.Object(
     personId: Type.String({ format: 'uuid' }),
     field: Type.Union([Type.Literal('name'), Type.Literal('admission')]),
     value: Type.String({ minLength: 1, maxLength: 100, pattern: '\\S' }),
-    expiresAt: Type.String({ format: 'date-time' }),
+    expiresAt: Type.Optional(Type.String({ format: 'date-time' })),
     reason: Type.String({ minLength: 1, maxLength: 2000, pattern: '\\S' }),
   },
   { additionalProperties: false },
@@ -33,11 +33,21 @@ export const reconcilePersonCorrections = async (
     where: { institutionId, personId, status: { in: ['active', 'requested'] } },
   })
   for (const correction of corrections) {
+    // A verified name stays in force until explicit revocation or its own deadline.
+    // Directory imports refresh the source value, never the administrator's decision.
+    if (
+      correction.field === 'name' &&
+      correction.status === 'active' &&
+      (!correction.expiresAt || correction.expiresAt > now)
+    ) {
+      effectiveName = correction.value
+      continue
+    }
     const sourceValue = correction.field === 'name' ? sourceName : person.lifecycle_status
     const resolved =
       correction.field === 'name' ? sourceValue === correction.value : sourceValue === 'active'
     const status =
-      correction.expiresAt <= now
+      correction.expiresAt && correction.expiresAt <= now
         ? 'expired'
         : resolved
           ? 'resolved'
@@ -57,8 +67,7 @@ export const reconcilePersonCorrections = async (
           notes: correction.id,
         },
       })
-    } else if (correction.field === 'name' && correction.status === 'active')
-      effectiveName = correction.value
+    }
   }
   if (effectiveName !== person.name)
     await tx.institution_people.update({
@@ -74,9 +83,14 @@ export const requestCorrection = async (
   input: Static<typeof CorrectionSchema>,
 ): Promise<string> => {
   const admin = await requireIdentityAdmin(fastify, slug, userId)
-  const expiresAt = new Date(input.expiresAt)
+  const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null
+  if (!expiresAt && input.field !== 'name')
+    throw fastify.httpErrors.badRequest('Admission changes require an expiry')
   const maxDays = input.field === 'admission' ? 7 : 30
-  if (expiresAt <= new Date() || expiresAt.getTime() > Date.now() + maxDays * 86400000)
+  if (
+    expiresAt &&
+    (expiresAt <= new Date() || expiresAt.getTime() > Date.now() + maxDays * 86400000)
+  )
     throw fastify.httpErrors.badRequest(`Correction expiry must be within ${maxDays} days`)
   if (input.field === 'admission' && input.value !== 'allow')
     throw fastify.httpErrors.badRequest(
@@ -164,7 +178,10 @@ export const decideCorrection = async (
       include: { person: { include: { directory_record: true } } },
     })
     if (!correction) throw fastify.httpErrors.notFound('Correction not found')
-    if (!['requested', 'active'].includes(correction.status) || correction.expiresAt <= new Date())
+    if (
+      !['requested', 'active'].includes(correction.status) ||
+      (correction.expiresAt && correction.expiresAt <= new Date())
+    )
       throw fastify.httpErrors.conflict('Correction is no longer actionable')
     if (decision === 'approve') {
       if (

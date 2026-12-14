@@ -19,6 +19,10 @@ import { progressRoutes } from './progress'
 const response = { 200: Type.Object({ code: Type.Literal(0), data: Type.Unknown() }) }
 const params = Type.Object({ taskId: Type.String({ format: 'uuid' }) })
 const page = Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0, default: 0 })) })
+const taskPage = Type.Object({
+  ...page.properties,
+  inbox: Type.Optional(Type.Union([Type.Literal('tasks'), Type.Literal('cc')])),
+})
 
 const reviewRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.setValidatorCompiler(TypeBoxValidatorCompiler)
@@ -100,9 +104,10 @@ const reviewRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
       return { code: 0 as const, data: null }
     },
   )
-  fastify.get('/tasks', { schema: { querystring: page, response } }, async (request) => {
+  fastify.get('/tasks', { schema: { querystring: taskPage, response } }, async (request) => {
     const institution = await getConfiguredInstitution(fastify)
     const where = await personalTaskWhere(fastify.prisma, institution.id, request.user.userId)
+    if (request.query.inbox) where.kind = request.query.inbox === 'cc' ? 'cc' : { not: 'cc' }
     const tasks = await fastify.prisma.content_review_tasks.findMany({
       where,
       take: 30,
@@ -118,7 +123,7 @@ const reviewRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
           kind: task.kind,
           role: task.role,
           status: task.status,
-          dueAt: task.dueAt,
+          dueAt: task.kind === 'cc' ? null : task.dueAt,
           stage: task.step.step_name,
           round: task.step.roundNumber,
           material: publicReviewMaterial(task.step.round.materialSnapshot),
@@ -227,7 +232,7 @@ const reviewRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
         digest: task.step.round.materialDigest,
         material: publicReviewMaterial(task.step.round.materialSnapshot),
         previousMaterial: previous ? publicReviewMaterial(previous.materialSnapshot) : null,
-        dueAt: task.dueAt,
+        dueAt: task.kind === 'cc' ? null : task.dueAt,
         history: history.map((item) => ({
           ...item,
           notes: item.action === 'task_reassigned' ? null : item.notes,

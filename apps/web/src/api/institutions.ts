@@ -85,6 +85,7 @@ export interface InstitutionLabItem {
 export interface InstitutionMembershipItem {
   displayName?: string | null
   accountName?: string
+  defaultName?: string
   userId: string
   institutionPersonId: string | null
   internalId: string | null

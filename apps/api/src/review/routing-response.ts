@@ -2,6 +2,7 @@ import { Type, type Static } from 'typebox'
 import { Check } from 'typebox/value'
 import type { Prisma } from '../../prisma/generated/client'
 import { GovernedStepSchema } from './governance-schema'
+import { CcRecipientSchema } from './cc'
 
 const uuid = Type.String({ format: 'uuid' })
 const date = Type.String({ format: 'date-time' })
@@ -42,6 +43,7 @@ export const ReviewRoutesResponseSchema = Type.Object({
   code: Type.Literal(0),
   data: Type.Object({
     items: Type.Array(RouteResponseSchema),
+    ccRecipients: Type.Array(CcRecipientSchema),
     nextOffset: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
   }),
 })

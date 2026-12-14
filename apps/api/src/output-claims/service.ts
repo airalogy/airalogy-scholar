@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { normalizeDoi } from '../utils/doi'
@@ -23,6 +24,33 @@ export const readPolicy = async (tx: Tx, institutionId: string) => {
     revision: row?.revision ?? 0,
     policy: row ? (row.policy as unknown as OutputPolicy) : defaults,
   }
+}
+// Read delegate labels at display time. This must not renew the underlying appointment.
+const withDelegateNames = async (
+  tx: Tx,
+  institutionId: string,
+  policy: OutputPolicy,
+): Promise<OutputPolicy> => {
+  if (!policy.delegates?.length) return policy
+  const people = await tx.institution_people.findMany({
+    where: { institutionId, id: { in: policy.delegates.map((row) => row.personId) } },
+    select: { id: true, ...personNameFields(institutionId) },
+  })
+  const names = new Map(people.map((p) => [p.id, personName(p)]))
+  return {
+    ...policy,
+    delegates: policy.delegates.map((row) => ({
+      ...row,
+      personName: names.get(row.personId) ?? row.personName,
+    })),
+  }
+}
+export const readPolicyForAdmin = async (
+  tx: Tx,
+  institutionId: string,
+): Promise<{ revision: number; policy: OutputPolicy }> => {
+  const { policy, revision } = await readPolicy(tx, institutionId)
+  return { revision, policy: await withDelegateNames(tx, institutionId, policy) }
 }
 export const policySave = async (
   app: FastifyInstance,
@@ -101,7 +129,7 @@ export const policySave = async (
         notes: JSON.stringify({ revision: revision + 1, notes, policy }).slice(0, 2000),
       },
     })
-    return { revision: revision + 1, policy }
+    return { revision: revision + 1, policy: await withDelegateNames(tx, id, policy) }
   })
 export const material = async (tx: Tx, inst: string, claimId: string, authorId: string) => {
   const c = await tx.paper_claims.findFirst({

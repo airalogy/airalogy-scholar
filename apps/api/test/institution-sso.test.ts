@@ -105,6 +105,11 @@ test('institution SSO links a verified identity through the canonical institutio
       },
     },
     users: {
+      findUniqueOrThrow: async () => ({
+        name: 'Existing Member',
+        institution_memberships: [{ displayName: 'Institution Name' }],
+        linked_institution_people: [{ name: 'Verified Member' }],
+      }),
       findUnique: async ({
         where,
       }: {
@@ -225,6 +230,7 @@ test('institution SSO links a verified identity through the canonical institutio
   })
 
   assert.equal(result.username, 'existing_member')
+  assert.equal(result.name, 'Institution Name')
   assert.equal(result.redirect_to, '/institutions/example-university/papers')
   assert.equal(createdIdentities.length, 1)
   assert.deepEqual(createdIdentities[0], {

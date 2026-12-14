@@ -33,7 +33,16 @@ const output = execFileSync(
 )
 const report = JSON.parse(output)
 const discoveredLicenses = Object.keys(report).sort()
-const rejectedLicenses = discoveredLicenses.filter((license) => !allowedLicenses.has(license))
+// Reviewed against the LICENSE in the pinned Nodemailer package. Re-review on upgrade.
+const isReviewedMailDependency = (entry) =>
+  entry.name === 'nodemailer' &&
+  Array.isArray(entry.versions) &&
+  entry.versions.length === 1 &&
+  entry.versions[0] === '10.6.7'
+const rejectedLicenses = discoveredLicenses.filter((license) => {
+  if (allowedLicenses.has(license)) return false
+  return license !== 'MIT-0' || !report[license].every(isReviewedMailDependency)
+})
 
 if (rejectedLicenses.length > 0) {
   throw new Error(`Unreviewed production dependency licenses: ${rejectedLicenses.join(', ')}`)

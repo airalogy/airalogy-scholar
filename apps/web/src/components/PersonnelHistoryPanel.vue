@@ -67,7 +67,7 @@
         <p>{{ t('personnel.correctionNotice') }}</p>
         <label
           >{{ t('personnel.field')
-          }}<select v-model="form.field">
+          }}<select v-model="form.field" @change="form.expiresAt = ''">
             <option value="name">{{ t('personnel.name') }}</option>
             <option value="admission">{{ t('personnel.admission') }}</option>
           </select></label
@@ -76,8 +76,8 @@
           >{{ t('personnel.newValue') }}<input v-model="form.value" required maxlength="100"
         /></label>
         <label
-          >{{ t('personnel.expiry')
-          }}<input v-model="form.expiresAt" type="datetime-local" required
+          >{{ t(form.field === 'name' ? 'personnel.optionalExpiry' : 'personnel.expiry')
+          }}<input v-model="form.expiresAt" type="datetime-local" :required="form.field === 'admission'"
         /></label>
         <label
           >{{ t('personnel.reason') }}<textarea v-model="form.reason" required maxlength="2000" />
@@ -98,7 +98,7 @@
           {{ item.sourceValue }} → {{ item.value }} · {{ t(`personnel.states.${item.status}`) }}
         </p>
         <p>{{ item.reason }}</p>
-        <p>{{ t('personnel.expiry') }}: {{ date(item.expiresAt) }}</p>
+        <p>{{ t('personnel.expiry') }}: {{ item.expiresAt ? date(item.expiresAt) : t('personnel.untilRevoked') }}</p>
         <template v-if="['requested', 'active'].includes(item.status)">
           <label
             >{{ t('personnel.decisionReason')
@@ -237,6 +237,9 @@ const selectPerson = async (id: string): Promise<void> =>
     history.value = null
     personId.value = id
     const current = await refreshPerson()
+    form.expiresAt = ''
+    form.reason = ''
+    form.field = 'name'
     form.value = current.person.name
   })
 const request = async (): Promise<void> =>
@@ -245,9 +248,10 @@ const request = async (): Promise<void> =>
       `${governanceBase(props.slug)}/directory/corrections`,
       {
         personId: personId.value,
-        ...form,
+        field: form.field,
+        reason: form.reason,
         value: form.field === 'admission' ? 'allow' : form.value,
-        expiresAt: new Date(form.expiresAt).toISOString(),
+        ...(form.expiresAt ? { expiresAt: new Date(form.expiresAt).toISOString() } : {}),
       },
       controller.signal,
     )

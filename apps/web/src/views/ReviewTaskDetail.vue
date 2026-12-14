@@ -2,7 +2,7 @@
   <div class="scholar-workspace review-workspace">
     <div class="ws-container ws-stack review-detail">
       <nav class="ws-crumbs" :aria-label="$t('workspace.breadcrumb')">
-        <router-link to="/reviews">← {{ $t('governance.myReviews') }}</router-link>
+        <router-link :to="task?.kind === 'cc' ? '/reviews?tab=cc' : '/reviews'">← {{ t(task?.kind === 'cc' ? 'reviewCc.inbox' : 'governance.myReviews') }}</router-link>
       </nav>
       <p v-if="error" class="ws-message" role="alert">{{ error }}</p>
       <p v-if="loading" class="ws-message" role="status">{{ $t('common.loading') }}</p>
@@ -48,7 +48,8 @@
           </div>
         </section>
 
-        <section v-if="task.canAct" class="ws-card decision-card">
+        <p v-if="task.kind === 'cc'" class="ws-message">{{ t('reviewCc.readOnly') }}</p>
+        <section v-else-if="task.canAct" class="ws-card decision-card">
           <h2>{{ t('reviewProgress.decision') }}</h2>
           <form @submit.prevent="decide('approve')">
             <label for="review-notes">{{ $t('governance.notes') }}

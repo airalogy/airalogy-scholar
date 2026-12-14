@@ -54,11 +54,32 @@ it('shows published/proposed values and sends the immutable version with a decis
   await settle()
   expect(governance.governancePost).toHaveBeenCalledWith('/v1/reviews/tasks/task-one/decision', { decision: 'approve', notes: '', versionId: 'version-fixed' }, expect.any(AbortSignal))
 })
-it('CC and unavailable tasks have no decision form', async () => {
+it('CC details explicitly say no review is needed and link back to copies', async () => {
   vi.mocked(governance.loadReviewTask).mockResolvedValue({ ...task, kind: 'cc', role: null, canAct: false, status: 'notified' })
   await mount(ReviewTaskDetail)
   expect(document.querySelector('form')).toBeNull()
+  expect(document.body.textContent).toContain('for information only')
+  expect(document.querySelector('a[href="/reviews?tab=cc"]')).not.toBeNull()
+  expect(document.body.textContent).not.toContain('no longer actionable')
+})
+it('still explains an unavailable approval task', async () => {
+  vi.mocked(governance.loadReviewTask).mockResolvedValue({ ...task, canAct: false })
+  await mount(ReviewTaskDetail)
+  expect(document.querySelector('form')).toBeNull()
   expect(document.body.textContent).toContain('no longer actionable')
+})
+it('keeps copies out of the work queue and hides legacy CC deadlines', async () => {
+  await mount(MyReviewTasks)
+  expect(governance.loadReviewTasks).toHaveBeenCalledWith(0, expect.any(AbortSignal), 'tasks')
+  vi.mocked(governance.loadReviewTasks).mockResolvedValueOnce({
+    items: [{ ...task, kind: 'cc', canAct: false, status: 'notified', dueAt: '2026-03-02T12:00:00Z' }],
+    nextOffset: null,
+  })
+  button('Copied to me').click()
+  await settle()
+  expect(governance.loadReviewTasks).toHaveBeenLastCalledWith(0, expect.any(AbortSignal), 'cc')
+  expect(document.body.textContent).toContain('for information only')
+  expect(document.querySelector('time')).toBeNull()
 })
 it('unmount cancels task loading', async () => {
   vi.mocked(governance.loadReviewTask).mockImplementation(() => new Promise(() => {}))
@@ -181,6 +202,43 @@ it('review administration shows preprovisioned reviewers, saves the three-stage 
   expect(governance.loadReviewAdmin).toHaveBeenLastCalledWith('example', expect.any(AbortSignal), 100, '')
 })
 
+it.each([true, false])('distinguishes in-app copies from external delivery (external: %s)', async (externalInboxEnabled) => {
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue({
+    externalInboxEnabled, notifications: [{ status: 'delivered', _count: 3 }],
+    nextOffset: null, grants: [], nodes: [], tasks: [], workflows: [], executionFailures: [],
+  })
+  await mount(ReviewGovernancePanel, { slug: 'example' })
+  expect(document.body.textContent?.includes(i18n.global.t('governance.notifications'))).toBe(externalInboxEnabled)
+  expect(document.body.textContent?.includes('External inbox configured')).toBe(externalInboxEnabled)
+  expect(document.body.textContent).toContain(i18n.global.t('governance.executionFailures'))
+  expect(document.body.textContent?.includes('Accepted by external inbox')).toBe(externalInboxEnabled)
+  expect(document.body.textContent?.includes(i18n.global.t('governance.retryNotifications'))).toBe(externalInboxEnabled)
+})
+it('preserves CC outside the search page and invalidates the checked preview on removal', async () => {
+  const stage: governance.ReviewStage = {
+    name: 'Final', groups: [{ kind: 'role', role: 'library_final' }], deadlineHours: 24, ccPersonIds: ['person-25'],
+  }
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue({
+    ccRecipients: [{ id: 'person-25', name: 'Observer', internalId: null, linked: true, active: true }],
+    nextOffset: null, grants: [], nodes: [], tasks: [], notifications: [], executionFailures: [],
+    workflows: [{ name: 'Workflow', key: 'governed-paper', steps: [{ resolver_config: stage }] }],
+    modes: [{ contentType: 'paper', mode: 'governed', pending: 0 }],
+  })
+  await mount(ReviewGovernancePanel, { slug: 'example' })
+  expect(document.querySelector('.live-stages')?.textContent).toContain('Observer')
+  expect(document.querySelector('.cc-chips')?.textContent).toContain('Observer')
+  expect(document.querySelector('fieldset select[multiple]')).toBeNull()
+  vi.mocked(governance.governancePost).mockResolvedValueOnce({ digest: 'abc', reviewers: [] })
+  button('Check workflow').click()
+  await settle()
+  expect(document.querySelector('.check-preview')?.textContent).toContain('Observer')
+  expect(button('Activate for future submissions').disabled).toBe(false)
+  document.querySelector<HTMLButtonElement>('.cc-remove')!.click()
+  await settle()
+  expect(button('Activate for future submissions').disabled).toBe(true)
+  expect(document.querySelector('.check-preview')).toBeNull()
+  expect(stage.ccPersonIds).toEqual(['person-25'])
+})
 it('distinguishes the active paper mode from the thesis mode and prevents unscoped unit grants', async () => {
   vi.mocked(governance.loadReviewAdmin).mockResolvedValue({nextOffset:null,grants:[],nodes:[{id:'u',name:'Example Institute'}],workflows:[],tasks:[],notifications:[],executionFailures:[],modes:[{contentType:'paper',mode:'simple',pending:1},{contentType:'degree_thesis',mode:'governed',pending:0}]})
   await mount(ReviewGovernancePanel,{slug:'example'})

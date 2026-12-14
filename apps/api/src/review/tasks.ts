@@ -6,6 +6,7 @@ import type {
 import { Check } from 'typebox/value'
 import { GovernedStepSchema, type GovernedStep } from './governance-schema'
 import { eligibleGrantPeople, eligibleNamed } from './authorization'
+import { scheduleReviewMail } from './mail/schedule'
 
 export const enqueueInboxEvent = async (
   tx: Prisma.TransactionClient,
@@ -16,9 +17,16 @@ export const enqueueInboxEvent = async (
     where: { taskId },
     _max: { sequence: true },
   })
-  await tx.review_inbox_events.create({
+  const event = await tx.review_inbox_events.create({
     data: { taskId, sequence: (last._max.sequence ?? 0) + 1, eventType },
   })
+  if (eventType === 'created' || eventType === 'reassigned') await scheduleReviewMail(tx, event)
+  if (eventType === 'completed' || eventType === 'cancelled' || eventType === 'reassigned') {
+    await tx.review_mail_jobs.updateMany({
+      where: { status: 'pending', event: { taskId, sequence: { lt: event.sequence } } },
+      data: { status: 'skipped', finishedAt: new Date(), error: 'superseded' },
+    })
+  }
 }
 
 export const createStepTasks = async (
@@ -179,7 +187,9 @@ export const createStepTasks = async (
             ? 'No active scoped reviewer grant'
             : null),
         dueAt:
-          step.status === 'pending' ? new Date(Date.now() + config.deadlineHours * 3600000) : null,
+          step.status === 'pending' && definition.kind !== 'cc'
+            ? new Date(Date.now() + config.deadlineHours * 3600000)
+            : null,
       },
     })
     if (task.status === 'pending' || task.status === 'notified')
@@ -200,7 +210,7 @@ export const activateStepTasks = async (
       where: { id: task.id },
       data: {
         status: task.kind === 'cc' ? 'notified' : 'pending',
-        dueAt: new Date(Date.now() + config.deadlineHours * 3600000),
+        dueAt: task.kind === 'cc' ? null : new Date(Date.now() + config.deadlineHours * 3600000),
       },
     })
     await enqueueInboxEvent(tx, task.id, 'created')

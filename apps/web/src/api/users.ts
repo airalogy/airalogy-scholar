@@ -82,6 +82,7 @@ export interface UserSearchItem {
 }
 
 export interface UserProfile {
+  name_managed?: boolean
   id: string
   username: string
   email: string
@@ -110,7 +111,7 @@ export interface UserProfile {
 }
 
 export interface UpdateUserProfileBody {
-  name: string
+  name?: string
   avatar: string
   gender: string
   grade: string

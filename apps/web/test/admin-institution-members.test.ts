@@ -89,7 +89,7 @@ afterEach(() => {
 it('edits a local display name on a member row, independently of login and permissions', async () => {
   await mount('admin')
   await expand('Casey')
-  const edit = [...document.querySelectorAll<HTMLButtonElement>('.member-actions button')].filter(b => b.textContent?.includes('编辑机构显示名'))
+  const edit = [...document.querySelectorAll<HTMLButtonElement>('.member-actions button')].filter(b => b.textContent?.includes('编辑机构姓名'))
   expect(edit).toHaveLength(1)
   edit[0]!.click()
   await settle()

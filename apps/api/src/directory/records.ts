@@ -135,7 +135,10 @@ const writePerson = async (
     updatedAt: now,
   }
   const person = existing
-    ? await tx.institution_people.update({ where: { id: existing.id }, data })
+    ? await tx.institution_people.update({
+        where: { id: existing.id },
+        data: { ...data, name: record ? undefined : data.name },
+      })
     : await tx.institution_people.create({
         data: {
           ...data,

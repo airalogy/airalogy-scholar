@@ -25,6 +25,8 @@ declare module 'fastify' {
       REVIEW_INBOX_URL: string
       REVIEW_INBOX_SECRET: string
       REVIEW_PUBLIC_ORIGIN: string
+      REVIEW_SMTP_KEY: string
+      REVIEW_SMTP_HOSTS: string
       ENABLE_AI_CHAT: boolean
       ALLOW_APPROVED_PDF_MODEL_PROCESSING: boolean
       SCHOLAR_TIMELINE_GENERATION_MODE: 'disabled' | 'request_only' | 'preview' | 'admin'
@@ -87,6 +89,8 @@ const schema = Type.Object({
   REVIEW_INBOX_URL: Type.String({ default: '' }),
   REVIEW_INBOX_SECRET: Type.String({ default: '' }),
   REVIEW_PUBLIC_ORIGIN: Type.String({ default: '' }),
+  REVIEW_SMTP_KEY: Type.String({ default: '' }),
+  REVIEW_SMTP_HOSTS: Type.String({ default: '' }),
   PORT: Type.Number({ default: 3000 }),
   MANAGEMENT_MODE: Type.Union([Type.Literal('airalogy_managed'), Type.Literal('self_hosted')], {
     default: 'self_hosted',

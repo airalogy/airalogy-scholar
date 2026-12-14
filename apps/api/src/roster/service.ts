@@ -22,7 +22,7 @@ export const rosterScope = async (
   return inst.id
 }
 export const rosterWhere = (f: Filters): Prisma.Sql => Prisma.sql`
- (${f.q ?? ''}='' OR strpos(lower(r.name),lower(${f.q?.trim() ?? ''}))>0)
+ (${f.q ?? ''}='' OR strpos(lower(pn.name),lower(${f.q?.trim() ?? ''}))>0)
  AND (${!f.unit} OR ${f.unit ?? ''}=ANY(r.units)) AND (${!f.unassigned} OR cardinality(r.units)=0)
  AND (${f.queued === undefined} OR r.queued=${f.queued ?? false})
  AND (${!f.code} OR ${f.code ?? ''}=ANY(r.codes))
@@ -60,7 +60,7 @@ export const listRoster = async (
   const [res] = await app.prisma.$queryRaw<
     Array<{ data: { total: number; items: RosterItem[] } }>
   >(Prisma.sql`
- WITH found AS MATERIALIZED(SELECT r.id,r.name,r.units,r.codes,r.works,r.listed,r.active,r.lifecycle,r.exception,r.queued,r."scholarId" IS NOT NULL AS linked FROM roster_display r WHERE r."institutionId"=${id}::uuid AND ${rosterWhere(f)})
+ WITH found AS MATERIALIZED(SELECT r.id,pn.name,r.units,r.codes,r.works,r.listed,r.active,r.lifecycle,r.exception,r.queued,r."scholarId" IS NOT NULL AS linked FROM roster_display r JOIN scholar_person_names pn ON pn.id=r.id AND pn."institutionId"=r."institutionId" WHERE r."institutionId"=${id}::uuid AND ${rosterWhere(f)})
  SELECT jsonb_build_object('total',(SELECT count(*) FROM found),'items',coalesce((SELECT jsonb_agg(to_jsonb(s) ORDER BY name,id) FROM (SELECT * FROM found ORDER BY name,id LIMIT 25 OFFSET ${(page - 1) * 25}) s),'[]')) AS data`)
   return res!.data
 }
@@ -100,7 +100,7 @@ export const rosterChange = async (
       const affected = Prisma.sql`SELECT r.id,r.listed,r.exception,r.queued,
     roster_listed(${JSON.stringify(newPolicy)}::jsonb,r.codes,r.works,r."scholarId" IS NOT NULL,r.active,
     CASE WHEN ${selecting && !queue} THEN ${mode}::text ELSE r.exception END) AS next
-    FROM roster_display r WHERE r."institutionId"=${id}::uuid AND ${target} ORDER BY r.id ${selecting ? Prisma.sql`LIMIT 5001` : Prisma.empty}`
+    FROM roster_display r JOIN scholar_person_names pn ON pn.id=r.id AND pn."institutionId"=r."institutionId" WHERE r."institutionId"=${id}::uuid AND ${target} ORDER BY r.id ${selecting ? Prisma.sql`LIMIT 5001` : Prisma.empty}`
       // Only bounded exception batches need IDs in application memory. Rule previews return totals and a fingerprint.
       const [summary] = await tx.$queryRaw<
         Array<{ matched: number; added: number; removed: number; digest: string; rows: Affected[] }>

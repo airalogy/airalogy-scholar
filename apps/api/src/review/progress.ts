@@ -1,3 +1,4 @@
+import { personNameFields, personName } from '../identity/names'
 import type { Prisma, content_review_tasks } from '../../prisma/generated/client'
 import { canActOnTask, eligibleGrantPeople, activeNamedTask } from './authorization'
 import type { ProgressAccess } from './progress-access'
@@ -22,6 +23,29 @@ export const projectProgressTasks = async (
     access.reviewCase.status === 'pending_review'
   const groups = new Map<string, { names: string[]; ids: string[] }>()
   const result: ProgressTask[] = []
+  const institutionId = access.reviewCase.institutionId
+  const open = activeRound
+    ? tasks.filter((task) => ['pending', 'queued', 'notified'].includes(task.status))
+    : []
+  const ids = [
+    ...new Set(
+      open
+        .flatMap((task) => [task.personId, task.assignedPersonId])
+        .filter((id): id is string => !!id),
+    ),
+  ]
+  const liveNames = ids.length
+    ? await tx.institution_people.findMany({
+        where: { institutionId, id: { in: ids } },
+        select: { id: true, ...personNameFields(institutionId) },
+      })
+    : []
+  const byId = new Map(liveNames.map((p) => [p.id, personName(p)]))
+  const namesFor = (
+    task: content_review_tasks,
+    id: string | null,
+    fallback: string | null,
+  ): string | null => (id && open.includes(task) ? (byId.get(id) ?? fallback) : fallback)
   for (const task of tasks) {
     let candidateNames: string[] = []
     let candidateCount: number | null = null
@@ -42,14 +66,14 @@ export const projectProgressTasks = async (
         const people =
           access.viewer === 'administrator'
             ? await tx.institution_people.findMany({
-                where: { id: { in: eligible.map((person) => person.id) } },
-                select: { name: true },
+                where: { institutionId, id: { in: eligible.map((person) => person.id) } },
+                select: personNameFields(institutionId),
                 take: 20,
                 orderBy: [{ name: 'asc' }, { id: 'asc' }],
               })
             : []
         groups.set(key, {
-          names: people.map((person) => person.name),
+          names: people.map(personName),
           ids: eligible.map((person) => person.id),
         })
       }
@@ -69,15 +93,15 @@ export const projectProgressTasks = async (
       kind: task.kind,
       role: task.role,
       status: task.status,
-      personName: task.personName,
-      assignedPersonName: task.assignedPersonName,
+      personName: namesFor(task, task.personId, task.personName),
+      assignedPersonName: namesFor(task, task.assignedPersonId, task.assignedPersonName),
       completedByName: task.completedByName,
       nodeName: task.nodeName,
       hasPerson: !!task.personId,
       hasAssignee: !!task.assignedPersonId,
       hasCompletedBy: !!task.completedBy,
       hasNode: !!task.nodeId,
-      dueAt: task.dueAt?.toISOString() ?? null,
+      dueAt: task.kind === 'cc' ? null : (task.dueAt?.toISOString() ?? null),
       completedAt: task.completedAt?.toISOString() ?? null,
       overdue: Boolean(active && task.dueAt && task.dueAt <= new Date()),
       exception: blocked

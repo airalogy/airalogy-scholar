@@ -129,6 +129,13 @@
               min="1"
               max="8760"
           /></label>
+          <ReviewCcPicker
+            v-model="item.stage.ccPersonIds"
+            :slug="slug"
+            :disabled="busy"
+            :recipients="cc.recipients"
+            @remember="cc.remember"
+          />
           <button type="button" :disabled="stages.length === 1" @click="stages.splice(index, 1)">
             {{ t('routing.remove') }}
           </button>
@@ -141,7 +148,7 @@
           >{{ t('governance.reason') }}<textarea v-model="form.notes" required maxlength="2000" />
         </label>
         <div class="actions">
-          <button class="ws-primary" :disabled="busy || !form.notes.trim()">
+          <button class="ws-primary" :disabled="busy || !form.notes.trim() || invalidCc">
             {{ t('routing.publish') }}</button
           ><button type="button" :disabled="busy" @click="reset">{{ t('routing.newRule') }}</button>
         </div>
@@ -204,6 +211,9 @@
         </p>
         <ReviewFlow :stages="simulationStages" preview />
         <div v-for="(stage, index) in simulation.stages" :key="index">
+          <p v-if="stage.copies?.length" class="ws-note">
+            {{ stage.name }} · {{ t('reviewCc.summary', { names: stage.copies.join(', ') }) }}
+          </p>
           <p v-for="problem in stage.problems" :key="problem" role="alert">
             {{ stage.name }}: {{ problem }}
           </p>
@@ -216,6 +226,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import IdentityPersonPicker from './IdentityPersonPicker.vue'
+import ReviewCcPicker from './ReviewCcPicker.vue'
+import { useReviewCc } from '@/composables/useReviewCc'
 import ReviewFlow from './ReviewFlow.vue'
 import type { ReviewFlowStage } from '@/utils/review-flow'
 import {
@@ -224,6 +236,7 @@ import {
   loadReviewAdmin,
   type ReviewStage,
   type ReviewGroup,
+  type CcRecipient,
 } from '@/api/governance'
 import {
   identityCodes,
@@ -269,6 +282,8 @@ const defaults = (): {
 })
 const form = reactive(defaults())
 const stages = ref<Array<{ key: string; stage: ReviewStage }>>([])
+const cc = useReviewCc()
+const invalidCc = computed(() => form.enabled && stages.value.some(item => cc.invalid(item.stage)))
 const choices = [
   'library_intake',
   'authors',
@@ -332,10 +347,12 @@ const perform = async (fn: () => Promise<void>): Promise<void> => {
   }
 }
 const refresh = async (): Promise<void> => {
-  rules.value = await personnelGet(props.slug, 'review-governance/routes', controller.signal, {
+  const data = await personnelGet<Page<ReviewRoute> & { ccRecipients?: CcRecipient[] }>(props.slug, 'review-governance/routes', controller.signal, {
     offset: offset.value,
     history: showHistory.value,
   })
+  data.ccRecipients?.forEach(cc.remember)
+  rules.value = data
   rulesReady.value = true
 }
 const loadRules = async (next: number): Promise<void> =>
@@ -371,6 +388,7 @@ const edit = (rule: ReviewRoute): void => {
 }
 const save = async (): Promise<void> =>
   perform(async () => {
+    if (invalidCc.value) return
     await governancePost(
       `${governanceBase(props.slug)}/review-governance/routes`,
       { ...form, steps: stages.value.map((item) => item.stage) },

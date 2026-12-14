@@ -41,7 +41,15 @@ export interface ReviewGrant {
 }
 export interface ReviewGroup { personId?: string; grantId?: string; kind: 'designated' | 'role' | 'authors' | 'departments' | 'supervisors' | 'responsible'; role?: string; nodeId?: string }
 export interface ReviewStage { name: string; groups: ReviewGroup[]; deadlineHours: number; ccPersonIds?: string[] }
+export interface CcRecipient {
+  id: string
+  name: string
+  internalId: string | null
+  linked: boolean
+  active: boolean
+}
 export interface ReviewAdminState {
+  ccRecipients?: CcRecipient[]
   assignedReviewers?: Array<{ id: string; personId: string; name: string; linked: boolean; active: boolean }>
   plans?: ReviewerPlan[]
   drafts?: Array<{ contentType: string; revision: number; definition: { name: string; steps: ReviewStage[] } }>
@@ -52,6 +60,7 @@ export interface ReviewAdminState {
   workflows: Array<{ key: string; name: string; steps: Array<{ resolver_config: ReviewStage }> }>
   tasks: Array<ReviewTask & { caseId: string; versionId: string; exception: string | null; personId: string | null; assignedPersonId: string | null; nodeId: string | null }>
   notifications: Array<{ status: string; _count: number }>
+  externalInboxEnabled?: boolean
 }
 interface Page<T> { items: T[]; nextOffset: number | null }
 export interface ReviewerPlan {
@@ -59,12 +68,33 @@ export interface ReviewerPlan {
   candidate: { personId: string; identifierId: string; version: number; name: string } | null
 }
 export const governanceBase = (slug: string): string => `/v1/institutions/${encodeURIComponent(slug)}`
+export interface ReviewMailSettings {
+  host: string
+  port: 465 | 587
+  username: string
+  sender: string
+  enabled: boolean
+  revision: string
+  testedAt: string
+  tasks: boolean
+  copies: boolean
+  reminders: boolean
+}
+export interface ReviewMailState {
+  ready: boolean
+  hosts: string[]
+  usable: boolean
+  settings: ReviewMailSettings | null
+  counts: Record<string, number>
+}
+export const loadReviewMail = async (slug: string, signal?: AbortSignal): Promise<ReviewMailState> =>
+  (await apiClient.get<Result<ReviewMailState>>(`${governanceBase(slug)}/review-mail`, { signal })).data.data
 export const loadDirectory = async (slug: string, signal?: AbortSignal): Promise<DirectoryState> => (await apiClient.get<Result<DirectoryState>>(`${governanceBase(slug)}/directory`, { signal })).data.data
 export const loadReviewAdmin = async (slug: string, signal?: AbortSignal, offset = 0, nodeSearch = ''): Promise<ReviewAdminState> => (await apiClient.get<Result<ReviewAdminState>>(`${governanceBase(slug)}/review-governance`, { signal, params: { offset, nodeSearch } })).data.data
 export const loadReviewParticipants = async (slug: string, caseId: string, signal?: AbortSignal): Promise<{ versionId: string; people: Array<{ id: string; name: string }> }> => (await apiClient.get<Result<{ versionId: string; people: Array<{ id: string; name: string }> }>>(`${governanceBase(slug)}/review-governance/cases/${encodeURIComponent(caseId)}/participants`, { signal })).data.data
 export const governancePost = async <T = null>(path: string, body: unknown, signal?: AbortSignal): Promise<T> => (await apiClient.post<Result<T>>(path, body, { signal, timeout: 150000 })).data.data
 export const governancePut = async (path: string, body: unknown, signal?: AbortSignal): Promise<void> => { await apiClient.put(path, body, { signal }) }
-export const loadReviewTasks = async (offset: number, signal?: AbortSignal): Promise<Page<ReviewTask>> => (await apiClient.get<Result<Page<ReviewTask>>>('/v1/reviews/tasks', { params: { offset }, signal })).data.data
+export const loadReviewTasks = async (offset: number, signal?: AbortSignal, inbox?: 'tasks' | 'cc'): Promise<Page<ReviewTask>> => (await apiClient.get<Result<Page<ReviewTask>>>('/v1/reviews/tasks', { params: { offset, inbox }, signal })).data.data
 export const loadReviewApplications = async (offset: number, signal?: AbortSignal): Promise<Page<ReviewApplication>> => (await apiClient.get<Result<Page<ReviewApplication>>>('/v1/reviews/applications', { params: { offset }, signal })).data.data
 export const loadReviewTask = async (id: string, signal?: AbortSignal): Promise<ReviewTaskDetail> => (await apiClient.get<Result<ReviewTaskDetail>>(`/v1/reviews/tasks/${encodeURIComponent(id)}`, { signal })).data.data
 

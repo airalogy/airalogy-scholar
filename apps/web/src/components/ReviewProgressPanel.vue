@@ -39,11 +39,16 @@
         <dl class="task-summary">
           <template v-if="selected.stage.name !== taskTitle(selected.task)"><dt>{{ t('reviewProgress.stage') }}</dt><dd>{{ selected.stage.name }}</dd></template>
           <dt>{{ t('reviewProgress.status') }}</dt><dd>{{ status(selected.task.status) }}</dd>
+          <template v-if="selected.task.kind === 'cc'">
+            <dt>{{ t('reviewProgress.kinds.cc') }}</dt><dd>{{ designated(selected.task) }}</dd>
+          </template>
+          <template v-else>
           <dt>{{ t('reviewProgress.designated') }}</dt><dd>{{ designated(selected.task) }}</dd>
           <dt>{{ t('reviewProgress.actual') }}</dt><dd>{{ selected.task.hasCompletedBy ? selected.task.completedByName || t('reviewProgress.unknownName') : t('reviewProgress.noActor') }}</dd>
           <dt>{{ t('reviewProgress.scope') }}</dt><dd>{{ selected.task.hasNode ? selected.task.nodeName || t('reviewProgress.unknownName') : t('reviewProgress.institutionScope') }}</dd>
           <dt>{{ t('reviewProgress.deadline') }}</dt><dd>{{ date(selected.task.dueAt) }}</dd>
           <dt>{{ t('reviewProgress.completed') }}</dt><dd>{{ date(selected.task.completedAt) }}</dd>
+          </template>
         </dl>
         <p v-if="selected.task.overdue" class="warning">{{ t('reviewProgress.overdue') }}</p>
         <p v-if="selected.task.exception" class="warning">{{ t('reviewProgress.blocked') }}<template v-if="data?.viewer === 'administrator'">: {{ selected.task.exception }}</template></p>
