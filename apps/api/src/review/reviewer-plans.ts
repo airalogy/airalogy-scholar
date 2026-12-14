@@ -182,6 +182,7 @@ export const closePlan = async (
           where: {
             institutionId,
             personId: match.personId,
+            workflowScope: null,
             role: plan.role,
             nodeId: nodeId ?? null,
             revokedAt: null,

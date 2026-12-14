@@ -17,12 +17,30 @@
             <p>{{ t('delegate.' + item.mode) }} · {{ t('delegate.pending', { count: item.pending }) }}</p>
           </div>
           <router-link class="ws-tool" :to="item.mode === 'governed' ? '/reviews' : item.contentType === 'paper' ? '/admin/papers?status=pending_review' : '/admin/theses'">
-            {{ t(item.mode === 'governed' ? 'governance.tasks' : item.contentType === 'paper' ? 'delegate.queue' : 'governance.thesis') }}
+            {{ t(item.mode === 'governed' ? 'governance.tasks' : item.contentType === 'paper' ? 'delegate.queue' : 'degreeTheses.reviewQueue') }}
           </router-link>
           </div>
         </div>
       </section>
-      <details class="ws-card mode-settings">
+      <DefaultReviewWorkflowPanel :key="workflowVersion" settings :slug="slug" :content-type="contentType" :busy="busy"
+        @select="emit('select', $event)" @editing="editingDefault = $event" @saved="perform(refresh, false)" />
+      <section v-if="liveStages.length && !editingDefault" class="live-stages">
+        <strong>{{ t('reviewPlanning.activeDefault', { type: typeLabel }) }}</strong>
+        <ol>
+          <li v-for="(step, index) in liveStages" :key="index">
+            <strong>{{ step.name }}</strong>
+            <span>{{ step.reviewer }}</span>
+            <small v-if="step.note">{{ step.note }}</small>
+          </li>
+        </ol>
+      </section>
+      <div v-if="savedDraft && !editingDefault" class="draft-preview">
+        <strong>{{ t('reviewPlanning.draftStatus', { type: typeLabel }) }}</strong>
+        <span>{{ savedDraft.definition.steps.map(step => step.name).join(' → ') }}</span>
+        <span v-if="savedDraft.definition.steps.some(isMissingUnit)">{{ t('reviewPlanning.missingUnit') }}</span>
+        <button type="button" @click="showDraft">{{ t('reviewPlanning.resume') }}</button>
+      </div>
+      <details v-show="!editingDefault" ref="advanced" class="ws-card mode-settings">
         <summary>{{ t('delegate.configure') }}</summary>
         <section class="ws-section">
         <h3>{{ $t('workspace.grants') }}</h3>
@@ -32,21 +50,31 @@
           <span>{{ plan.candidate ? t('reviewPlanning.matched', { name: plan.candidate.name }) : t('reviewPlanning.waiting') }}</span>
           <details><summary>{{ t('reviewPlanning.inspect') }}</summary>
             <p>{{ t('governance.reason') }}：{{ plan.notes }}</p>
+            <ReviewerRecordImport v-if="!plan.candidate" :slug="slug" :plan="plan" @imported="(_id, nodeId) => afterImport(plan, nodeId)" />
             <p v-if="plan.endsAt">{{ t('governance.expires') }}：{{ new Date(plan.endsAt).toLocaleString() }}</p>
             <p v-if="plan.nodeId">{{ t('governance.unit') }}：{{ state.nodes.find(n => n.id === plan.nodeId)?.name || plan.nodeId }}</p>
             <label v-else-if="requiresUnit(plan.role)">{{ t('governance.unit') }}
               <select v-model="planUnits[plan.id]"><option value="">{{ t('delegate.chooseUnit') }}</option><option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option></select>
             </label>
-            <div class="ws-actions">
-              <button v-if="plan.candidate" :disabled="busy || (!!plan.endsAt && Date.parse(plan.endsAt) <= Date.now()) || (requiresUnit(plan.role) && !plan.nodeId && !planUnits[plan.id])" @click="confirmPlan(plan)">{{ t('reviewPlanning.confirm') }}</button>
-              <button :disabled="busy" @click="cancelPlan(plan.id)">{{ t('reviewPlanning.cancel') }}</button>
+            <div v-if="matchingStages(plan).length" class="ws-actions">
+              <button v-for="step in matchingStages(plan)" :key="stages.indexOf(step)" type="button" :disabled="busy" @click="useInStage(plan, step)">
+                {{ t('reviewPlanning.useInStage', { type: typeLabel, stage: step.name }) }}
+              </button>
+              <p class="ws-note">{{ t('reviewPlanning.separate') }}</p>
             </div>
+            <details v-if="plan.candidate">
+              <summary>{{ t('reviewPlanning.general') }}</summary>
+              <p>{{ t('reviewPlanning.grantScope') }}</p>
+              <button v-if="plan.candidate" :disabled="busy || (!!plan.endsAt && Date.parse(plan.endsAt) <= Date.now()) || (requiresUnit(plan.role) && !plan.nodeId && !planUnits[plan.id])" @click="confirmPlan(plan)">{{ t('reviewPlanning.confirm') }}</button>
+            </details>
+            <button :disabled="busy" @click="cancelPlan(plan.id)">{{ t('reviewPlanning.cancel') }}</button>
           </details>
         </div>
         <p v-if="!state.grants.length && !state.plans?.length" class="ws-note">{{ $t('personnel.empty') }}</p>
         <ul v-if="state.grants.length" class="grant-list">
           <li v-for="item in state.grants" :key="item.id">
-            {{ personLabel(item.person) }} — {{ $t(`governance.roles.${item.role}`) }} ·
+            {{ personLabel(item.person) }} — {{ t('governance.roles.' + item.role.replace(/^stage_/, '')) }} ·
+            <strong v-if="item.workflowScope">{{ scopeLabel(item.workflowScope) }} · </strong>
             {{
               item.revokedAt
                 ? $t('governance.revoked')
@@ -70,7 +98,8 @@
           ><button type="button" @click="revoking = ''">{{ $t('governance.cancel') }}</button>
         </form>
         <details class="ws-disclosure">
-          <summary>{{ $t('governance.grant') }}</summary>
+          <summary>{{ t('reviewPlanning.addReviewer') }}</summary>
+          <p class="ws-note">{{ t('reviewPlanning.grantScope') }}</p>
           <label>{{ t('reviewPlanning.method') }}
             <select v-model="grantMode"><option value="person">{{ t('reviewPlanning.known') }}</option><option value="plan">{{ t('reviewPlanning.byId') }}</option></select>
           </label>
@@ -131,17 +160,11 @@
       <section class="ws-section">
         <h3>{{ $t('governance.workflow') }}</h3>
         <p>{{ $t('governance.workflowNotice') }}</p>
-        <details class="ws-disclosure">
-          <summary>{{ $t('workspace.workflowEdit') }}</summary>
-          <label
-            >{{ $t('governance.contentType')
-            }}<select v-model="contentType" @change="selectWorkflow">
-              <option value="paper">{{ $t('governance.paper') }}</option>
-              <option value="degree_thesis">{{ $t('governance.thesis') }}</option>
-            </select></label
-          >
+        <details ref="workflowEditor" class="ws-disclosure">
+          <summary>{{ $t('workspace.workflowEdit') }} · {{ typeLabel }}</summary>
           <p v-if="editingRevision" class="ws-note">{{ t('reviewPlanning.draftActive') }}</p>
-          <form class="settings-form" @submit.prevent="saveWorkflow(false)">
+          <form class="settings-form" @submit.prevent="saveWorkflow(true)">
+            <p class="stage-strip">{{ stages.map(s => s.name).join(' → ') }}</p>
             <label
               >{{ $t('governance.workflowName')
               }}<input v-model="workflowName" required maxlength="100"
@@ -161,6 +184,34 @@
                   min="1"
                   max="8760"
               /></label>
+              <label class="assignment-mode">{{ t('reviewPlanning.assignment') }}
+                <select :value="namedReviewer(step) ? 'named' : 'rules'" @change="setMode(step, ($event.target as HTMLSelectElement).value)">
+                  <option value="named">{{ t('reviewPlanning.named') }}</option>
+                  <option value="rules">{{ t('reviewPlanning.rules') }}</option>
+                </select>
+              </label>
+              <template v-if="namedReviewer(step)">
+                <label>{{ t('governance.role') }}
+                  <select v-model="step.groups[0]!.role">
+                    <option v-for="role in namedRoles" :key="role" :value="role">{{ t('governance.roles.' + role) }}</option>
+                  </select>
+                </label>
+                <label>{{ t('governance.unit') }}
+                  <select v-model="step.groups[0]!.nodeId">
+                    <option :value="undefined">{{ t(step.groups[0]?.role === 'department' ? 'reviewPlanning.unitLater' : 'reviewPlanning.noUnit') }}</option>
+                    <option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option>
+                  </select>
+                </label>
+                <div class="assignment-person">
+                  <div class="ws-row">
+                    <strong>{{ reviewerLabel(namedReviewer(step)?.personId) }}</strong>
+                    <button type="button" @click="choosing = choosing === step ? null : step">{{ t(choosing === step ? 'common.cancel' : 'reviewPlanning.pick') }}</button>
+                  </div>
+                  <IdentityPersonPicker v-if="choosing === step" :slug="slug" :selected-id="namedReviewer(step)?.personId" :disabled="busy" @select="selectReviewer(step, $event)" />
+                  <p>{{ t('reviewPlanning.onlyStage') }}</p>
+                </div>
+              </template>
+              <template v-else>
               <label v-for="choice in choices" :key="choice"
                 ><input
                   type="checkbox"
@@ -173,6 +224,7 @@
                 <select :value="fixedUnit(step)" @change="setFixedUnit(step, ($event.target as HTMLSelectElement).value)">
                   <option value="">{{ t('reviewPlanning.noFixedUnit') }}</option><option value="pending">{{ t('reviewPlanning.unitLater') }}</option><option v-for="node in state.nodes" :key="node.id" :value="node.id">{{ node.name }}</option>
                 </select></label>
+              </template>
               <label
                 >{{ $t('governance.ccRecipients')
                 }}<select v-model="step.ccPersonIds" multiple>
@@ -188,9 +240,22 @@
             <button v-if="stages.length < 10" type="button" @click="addStage">
               {{ $t('governance.addStage') }}
             </button>
+            <p v-if="needsUnit" class="ws-note">{{ t('reviewPlanning.missingUnit') }}</p>
             <p class="ws-note">{{ t('reviewPlanning.draftHint') }}</p>
-            <div class="ws-actions"><button type="button" :disabled="busy" @click="saveWorkflow(true)">{{ t('reviewPlanning.saveDraft') }}</button>
-              <button class="ws-primary" :disabled="busy">{{ $t('governance.saveWorkflow') }}</button></div>
+            <p v-if="pending" class="ws-note">{{ t('reviewPlanning.pending') }}</p>
+            <p v-if="checkError" role="alert">{{ checkError }}</p>
+            <div class="check-preview" v-if="checked" role="status">
+              <strong>{{ t('reviewPlanning.checked') }}</strong>
+              <p v-for="row in checked.reviewers" :key="row.order">
+                {{ row.order }} · {{ stages[row.order - 1]?.name }} · {{ row.name }} ·
+                {{ t(row.linked ? 'governance.activated' : 'governance.notActivated') }}
+              </p>
+            </div>
+            <div class="ws-actions">
+              <button type="submit" :disabled="busy || pending">{{ t('reviewPlanning.saveDraft') }}</button>
+              <button type="button" :disabled="busy || needsUnit || pending" @click="checkWorkflow">{{ t('reviewPlanning.check') }}</button>
+              <button type="button" class="ws-primary" :disabled="busy || needsUnit || pending || !checked"  @click="activateWorkflow">{{ $t('governance.saveWorkflow') }}</button>
+            </div>
           </form>
         </details>
       </section>
@@ -205,7 +270,7 @@
             $t('reviewProgress.open')
           }}</router-link>
           <button
-            v-if="task.kind !== 'routing' && task.kind !== 'relationship'"
+            v-if="task.kind !== 'routing' && task.kind !== 'relationship' && task.kind !== 'designated'"
             :disabled="busy"
             @click="selectTask(task)"
           >
@@ -319,7 +384,11 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import IdentityPersonPicker from '@/components/IdentityPersonPicker.vue'
+import ReviewerRecordImport from '@/components/ReviewerRecordImport.vue'
+import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
+import type { ReviewWorkflowContentType } from '@/api/institutions'
 import { useI18n } from 'vue-i18n'
 import {
   loadReviewAdmin,
@@ -333,7 +402,8 @@ import {
   type ReviewerPlan,
 } from '@/api/governance'
 import { listIdentityPeople, type IdentityPerson } from '@/api/identity'
-const props = defineProps<{ slug: string }>()
+const props = defineProps<{ slug: string; contentType?: ReviewWorkflowContentType }>()
+const emit = defineEmits<{ select: [kind: ReviewWorkflowContentType] }>()
 const { t } = useI18n()
 const state = ref<ReviewAdminState | null>(null)
 const offset = ref(0)
@@ -354,6 +424,11 @@ const roles = [
   'supervisor',
   'responsible',
 ] as const
+const namedRoles = ['department', 'library_intake', 'library_final'] as const
+const scopeLabel = (scope: string): string => {
+  const [type, number] = scope.split(':')
+  return t(type === 'paper' ? 'governance.paper' : 'governance.thesis') + ' · ' + t('governance.stage', { number })
+}
 const choices = ['library_intake', 'authors', 'departments', 'library_final'] as const
 type Choice = (typeof choices)[number]
 const grantForm = reactive({
@@ -373,7 +448,19 @@ const unitRequired = computed(() => requiresUnit(grantForm.role))
 const institutionOnly = computed(() => ['supervisor', 'responsible'].includes(grantForm.role))
 const revokeNotes = ref('')
 const retryNotes = ref('')
-const contentType = ref<'paper' | 'degree_thesis'>('paper')
+const contentType = computed(() => props.contentType ?? 'paper')
+const typeLabel = computed(() => t(contentType.value === 'degree_thesis' ? 'governance.thesis' : 'governance.paper'))
+const workflowVersion = ref(0)
+const editingDefault = ref(false)
+const savedDraft = computed(() => state.value?.drafts?.find(item => item.contentType === contentType.value))
+const advanced = ref<HTMLDetailsElement>()
+const workflowEditor = ref<HTMLDetailsElement>()
+const showDraft = (): void => {
+  if (!advanced.value || !workflowEditor.value) return
+  advanced.value.open = true
+  workflowEditor.value.open = true
+  workflowEditor.value.querySelector('input')?.focus()
+}
 const workflowName = ref('')
 const stages = ref<ReviewStage[]>([])
 const selectedTask = ref<ReviewAdminState['tasks'][number] | null>(null)
@@ -476,6 +563,7 @@ const addStage = (): void => {
   stages.value.push({
     name: t('governance.newStage'),
     groups: [{ kind: 'role', role: 'library_final' }],
+    ccPersonIds: [],
     deadlineHours: 168,
   })
 }
@@ -488,11 +576,14 @@ const setFixedUnit = (step: ReviewStage, id: string): void => {
   step.groups = step.groups.filter(g => !(g.kind === 'role' && g.role === 'department' && (g.nodeId ?? 'pending') === original))
   if (id) step.groups.push({kind:'role', role:'department', ...(id === 'pending' ? {} : { nodeId:id })})
 }
+const isMissingUnit = (step: ReviewStage): boolean =>
+  step.groups.some(group => group.role === 'department' && !group.nodeId)
+const needsUnit = computed(() => stages.value.some(isMissingUnit))
 const selectWorkflow = (): void => {
   const existing = state.value?.workflows.find(
     (item) => item.key === `governed-${contentType.value}`,
   )
-  const draft = state.value?.drafts?.find(item => item.contentType === contentType.value)
+  const draft = savedDraft.value
   editingRevision.value = draft?.revision ?? 0
   workflowName.value = draft?.definition.name ?? existing?.name ?? t('governance.defaultWorkflow')
   const steps = draft?.definition.steps ?? existing?.steps.map(s => s.resolver_config)
@@ -506,27 +597,143 @@ const selectWorkflow = (): void => {
         {
           name: t('governance.roles.library_intake'),
           groups: [group('library_intake')],
+          ccPersonIds: [],
           deadlineHours: 168,
         },
         {
           name: t('governance.parallelStage'),
           groups: [group('authors'), group('departments')],
+          ccPersonIds: [],
           deadlineHours: 168,
         },
         {
           name: t('governance.roles.library_final'),
           groups: [group('library_final')],
+          ccPersonIds: [],
           deadlineHours: 168,
         },
       ]
 }
+watch(contentType, () => {
+  feedback.value = ''
+  if (state.value) selectWorkflow()
+}, { flush: 'sync' })
+interface WorkflowPreview {
+  digest: string
+  reviewers: Array<{ order: number; name: string; linked: boolean }>
+}
+const checked = ref<WorkflowPreview | null>(null)
+const checkError = ref('')
+const choosing = ref<ReviewStage | null>(null)
+const selectedNames = reactive<Record<string, string>>({})
+const namedReviewer = (step: ReviewStage): ReviewGroup | undefined =>
+  step.groups.find(group => group.kind === 'designated')
+const setMode = (step: ReviewStage, mode: string): void => {
+  const previous = step.groups[0]
+  if (mode === 'named') {
+    step.groups = [{
+      kind: 'designated', personId: '',
+      role: previous?.role ?? (step === stages.value.at(-1) ? 'library_final' : 'department'),
+      nodeId: previous?.nodeId,
+    }]
+    choosing.value = step
+  } else {
+    step.groups = []
+    choosing.value = null
+  }
+}
+const selectReviewer = (step: ReviewStage, person: IdentityPerson): void => {
+  const group = namedReviewer(step)
+  if (!group || !person.is_active) return
+  selectedNames[person.id] = personLabel(person)
+  group.personId = person.id
+  choosing.value = null
+}
+const reviewerLabel = (id?: string): string => {
+  if (!id) return t('reviewPlanning.pick')
+  const person = state.value?.grants.find(g => g.personId === id)?.person ?? people.value.find(p => p.id === id)
+  return selectedNames[id] || (person ? personLabel(person) : state.value?.assignedReviewers?.find(a => a.personId === id)?.name || t('reviewPlanning.verifyName'))
+}
+const pending = computed(() => stages.value.some(step => !step.groups.length || (namedReviewer(step) && !namedReviewer(step)?.personId)))
+const liveStages = computed(() => {
+  const data = state.value
+  if (!data?.modes?.some(item => item.contentType === contentType.value && item.mode === 'governed')) return []
+  const live = data.workflows.find(item => item.key === 'governed-' + contentType.value)
+  return live?.steps.map(({ resolver_config: stage }) => {
+    const group = namedReviewer(stage)
+    const reviewer = group && data.assignedReviewers?.find(item => item.id === group.grantId && item.personId === group.personId)
+    return {
+      name: stage.name,
+      reviewer: group ? reviewer?.name : t('reviewPlanning.rules'),
+      note: !group ? '' : !reviewer?.active ? t('reviewPlanning.unavailable')
+        : !reviewer.linked ? t('reviewPlanning.notLinked') : '',
+    }
+  }) ?? []
+})
+const matchingStages = (plan: ReviewerPlan): ReviewStage[] => {
+  if (!plan.candidate || plan.endsAt || !namedRoles.some(role => role === plan.role)) return []
+  const nodeId = plan.nodeId || planUnits[plan.id]
+  return stages.value.filter(step => {
+    const [group] = step.groups
+    return step.groups.length === 1 && group?.kind === 'role' && group.role === plan.role &&
+      !(nodeId && group.nodeId && group.nodeId !== nodeId)
+  })
+}
+const useInStage = (plan: ReviewerPlan, step: ReviewStage): void => {
+  if (!plan.candidate || !matchingStages(plan).includes(step)) return
+  const { personId, name } = plan.candidate
+  selectedNames[personId] = name
+  const nodeId = plan.nodeId || planUnits[plan.id] || step.groups[0]?.nodeId
+  step.groups = [{ kind: 'designated', role: plan.role, personId, nodeId }]
+  choosing.value = null
+  showDraft()
+}
+const afterImport = async (plan: ReviewerPlan, nodeId: string): Promise<void> => {
+  planUnits[plan.id] = nodeId
+  await perform(async () => {
+    nodeSearch.value = ''
+    await refresh()
+    feedback.value = t('reviewPlanning.imported')
+  }, false)
+}
+const workflowPayload = (): { name: string; steps: ReviewStage[]; draftRevision: number } => ({
+  name: workflowName.value, steps: stages.value, draftRevision: editingRevision.value,
+})
+watch([workflowName, stages, contentType, editingRevision], () => {
+  checked.value = null
+  checkError.value = ''
+}, { deep: true, flush: 'sync' })
+const checkWorkflow = async (event: MouseEvent): Promise<void> => {
+  if (!(event.currentTarget as HTMLButtonElement).form?.reportValidity() || busy.value) return
+  checked.value = null
+  checkError.value = ''
+  const url = base() + '/workflows/' + contentType.value + '/check'
+  const data = JSON.stringify(workflowPayload())
+  await perform(async () => {
+    try {
+      const preview = await governancePost<WorkflowPreview>(url, JSON.parse(data), controller.signal)
+      if (data === JSON.stringify(workflowPayload()) && url === base() + '/workflows/' + contentType.value + '/check') checked.value = preview
+    } catch {
+      checkError.value = t('reviewPlanning.checkFailed')
+    }
+  }, false)
+}
+const activateWorkflow = (event: MouseEvent): void => {
+  const button = event.currentTarget as HTMLButtonElement
+  if (!needsUnit.value && button.form?.reportValidity()) void saveWorkflow(false)
+}
 const saveWorkflow = async (draftOnly: boolean): Promise<void> =>
   perform(async () => {
+    if (editingDefault.value || pending.value || (!draftOnly && (needsUnit.value || !checked.value))) return
     await governancePut(
       `${base()}/workflows/${contentType.value}`,
-      { name: workflowName.value, steps: stages.value, draftOnly, draftRevision: editingRevision.value },
+      { ...workflowPayload(), draftOnly, ...(draftOnly ? {} : { checkedDigest: checked.value?.digest }) },
       controller.signal,
     )
+    if (!draftOnly) {
+      workflowVersion.value++
+      if (workflowEditor.value) workflowEditor.value.open = false
+    }
     await refresh()
     selectWorkflow()
     feedback.value = t(draftOnly ? 'reviewPlanning.savedDraft' : 'reviewPlanning.published')
@@ -616,7 +823,25 @@ onMounted(async () => {
 onUnmounted(() => controller.abort())
 </script>
 <style scoped>
-.mode-row { border-top: 1px solid var(--ws-line); padding-top: 12px; }
+.draft-preview { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; border-inline-start: 3px solid #c7831a; padding: 14px 18px; background: #fffaeb; color: #854000; overflow-wrap: anywhere; }
+.draft-preview span { grid-column: 1; font-size: 14px; }
+.draft-preview button { grid-column: 2; grid-row: 1 / 3; }
+@media (max-width: 600px) {
+  .draft-preview button { grid-area: auto / 1; justify-self: start; }
+}
+.live-stages { padding: 14px 18px; border-inline-start: 3px solid #13835c; background: #f2faf7; border-radius: 0 10px 10px 0; color: #16573e; }
+.live-stages ol { margin: 8px 0 0; padding-inline-start: 22px; }
+.live-stages li { margin-block: 4px; overflow-wrap: anywhere; }
+.live-stages span { margin-inline-start: 12px; }
+.live-stages small { display: block; color: #854000; }
+.workflow-panel { margin-bottom: 0; }
+.active-review-modes .mode-row { display: grid; justify-items: start; align-content: space-between; }
+.draft-preview { border-radius: 0 10px 10px 0; }
+.draft-preview strong { font-size: 15px; }
+.assignment-person, .check-preview, .stage-strip { grid-column: 1 / -1; padding: 12px 16px; border-radius: 10px; background: var(--scholar-primary-light); overflow-wrap: anywhere; }
+.check-preview { background: #ecfdf3; color: #066647; }
+.assignment-person p { font-size: 14px; color: var(--ws-muted); }
+.assignment-person :deep(.person-results) { max-height: 290px; overflow: auto; }
 .mode-row p { color: var(--ws-muted); }
 .plan-row { display: grid; gap: 6px; border-inline-start: 3px solid var(--ws-line); padding: 8px 14px; margin-block: 10px; }
 .plan-row > span { color: var(--ws-muted); }

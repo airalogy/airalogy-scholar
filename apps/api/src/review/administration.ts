@@ -8,6 +8,7 @@ import { personAdmitted, activeAppointmentWhere } from '../directory/policy'
 import { ReviewerGrantSchema, GovernedWorkflowSchema } from './governance-schema'
 import { snapshotJson } from './rounds'
 import { enqueueInboxEvent } from './tasks'
+import { checkAssignments, publishAssignments } from './designated'
 import { eligibleGrantPeople } from './authorization'
 import { assertPermissionManager, permissionContext } from '../administrators/access'
 
@@ -121,19 +122,27 @@ export const saveGovernedWorkflow = async (
   input: Static<typeof GovernedWorkflowSchema>,
   draftOnly = false,
   expectedRevision?: number,
-): Promise<void> => {
+  checkOnly = false,
+  checkedDigest?: string,
+): Promise<{
+  digest: string
+  reviewers: { order: number; name: string; linked: boolean }[]
+} | null> => {
   const admin = await requireIdentityAdmin(fastify, slug, userId)
   // Every configured workflow retains a human final review. Author confirmation
   // cannot accidentally become the final publishing authority.
   const last = input.steps.at(-1)!
   if (
     !draftOnly &&
-    !last.groups.some((group) => group.kind === 'role' && group.role === 'library_final')
+    !last.groups.some(
+      (group) =>
+        (group.kind === 'role' || group.kind === 'designated') && group.role === 'library_final',
+    )
   )
     throw fastify.httpErrors.badRequest(
       'The final stage must include an explicitly granted library final reviewer',
     )
-  await fastify.prisma.$transaction(async (tx) => {
+  return fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'institution-identity', admin.institutionId)
     await assertPermissionManager(fastify, tx, admin.institutionId, userId)
     const draftKey = { institutionId: admin.institutionId, contentType }
@@ -142,6 +151,15 @@ export const saveGovernedWorkflow = async (
     })
     if ((expectedRevision ?? 0) !== (draft?.revision ?? 0))
       throw fastify.httpErrors.conflict('Draft changed; reload before saving or enabling')
+    const checked = await checkAssignments(
+      fastify,
+      tx,
+      admin,
+      contentType,
+      input,
+      draft?.revision ?? 0,
+      draftOnly,
+    )
     const ready = new Map<string, boolean>()
     const hasReviewer = async (role: string, nodeId: string | null): Promise<boolean> => {
       const key = role + ':' + (nodeId ?? '')
@@ -199,13 +217,18 @@ export const saveGovernedWorkflow = async (
       }
     for (const step of input.steps)
       for (const group of step.groups)
-        if (group.kind === 'role' && group.nodeId) {
+        if ((group.kind === 'role' || group.kind === 'designated') && group.nodeId) {
           const node = await tx.institution_org_nodes.findFirst({
             where: { id: group.nodeId, institutionId: admin.institutionId, is_active: true },
           })
           if (!node)
             throw fastify.httpErrors.badRequest('A workflow scope is outside this institution')
         }
+    if (checkOnly)
+      return {
+        digest: checked.digest,
+        reviewers: checked.assignments.map(({ order, name, linked }) => ({ order, name, linked })),
+      }
     if (draftOnly) {
       const definition = snapshotJson({ name: input.name, steps: input.steps })
       await tx.institution_workflow_drafts.upsert({
@@ -221,8 +244,16 @@ export const saveGovernedWorkflow = async (
           notes: contentType,
         },
       })
-      return
+      return null
     }
+    if (
+      (checkedDigest || checked.current.length || checked.assignments.length) &&
+      checkedDigest !== checked.digest
+    )
+      throw fastify.httpErrors.conflict(
+        'Check the current workflow and reviewer assignments before enabling',
+      )
+    await publishAssignments(tx, admin, contentType, input, checked)
     if (draft)
       await tx.institution_workflow_drafts.delete({
         where: { institutionId_contentType: draftKey },
@@ -262,6 +293,7 @@ export const saveGovernedWorkflow = async (
         notes: `Workflow ${workflow.id}; ${input.steps.length} stages. Existing review rounds are unchanged.`,
       },
     })
+    return null
   })
 }
 
@@ -289,6 +321,8 @@ export const reassignReviewTask = async (
       throw fastify.httpErrors.conflict('Task or material version is no longer current')
     if (!(await personAdmitted(tx, admin.institutionId, input.personId)))
       throw fastify.httpErrors.conflict('Assignee is not currently admitted')
+    if (task.kind === 'designated')
+      throw fastify.httpErrors.conflict('Change the named workflow reviewer and restart the round')
     if (task.kind === 'routing' || task.kind === 'relationship')
       throw fastify.httpErrors.conflict(
         'Correct the rule or responsible-person relationship and start a new round',

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { createApp, nextTick } from 'vue'
+import { createApp, h, nextTick, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import i18n, { setAppLocale } from '@/i18n'
+import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
+import { apiClient } from '@/api/client'
+import AdminPapers from '@/views/AdminPapers.vue'
 import AdminTheses from '@/views/AdminTheses.vue'
 import ThesisEditor from '@/views/ThesisEditor.vue'
 
@@ -58,6 +61,24 @@ const render = async (manager: boolean, manageable: Array<{ slug: string; role: 
   await settle()
   return { host, stop: () => { app.unmount(); host.remove() } }
 }
+const settings = async (): Promise<{ host: HTMLElement; stop: () => void }> => {
+  setAppLocale('zh-CN')
+  vi.clearAllMocks()
+  mocks.workflow.mockResolvedValue(fallback)
+  const host = document.createElement('div')
+  const contentType = ref<'degree_thesis' | 'paper'>('degree_thesis')
+  const app = createApp({
+    render: () => h(DefaultReviewWorkflowPanel, {
+      slug: 'example-university', settings: true, contentType: contentType.value,
+      onSelect: (next: 'degree_thesis' | 'paper'): void => { contentType.value = next },
+    }),
+  }).use(i18n).component('router-link', { template: '<a><slot /></a>' })
+  document.body.append(host)
+  app.mount(host)
+  await settle()
+  return { host, stop: () => { app.unmount(); host.remove() } }
+}
+
 it('previews metadata only, full text and internal access without carrying PDF grants to another audience', async () => {
   setAppLocale('zh-CN')
   mocks.thesis.mockResolvedValue({
@@ -101,6 +122,9 @@ it('separates imported records from review decisions and links to the protected 
     expect(host.querySelector('.institution-bar, .review-panel')).toBeNull()
     expect(mocks.queue.mock.calls[0][0]).not.toHaveProperty('institution_id')
     expect(mocks.workflow).toHaveBeenCalledWith('example-university', 'degree_thesis')
+    expect(host.querySelector('.workflow-panel h2')?.textContent).toBe('学位论文审核流程')
+    expect(host.querySelector('.workflow-panel :is(select, input, .edit-btn, form)')).toBeNull()
+    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review&content=degree_thesis')
     host.querySelectorAll<HTMLButtonElement>('.queue-switch button')[1]!.click()
     await settle()
     expect(mocks.queue.mock.calls[1][0]).not.toHaveProperty('institution_id')
@@ -142,11 +166,37 @@ it('keeps imported records out of the ordinary reviewer queue even with a direct
   } finally { stop() }
 })
 
+it('keeps the ordinary paper queue read-only and links only to paper workflow settings', async () => {
+  setAppLocale('zh-CN')
+  vi.clearAllMocks()
+  mocks.profile.mockResolvedValue({ platform_role: 'platform_admin', manageable_institutions: [] })
+  mocks.workflow.mockResolvedValue(fallback)
+  const get = vi.spyOn(apiClient, 'get')
+    .mockResolvedValueOnce({ status: 200, headers: new Headers(), data: { data: { mode: 'simple', pending: 0 } } })
+    .mockResolvedValueOnce({ status: 200, headers: new Headers(), data: { items: [], total: 0, statusTotals: {} } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: AdminPapers }],
+  })
+  await router.push('/admin/papers')
+  const host = document.createElement('div')
+  const app = createApp(AdminPapers).use(i18n).use(router)
+  for (const tag of ['a-modal', 'a-input', 'a-pagination', 'a-textarea']) app.component(tag, { render: () => null })
+  try {
+    app.mount(host)
+    await settle()
+    expect(mocks.workflow).toHaveBeenCalledExactlyOnceWith('example-university', 'paper')
+    expect(host.querySelector('.workflow-panel h2')?.textContent).toBe('普通论文审核流程')
+    expect(host.querySelector('.workflow-panel :is(select, input, form, .edit-btn)')).toBeNull()
+    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review&content=paper')
+  } finally {
+    app.unmount()
+    get.mockRestore()
+  }
+})
+
 it('shows the system fallback until a manager configures the site and the server confirms activation', async () => {
-  const { host, stop } = await render(false, [
-    { slug: 'another', role: 'owner' },
-    { slug: 'example-university', role: 'admin' },
-  ])
+  const { host, stop } = await settings()
   try {
     const panel = host.querySelector<HTMLElement>('.workflow-panel')!
     expect(panel.textContent).toContain('系统默认')
@@ -174,7 +224,7 @@ it('shows the system fallback until a manager configures the site and the server
 
 it('cancels edits without mutating the saved steps, retains failed edits and preserves narrow roles', async () => {
   mocks.workflow.mockResolvedValueOnce(active)
-  const { host, stop } = await render(true)
+  const { host, stop } = await settings()
   try {
     const panel = host.querySelector<HTMLElement>('.workflow-panel')!
     const click = async (selector: string): Promise<void> => {
@@ -209,14 +259,14 @@ it('cancels edits without mutating the saved steps, retains failed edits and pre
     await click('.primary-btn')
     expect(panel.textContent).not.toContain('已生效')
     expect(panel.textContent).toContain('不是当前默认流程')
-    expect(panel.querySelector('a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review')
+    expect(panel.querySelector('a')).toBeNull()
     expect(panel.querySelector('form, .edit-btn')).toBeNull()
   } finally { stop() }
 })
 
 it('does not offer a fake default on load failure or accept a late response for the other material', async () => {
   mocks.workflow.mockRejectedValueOnce(new Error('offline'))
-  const { host, stop } = await render(true)
+  const { host, stop } = await settings()
   try {
     const panel = host.querySelector<HTMLElement>('.workflow-panel')!
     expect(panel.querySelector('.edit-btn, input')).toBeNull()

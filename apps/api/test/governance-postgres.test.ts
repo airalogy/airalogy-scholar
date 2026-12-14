@@ -3388,6 +3388,229 @@ describe(
         false,
       )
     })
+    test('a checked staff record imports one appointment without a login, general grant or directory writer', async (t) => {
+      const f = await fixture(t)
+      const institutionId = f.institution.id
+      const prefix = f.base + '/review-governance'
+      const plan = await f.post(prefix + '/plans', {
+        internalId: '0105',
+        role: 'department',
+        notes: 'Staff appointment',
+        endsAt: null,
+      })
+      const url = prefix + '/plans/' + plan.json().data.id + '/record'
+      const record = {
+        format: 'scholar-reviewer-1',
+        name: 'Example Reviewer',
+        internalId: '0105',
+        unitCode: 'UNIT',
+        unitName: 'Records',
+        position: 'Officer',
+        status: 'active',
+        observedAt: new Date().toISOString(),
+      }
+      assert.equal((await f.post(url, { record }, f.member.id)).statusCode, 403)
+      assert.equal((await f.post(url, { record })).statusCode, 409)
+      await prisma.institution_directory_writers.deleteMany({ where: { institutionId } })
+      await prisma.institution_directory_sources.deleteMany({ where: { institutionId } })
+      assert.equal(
+        (await f.post(url, { record: { ...record, internalId: '105' } })).statusCode,
+        409,
+      )
+      const preview = await f.post(url, { record })
+      assert.equal(preview.statusCode, 200, preview.body)
+      const confirm = preview.json().data.digest
+      assert.equal(
+        (await f.post(url, { record: { ...record, name: 'Changed' }, confirm })).statusCode,
+        409,
+      )
+      assert.equal(await prisma.institution_people.count({ where: { institutionId } }), 0)
+      const result = await f.post(url, { record, confirm })
+      assert.equal(result.statusCode, 200, result.body)
+      const person = await prisma.institution_people.findFirstOrThrow({
+        where: { institutionId },
+        include: { appointments: true, reviewer_grants: true },
+      })
+      assert.equal(person.appointments.length, 1)
+      assert.equal(person.userId, null)
+      assert.equal(person.reviewer_grants.length, 0)
+      assert.equal((await f.post(url, { record, confirm })).statusCode, 409)
+      assert.equal(
+        await prisma.institution_directory_writers.count({ where: { institutionId } }),
+        0,
+      )
+    })
+
+    test('named thesis stages isolate authority, reject stale checks, handle return and block replaced reviewers', async (t) => {
+      const f = await fixture(t)
+      const institutionId = f.institution.id
+      await f.sync([
+        personRow('FIRST'),
+        personRow('FINAL'),
+        personRow('NEXT'),
+        { kind: 'unit', externalId: 'u', name: 'Records', active: true },
+        { kind: 'position', externalId: 'p', name: 'Officer', unitExternalId: 'u', active: true },
+        {
+          kind: 'appointment',
+          externalId: 'a',
+          personExternalId: 'FIRST',
+          positionExternalId: 'p',
+          status: 'active',
+          startsAt: null,
+          endsAt: null,
+        },
+      ])
+      const [first, final, next] = await Promise.all(
+        ['FIRST', 'FINAL', 'NEXT'].map((internalId) =>
+          prisma.institution_people.findFirstOrThrow({ where: { institutionId, internalId } }),
+        ),
+      )
+      const unit = await prisma.institution_org_nodes.findFirstOrThrow({ where: { institutionId } })
+      const url = f.base + '/review-governance/workflows/degree_thesis'
+      const body = {
+        name: 'Thesis only',
+        steps: [
+          {
+            name: 'Unit review',
+            groups: [
+              { kind: 'designated', role: 'department', personId: first.id, nodeId: unit.id },
+            ],
+            deadlineHours: 24,
+          },
+          {
+            name: 'Final review',
+            groups: [{ kind: 'designated', role: 'library_final', personId: final.id }],
+            deadlineHours: 24,
+          },
+        ],
+      }
+      const enable = (payload: object) =>
+        f.app.inject({
+          method: 'PUT',
+          url,
+          headers: { authorization: 'Bearer ' + f.token(f.owner.id) },
+          payload,
+        })
+      const check = async () => {
+        const res = await f.post(url + '/check', body)
+        assert.equal(res.statusCode, 200, res.body)
+        return res.json().data.digest as string
+      }
+      assert.equal((await enable(body)).statusCode, 409)
+      const checkedDigest = await check()
+      assert.equal((await enable({ ...body, name: 'Changed', checkedDigest })).statusCode, 409)
+      assert.equal(await prisma.institution_reviewer_grants.count({ where: { institutionId } }), 0)
+      const live = await enable({ ...body, checkedDigest })
+      assert.equal(live.statusCode, 200, live.body)
+      assert.deepEqual(await eligibleGrantPeople(prisma, institutionId, 'department', unit.id), [])
+      assert.deepEqual(await eligibleGrantPeople(prisma, institutionId, 'library_final', null), [])
+      assert.equal(await reviewMode(prisma, institutionId, 'paper'), 'simple')
+      const newThesis = async () => {
+        const thesisId = randomUUID()
+        const review = await prisma.content_review_cases.create({
+          data: {
+            institutionId: f.institution.id,
+            content_type: 'degree_thesis',
+            subjectId: thesisId,
+            submittedBy: f.owner.id,
+          },
+        })
+        await prisma.degree_theses.create({
+          data: {
+            id: thesisId,
+            institutionId: f.institution.id,
+            submittedBy: f.owner.id,
+            reviewCaseId: review.id,
+            record_code: `EXAMPLE-TH-${randomUUID()}`,
+          },
+        })
+        const version = await prisma.degree_thesis_versions.create({
+          data: {
+            thesisId,
+            version_number: 1,
+            title: 'Original thesis',
+            author_name: 'Example',
+            training_unit: 'Example Unit',
+            major: 'Example Subject',
+            degree_category: 'doctoral',
+            award_year: 2026,
+            createdBy: f.owner.id,
+          },
+        })
+        await prisma.degree_theses.update({
+          where: { id: thesisId },
+          data: { currentVersionId: version.id },
+        })
+        await prisma.$transaction((tx) =>
+          submitReviewCase(f.app, tx, {
+            caseId: review.id,
+            actorId: f.owner.id,
+            versionId: version.id,
+          }),
+        )
+        return { review, version }
+      }
+      let { review, version } = await newThesis()
+      const a = await f.user('unit')
+      const b = await f.user('librarian')
+      await prisma.institution_people.update({ where: { id: first.id }, data: { userId: a.id } })
+      await prisma.institution_people.update({ where: { id: final.id }, data: { userId: b.id } })
+      const current = () =>
+        prisma.content_review_tasks.findFirstOrThrow({
+          where: { step: { caseId: review.id, status: 'pending' }, status: 'pending' },
+        })
+      const decide = async (userId: string, decision = 'approve') =>
+        f.post(
+          '/v1/reviews/tasks/' + (await current()).id + '/decision',
+          { versionId: version.id, decision, notes: 'Review' },
+          userId,
+        )
+      assert.equal((await current()).assignedPersonId, first.id)
+      assert.equal((await decide(b.id)).statusCode, 403)
+      const returned = await decide(a.id, 'request_changes')
+      assert.equal(returned.statusCode, 200, returned.body)
+      await prisma.$transaction((tx) =>
+        submitReviewCase(f.app, tx, {
+          caseId: review.id,
+          actorId: f.owner.id,
+          versionId: version.id,
+        }),
+      )
+      const ok = await decide(a.id)
+      assert.equal(ok.statusCode, 200, ok.body)
+      assert.equal((await current()).assignedPersonId, final.id)
+      assert.equal((await decide(a.id)).statusCode, 403)
+      body.steps[1]!.groups[0]!.personId = next.id
+      const changed = await enable({ ...body, checkedDigest: await check() })
+      assert.equal(changed.statusCode, 200, changed.body)
+      assert.equal((await decide(b.id)).statusCode, 403)
+      assert.equal((await current()).assignedPersonId, final.id)
+      const c = await f.user('replacement')
+      await prisma.institution_people.update({ where: { id: next.id }, data: { userId: c.id } })
+      assert.equal((await decide(c.id)).statusCode, 403)
+      const fresh = await newThesis()
+      review = fresh.review
+      version = fresh.version
+      assert.equal((await current()).assignedPersonId, first.id)
+      assert.equal((await decide(c.id)).statusCode, 403)
+      assert.equal((await decide(a.id)).statusCode, 200)
+      assert.equal((await current()).assignedPersonId, next.id)
+      assert.equal((await decide(b.id)).statusCode, 403)
+      const done = await decide(c.id)
+      assert.equal(done.statusCode, 200, done.body)
+      assert.equal(
+        (await prisma.degree_theses.findUniqueOrThrow({ where: { id: version.thesisId } }))
+          .publishedVersionId,
+        version.id,
+      )
+      body.steps[1]!.groups[0]!.personId = first.id
+      assert.equal((await f.post(url + '/check', body)).statusCode, 409)
+      body.steps[1]!.groups[0]!.personId = next.id
+      body.steps[0]!.groups[0]!.personId = final.id
+      assert.equal((await f.post(url + '/check', body)).statusCode, 409)
+      assert.equal((await f.post(url + '/check', body, c.id)).statusCode, 403)
+    })
+
     test('plans wait for verified identity, explicit authorization and independent workflow publication', async (t) => {
       const f = await fixture(t)
       const prefix = f.base + '/review-governance'

@@ -173,6 +173,7 @@ import {
 } from '@/api/institutions'
 import { getLab } from '@/api/labs'
 import { getScholar } from '@/api/scholars'
+import { useFullText } from '@/composables/useFullText'
 import { useAuth } from '@/composables/useAuth'
 import { PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
@@ -328,12 +329,14 @@ const paperByline = (paper: PaperResponse): string[] => [
   hasPublishYear(paper.publish_year) ? String(paper.publish_year) : '',
 ].filter(Boolean)
 
+const fullTextFor = useFullText()
 const paperDetails = (paper: PaperResponse): string[] => [
   paper.paper_type != null ? getPaperTypeLabel(paper.paper_type) : '',
   showPaperSourceBadges.value ? paper.institutionName || '' : '',
   showPaperSourceBadges.value ? paper.labName || '' : '',
   paper.citation_count != null ? t('papersPage.citationCount', { count: paper.citation_count }) : '',
   paper.reviewedAt ? t('common.review.reviewedAt', { date: formatDate(paper.reviewedAt) }) : '',
+  fullTextFor(paper).label,
 ].filter(Boolean)
 
 const canReset = computed(() => Boolean(queryText.value.trim() || filterCount.value ||
@@ -493,15 +496,11 @@ const setBookmark = (paperId: string, saved: boolean): void => {
   else bookmarkSet.value.delete(paperId)
 }
 
-watch(token, (nextToken, previousToken) => {
-  if (!nextToken) {
-    bookmarkSet.value = new Set()
-    return
-  }
-
-  if (!previousToken) {
-    void loadPapers()
-  }
+watch(token, () => {
+  bookmarkSet.value = new Set()
+  papers.value = []
+  total.value = 0
+  void loadPapers()
 })
 
 watch(

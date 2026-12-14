@@ -34,13 +34,15 @@ export interface ReviewApplication {
   rounds: Array<{ id: string; versionId: string; number: number; status: string; executionStatus: string; material: Record<string, unknown>; stages: Array<{ name: string; status: string; tasks: Array<{ id: string; status: string; exception: string | null }> }> }>
 }
 export interface ReviewGrant {
+  workflowScope?: string | null
   startsAt?: string
   id: string; personId: string; role: string; nodeId: string | null; endsAt: string | null; revokedAt: string | null
   person: { name: string; displayName?: string | null; userId: string | null; is_active: boolean }
 }
-export interface ReviewGroup { kind: 'role' | 'authors' | 'departments' | 'supervisors' | 'responsible'; role?: string; nodeId?: string }
+export interface ReviewGroup { personId?: string; grantId?: string; kind: 'designated' | 'role' | 'authors' | 'departments' | 'supervisors' | 'responsible'; role?: string; nodeId?: string }
 export interface ReviewStage { name: string; groups: ReviewGroup[]; deadlineHours: number; ccPersonIds?: string[] }
 export interface ReviewAdminState {
+  assignedReviewers?: Array<{ id: string; personId: string; name: string; linked: boolean; active: boolean }>
   plans?: ReviewerPlan[]
   drafts?: Array<{ contentType: string; revision: number; definition: { name: string; steps: ReviewStage[] } }>
   modes?: Array<{ contentType: 'paper' | 'degree_thesis'; mode: 'simple' | 'bound' | 'governed'; pending: number }>

@@ -10,9 +10,9 @@
       </nav>
       <header class="ws-header">
         <div>
-          <h1>{{ t(access === 'monitor' && tab==='people' ? 'roster.adminTitle' : access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
+          <h1>{{ t(access === 'monitor' && tab==='review' ? 'degreeTheses.workflowTitle' : access === 'monitor' && tab==='people' ? 'roster.adminTitle' : access === 'monitor' ? 'connectors.title' : 'governance.title') }}</h1>
           <p>
-            {{ t(access === 'monitor' && tab==='people' ? 'roster.adminHint' : access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
+            {{ t(access === 'monitor' && tab==='review' ? 'degreeTheses.workflowSubtitle' : access === 'monitor' && tab==='people' ? 'roster.adminHint' : access === 'monitor' ? 'workspace.connectionsHint' : 'workspace.governanceHint') }}
           </p>
         </div>
         <a class="ws-tool" :href="handbook" target="_blank" rel="noopener"
@@ -41,18 +41,22 @@
             v-slot="{ href, navigate }"
           >
             <a :href="href" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate"
-              ><component :is="item.icon" aria-hidden="true" />{{ t(item.label) }}</a
+              ><component :is="item.icon" aria-hidden="true" />{{ t(access === 'monitor' && item.key === 'review' ? 'degreeTheses.workflowTitle' : item.label) }}</a
             >
           </router-link>
         </nav>
-        <component :is="activePanel" :key="slug" :slug="slug" v-bind="tab==='people' ? {canCorrect:access==='manage'} : tab==='claims'?{admin:true}:tab==='integrations'?{canManage:access==='manage'}:tab==='directory'?{initialRun:typeof route.query.run==='string'?route.query.run:undefined}:{}" />
+        <DefaultReviewWorkflowPanel v-if="tab === 'review' && access === 'monitor'" settings
+          :slug="slug" :content-type="reviewType" @select="selectType" />
+        <ReviewGovernancePanel v-else-if="tab === 'review'" :key="slug" :slug="slug"
+          :content-type="reviewType" @select="selectType" />
+        <component v-else :is="activePanel" :key="slug" :slug="slug" v-bind="tab==='people' ? {canCorrect:access==='manage'} : tab==='claims'?{admin:true}:tab==='integrations'?{canManage:access==='manage'}:tab==='directory'?{initialRun:typeof route.query.run==='string'?route.query.run:undefined}:{}" />
       </template>
     </div>
   </div>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   IconBook,
@@ -66,6 +70,8 @@ import {
 import DirectorySyncPanel from '@/components/DirectorySyncPanel.vue'
 import RosterPanel from '@/components/RosterPanel.vue'
 import OutputClaimsPanel from '@/components/OutputClaimsPanel.vue'
+import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
+import type { ReviewWorkflowContentType } from '@/api/institutions'
 import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
 import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
 import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
@@ -77,6 +83,13 @@ import '@/theme/review-workspace.css'
 
 const { t, locale } = useI18n()
 const route = useRoute()
+const router = useRouter()
+const reviewType = computed<ReviewWorkflowContentType>(() =>
+  route.query.content === 'degree_thesis' ? 'degree_thesis' : 'paper',
+)
+const selectType = (content: ReviewWorkflowContentType): void => {
+  void router.replace({ path: route.path, query: { tab: 'review', content } })
+}
 const slug = computed(() => String(route.params.slug))
 const handbook = computed(
   () =>
@@ -106,7 +119,7 @@ const tabs = [
   },
 ] as const
 const access = ref<GovernanceAccess>('none')
-const allowedTabs=computed(()=>access.value==='manage'?tabs:tabs.filter(i=>i.key==='integrations'||i.key==='people'))
+const allowedTabs=computed(()=>access.value==='manage'?tabs:tabs.filter(i=>i.key==='integrations'||i.key==='people'||i.key==='review'))
 const tabNav = ref<HTMLElement | null>(null)
 const checking = ref(true)
 const failed = ref(false)
@@ -131,7 +144,7 @@ const checkAccess = async (): Promise<void> => {
 watch(slug, checkAccess, { immediate: true })
 const tab = computed(() =>
   access.value === 'monitor'
-    ? (route.query.tab==='people'?'people':'integrations')
+    ? (route.query.tab === 'people' || route.query.tab === 'review' ? route.query.tab : 'integrations')
     : (tabs.find((item) => item.key === route.query.tab)?.key ?? 'directory'),
 )
 watch(

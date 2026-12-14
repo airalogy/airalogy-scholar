@@ -686,6 +686,7 @@ model institution_reviewer_plans {
 }
 
 model institution_reviewer_grants {
+  workflowScope  String?            @map("workflow_scope") @db.VarChar(32)
   appointmentIds String[]           @default([]) @db.Uuid
   id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   institutionId  String             @db.Uuid

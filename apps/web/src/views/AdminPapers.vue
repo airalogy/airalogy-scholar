@@ -9,8 +9,9 @@
         </div>
       </div>
 
+      <DefaultReviewWorkflowPanel v-if="canConfigureWorkflow && site.slug.value" :slug="site.slug.value" content-type="paper" />
       <section v-if="overview" class="active-review-summary scholar-form">
-        <h2>{{ t('delegate.activeMode') }} · {{ t('delegate.' + overview.mode) }}</h2>
+        <h2 v-if="!canConfigureWorkflow">{{ t('delegate.activeMode') }} · {{ t('delegate.' + overview.mode) }}</h2>
         <p>{{ t('governance.paper') }} · {{ t('delegate.pending',{count:overview.pending}) }}</p>
         <router-link v-if="overview.mode==='governed'" to="/reviews">{{ t('governance.tasks') }}</router-link>
         <button v-else type="button" @click="openPending">{{ t('delegate.queue') }}</button>
@@ -172,6 +173,9 @@
 
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
+import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
+import { getMyProfile } from '@/api/users'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { useRoute } from 'vue-router'
 import { apiClient } from '@/api/client'
 import '@/theme/native-forms.css'
@@ -202,6 +206,16 @@ const pageSize = 10
 const query = ref('')
 const route = useRoute()
 const overview = ref<{mode:'simple'|'bound'|'governed';pending:number}|null>(null)
+const site = useSiteInstitution()
+const canConfigureWorkflow = ref(false)
+const loadManagerAccess = async (): Promise<void> => {
+  try {
+    canConfigureWorkflow.value = site.canManage(await getMyProfile(false))
+  } catch {
+    canConfigureWorkflow.value = false
+  }
+}
+void loadManagerAccess()
 const life = new AbortController()
 onUnmounted(()=>life.abort())
 const reloadMode = async ():Promise<void> => {

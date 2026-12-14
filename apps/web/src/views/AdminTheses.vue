@@ -8,6 +8,8 @@
       <router-link to="/admin" class="secondary-btn">{{ $t('degreeTheses.backToAdmin') }}</router-link>
     </header>
 
+    <DefaultReviewWorkflowPanel v-if="canConfigureWorkflow && site.slug.value"
+      :slug="site.slug.value" content-type="degree_thesis" />
     <nav v-if="canConfigureWorkflow" class="queue-switch" :aria-label="$t('degreeTheses.adminTitle')">
       <button v-for="kind in queueKinds" :key="kind" type="button" :aria-pressed="queueKind === kind"
         :disabled="reviewing" @click="switchQueue(kind)">
@@ -68,13 +70,13 @@
             <div><dt>{{ $t('degreeTheses.majorLabel') }}</dt><dd>{{ selectedThesis.current_version.major }}</dd></div>
             <div><dt>{{ $t('degreeTheses.awardYearLabel') }}</dt><dd>{{ selectedThesis.current_version.award_year }}</dd></div>
             <div><dt>{{ $t('recordState.proposal') }}</dt><dd>{{ $t('degreeTheses.visibility.' + selectedThesis.current_version.visibility) }}</dd></div>
-            <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="selectedThesis.current_version" /></dd></div>
+            <div><dt>{{ $t('fullText.audience') }}</dt><dd><ThesisFileScope :version="selectedThesis.current_version" /></dd></div>
           </dl>
           <div v-if="!imported" class="access-preview">
             <strong>{{ $t('intake.previewTitle') }}</strong>
             <span>{{ readerPreview }}</span>
             <span v-if="selectedThesis.current_version.confidentiality_until">{{ $t('intake.confidentialPreview', { date: selectedThesis.current_version.confidentiality_until }) }}</span>
-            <span v-if="selectedThesis.current_version.fulltext_visibility !== 'restricted' && selectedThesis.current_version.fulltext_embargo_until">{{ $t('intake.embargoPreview', { date: selectedThesis.current_version.fulltext_embargo_until }) }}</span>
+            <span v-if="selectedThesis.current_version.has_file && selectedThesis.current_version.fulltext_visibility !== 'restricted' && upcomingRelease(selectedThesis.current_version)">{{ $t('intake.embargoPreview', { date: selectedThesis.current_version.fulltext_embargo_until }) }}</span>
           </div>
           <p class="review-abstract">{{ selectedThesis.current_version.abstract || $t(imported ? 'degreeTheses.pendingAbstract' : 'common.noAbstract') }}</p>
           <div v-if="imported" class="import-origin">
@@ -106,19 +108,13 @@
       </section>
     </div>
 
-    <DefaultReviewWorkflowPanel
-      v-if="canConfigureWorkflow && site.slug.value"
-      :key="site.slug.value"
-      :slug="site.slug.value"
-      :can-manage-governance="canManageGovernance"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import DefaultReviewWorkflowPanel from '@/components/DefaultReviewWorkflowPanel.vue'
-import { governanceAccess } from '@/utils/governanceAccess'
 import RecordStateFacts from '@/components/RecordStateFacts.vue'
+import { upcomingRelease } from '@/composables/useFullText'
 import ThesisFileScope from '@/components/ThesisFileScope.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -137,7 +133,6 @@ const route = useRoute()
 const router = useRouter()
 const site = useSiteInstitution()
 const canConfigureWorkflow = ref(false)
-const canManageGovernance = ref(false)
 const queue = ref<DegreeThesis[]>([])
 const queueKinds = ['pending', 'imported'] as const
 type QueueKind = typeof queueKinds[number]
@@ -259,9 +254,6 @@ onMounted(async () => {
   try {
     const profile = await getMyProfile()
     canConfigureWorkflow.value = site.canManage(profile)
-    canManageGovernance.value = governanceAccess(
-      profile.platform_role === 'platform_admin', site.match(profile.institution_memberships)?.role,
-    ) === 'manage'
     queueKind.value = requestedQueue()
     await loadQueue()
   } catch {

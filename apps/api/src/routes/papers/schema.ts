@@ -77,6 +77,7 @@ export const PaperResponseSchema = Type.Object({
   keywords: Type.Array(Type.String()),
   authors: Type.Array(AuthorSchema),
   boundMembers: Type.Array(PaperBoundMemberSchema),
+  has_file: Type.Boolean(),
   oss_file_id: Type.Union([Type.String(), Type.Null()]),
   preview_url: Type.Union([Type.String(), Type.Null()]),
   download_url: Type.Union([Type.String(), Type.Null()]),

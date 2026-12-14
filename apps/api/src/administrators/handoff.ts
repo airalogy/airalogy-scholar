@@ -76,12 +76,14 @@ export const handoffSnapshot = async (
       OR: [
         { personId: fromPerson.id },
         { assignedPersonId: fromPerson.id },
-        ...grants.map((grant) => ({
-          kind: 'role',
-          role: grant.role,
-          nodeId: grant.nodeId,
-          assignedPersonId: null,
-        })),
+        ...grants
+          .filter((grant) => !grant.workflowScope)
+          .map((grant) => ({
+            kind: 'role',
+            role: grant.role,
+            nodeId: grant.nodeId,
+            assignedPersonId: null,
+          })),
       ],
     },
     select: { id: true, kind: true, status: true, step: { select: { caseId: true } } },

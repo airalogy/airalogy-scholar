@@ -9,6 +9,7 @@ import { archiveLegacyPaperReviews } from '../../review/closing'
 import { lockMutationScope } from '../../utils/advisory-lock'
 import {
   assertCanReviewPaperClaim,
+  reviewScopeCoversClaim,
   getInstitutionAccessById,
   getReviewScope,
   getUserPlatformRole,
@@ -397,6 +398,7 @@ const buildFormattedPaper = (
   institutionMap: Map<string, { name: string | null }>,
   labMap: Map<string, { name: string | null }>,
   ossFileMap: Map<string, { id: string }>,
+  hideFile: boolean,
 ): FormattedPaper => {
   const uploaderId = resolvedSubmission?.userId ?? claim?.submittedBy ?? ''
   const institutionId = claim?.institutionId ?? resolvedSubmission?.institutionId ?? null
@@ -405,7 +407,7 @@ const buildFormattedPaper = (
     ? (ossFileMap.get(resolvedSubmission.oss_file_id) ?? null)
     : null
   const fileUrls =
-    ossFile && viewerUserId
+    ossFile && !hideFile && viewerUserId
       ? buildProtectedFileAccessUrls(fastify, {
           fileId: ossFile.id,
           userId: viewerUserId,
@@ -438,7 +440,8 @@ const buildFormattedPaper = (
       }
     }),
     boundMembers,
-    oss_file_id: resolvedSubmission?.oss_file_id ?? null,
+    has_file: Boolean(ossFile),
+    oss_file_id: hideFile ? null : (ossFile?.id ?? null),
     preview_url: fileUrls?.previewUrl ?? null,
     download_url: fileUrls?.downloadUrl ?? null,
     file_url: fileUrls?.previewUrl ?? null,
@@ -520,7 +523,19 @@ export async function formatPapers(
     ),
   ]
 
-  const [ossFiles, paperAuthors, users, institutions, labs] = await Promise.all([
+  // A published record may have a restricted file. Submitters retain access;
+  // only standing review permissions apply after the workflow has finished.
+  const restrictedFiles = items.map(({ claim }, i) =>
+    claim?.review_status === 'approved' &&
+    claim.fullTextRestricted &&
+    resolvedSubmissions[i]?.oss_file_id &&
+    claim.submittedBy !== viewerUserId &&
+    resolvedSubmissions[i]?.userId !== viewerUserId
+      ? claim
+      : null,
+  )
+  const [reviewScope, ossFiles, paperAuthors, users, institutions, labs] = await Promise.all([
+    viewerUserId && restrictedFiles.some(Boolean) ? getReviewScope(fastify, viewerUserId) : null,
     ossFileIds.length > 0
       ? fastify.prisma.oss_files.findMany({
           where: { id: { in: ossFileIds } },
@@ -623,6 +638,10 @@ export async function formatPapers(
       institutionMap,
       labMap,
       ossFileMap,
+      Boolean(
+        restrictedFiles[index] &&
+        !(reviewScope && reviewScopeCoversClaim(reviewScope, restrictedFiles[index])),
+      ),
     ),
   )
 }

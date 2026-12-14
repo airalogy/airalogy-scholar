@@ -13,6 +13,10 @@ import DirectorySyncPanel from '@/components/DirectorySyncPanel.vue'
 import ReviewGovernancePanel from '@/components/ReviewGovernancePanel.vue'
 import * as identity from '@/api/identity'
 
+vi.mock('@/api/institutions', () => ({
+  getReviewWorkflow: async () => ({ status: 'simple', workflow: null, effective_name: null, has_unit_workflow: false }),
+  saveReviewWorkflow: vi.fn(),
+}))
 vi.mock('@/api/governance', async original => ({ ...await original<typeof import('@/api/governance')>(), loadReviewTask: vi.fn(), loadReviewTasks: vi.fn(), loadReviewApplications: vi.fn(), loadDirectory: vi.fn(), loadReviewAdmin: vi.fn(), governancePost: vi.fn(), governancePut: vi.fn() }))
 vi.mock('@/api/identity', async original => ({ ...await original<typeof import('@/api/identity')>(), listIdentityPeople: vi.fn() }))
 vi.mock('@/components/IdentityPersonPicker.vue', () => ({ default: { template: '<div />' } }))
@@ -165,7 +169,13 @@ it('review administration shows preprovisioned reviewers, saves the three-stage 
   await mount(ReviewGovernancePanel, { slug: 'example' })
   expect(document.body.textContent).toContain('Not yet signed in')
   expect(document.querySelectorAll('fieldset')).toHaveLength(3)
-  button('Use for future submissions').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle()
+  expect(button('Activate for future submissions').disabled).toBe(true)
+  vi.mocked(governance.governancePost).mockResolvedValueOnce({ digest: 'checked', reviewers: [] })
+  button('Check workflow').click()
+  await settle()
+  button('Activate for future submissions').click()
+  await settle()
+  expect(vi.mocked(governance.governancePut).mock.calls[0]?.[1]).toMatchObject({ draftOnly: false })
   expect(governance.governancePut).toHaveBeenCalledWith('/v1/institutions/example/review-governance/workflows/paper', expect.objectContaining({ steps: expect.arrayContaining([expect.objectContaining({ groups: [{ kind: 'authors' }, { kind: 'departments' }] })]) }), expect.any(AbortSignal))
   button('More').click(); await settle()
   expect(governance.loadReviewAdmin).toHaveBeenLastCalledWith('example', expect.any(AbortSignal), 100, '')
@@ -203,6 +213,85 @@ it('keeps an unmatched ID out of grants and saves a draft without enabling the w
   expect(governance.governancePost).toHaveBeenCalledWith('/v1/institutions/example/review-governance/plans',expect.objectContaining({internalId:'0008'}),expect.any(AbortSignal))
   button('Save draft only').click();await settle()
   expect(governance.governancePut).toHaveBeenCalledWith('/v1/institutions/example/review-governance/workflows/paper',expect.objectContaining({name:'Saved pilot',draftOnly:true,draftRevision:3}),expect.any(AbortSignal))
+})
+
+it('resumes only the selected thesis draft and blocks activation without a unit', async () => {
+  const steps: governance.ReviewStage[] = [
+    { name: 'Department check', groups: [{ kind: 'role', role: 'department' }], deadlineHours: 168 },
+    { name: 'Final check', groups: [{ kind: 'role', role: 'library_final' }], deadlineHours: 168 },
+  ]
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue({
+    nextOffset: null, grants: [], workflows: [], nodes: [], tasks: [], notifications: [], executionFailures: [],
+    drafts: [
+      { contentType: 'degree_thesis', revision: 2, definition: { name: 'Thesis pilot', steps } },
+      { contentType: 'paper', revision: 9, definition: { name: 'Other pilot', steps: [steps[1]!] } },
+    ],
+  })
+  await mount(ReviewGovernancePanel, { slug: 'example', contentType: 'degree_thesis' })
+  const draft = document.querySelector('.draft-preview')!
+  expect(draft.textContent).toContain('Not active')
+  expect(draft.textContent).toContain('Department check → Final check')
+  expect(document.querySelector('.workflow-panel')?.textContent).not.toContain('Department check')
+  button('Continue editing draft').click()
+  await settle()
+  const form = button('Save draft only').closest('form')!
+  expect(form.closest('details')!.open).toBe(true)
+  expect(form.querySelector<HTMLButtonElement>('.ws-primary')!.disabled).toBe(true)
+  form.querySelector<HTMLButtonElement>('.ws-primary')!.click()
+  await settle()
+  expect(governance.governancePut).not.toHaveBeenCalled()
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await settle()
+  expect(governance.governancePut).toHaveBeenCalledTimes(1)
+  expect(governance.governancePut).toHaveBeenCalledWith(
+    '/v1/institutions/example/review-governance/workflows/degree_thesis',
+    expect.objectContaining({ name: 'Thesis pilot', draftRevision: 2, draftOnly: true }), expect.any(AbortSignal),
+  )
+})
+
+it('uses a matched plan in a thesis stage without a general grant and rechecks edits before activation', async () => {
+  const stage: governance.ReviewStage = {
+    name: 'Library', groups: [{ kind: 'role', role: 'library_final' }], deadlineHours: 24,
+  }
+  vi.mocked(governance.loadReviewAdmin).mockResolvedValue({
+    nextOffset: null, grants: [], nodes: [], tasks: [], notifications: [], executionFailures: [],
+    modes: [{ contentType: 'degree_thesis', mode: 'governed', pending: 0 }],
+    assignedReviewers: [{ id: 'old', personId: 'current', name: 'Current reviewer', linked: false, active: true }],
+    workflows: [{ key: 'governed-degree_thesis', name: 'Current', steps: [{ resolver_config: {
+      ...stage, groups: [{ kind: 'designated', role: 'library_final', grantId: 'old', personId: 'current' }],
+    } }] }],
+    drafts: [{ contentType: 'degree_thesis', revision: 2, definition: { name: 'New workflow', steps: [stage] } }],
+    plans: [{ id: 'plan', internalId: 'TEST', role: 'library_final', nodeId: null, endsAt: null,
+      notes: 'Pilot', candidate: { personId: 'new', name: 'New reviewer', identifierId: 'test', version: 1 } }],
+  })
+  await mount(ReviewGovernancePanel, { slug: 'example', contentType: 'degree_thesis' })
+  expect(document.querySelector('.live-stages')?.textContent).toContain('Current reviewer')
+  expect(document.querySelector('.live-stages')?.textContent).toContain('Must sign in')
+  button('Use for Degree thesis').click()
+  await settle()
+  expect(governance.governancePost).not.toHaveBeenCalled()
+  expect(document.querySelector('.assignment-person')?.textContent).toContain('New reviewer')
+  const preview = { digest: 'preview', reviewers: [{ name: 'New reviewer', order: 1, linked: true }] }
+  vi.mocked(governance.governancePost).mockResolvedValueOnce(preview).mockResolvedValueOnce({ ...preview, digest: 'fresh' })
+  button('Check workflow').click()
+  await settle()
+  const activate = button('Activate for future submissions')
+  expect(activate.disabled).toBe(false)
+  const name = activate.form!.querySelector('input')!
+  name.value = 'Changed'
+  name.dispatchEvent(new Event('input'))
+  await settle()
+  expect(activate.disabled).toBe(true)
+  button('Check workflow').click()
+  await settle()
+  activate.click()
+  await settle()
+  const path = '/v1/institutions/example/review-governance/workflows/degree_thesis'
+  expect(vi.mocked(governance.governancePost).mock.calls.map(([url]) => url)).toEqual([path + '/check', path + '/check'])
+  expect(governance.governancePut).toHaveBeenCalledWith(path, expect.objectContaining({
+    checkedDigest: 'fresh', draftRevision: 2, draftOnly: false, name: 'Changed',
+    steps: [expect.objectContaining({ groups: [expect.objectContaining({ kind: 'designated', personId: 'new', role: 'library_final' })] })],
+  }), expect.any(AbortSignal))
 })
 
 it('distinguishes request failures from an empty review queue and retries the same read', async () => {

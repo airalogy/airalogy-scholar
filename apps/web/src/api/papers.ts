@@ -39,6 +39,7 @@ export interface PaperResponse {
   keywords: string[]
   authors: PaperAuthor[]
   boundMembers: PaperBoundMember[]
+  has_file?: boolean
   oss_file_id: string | null
   preview_url: string | null
   download_url: string | null

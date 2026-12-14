@@ -5,7 +5,7 @@ import type {
 } from '../../prisma/generated/client'
 import { Check } from 'typebox/value'
 import { GovernedStepSchema, type GovernedStep } from './governance-schema'
-import { eligibleGrantPeople } from './authorization'
+import { eligibleGrantPeople, eligibleNamed } from './authorization'
 
 export const enqueueInboxEvent = async (
   tx: Prisma.TransactionClient,
@@ -66,6 +66,7 @@ export const createStepTasks = async (
     kind: string
     role?: string
     personId?: string
+    assignedPersonId?: string
     subjectPersonId?: string
     nodeId?: string
     exception?: string
@@ -111,6 +112,16 @@ export const createStepTasks = async (
           })
       }
     }
+    if (group.kind === 'designated') {
+      const valid = await eligibleNamed(tx, reviewCase.institutionId, step, group)
+      definitions.push({
+        kind: 'designated',
+        role: group.role,
+        nodeId: group.nodeId,
+        assignedPersonId: group.personId,
+        ...(!valid ? { exception: 'Named reviewer is no longer eligible' } : {}),
+      })
+    }
     if (group.kind === 'role')
       definitions.push({ kind: 'role', role: group.role, nodeId: group.nodeId })
     if (group.kind === 'departments') {
@@ -141,14 +152,15 @@ export const createStepTasks = async (
   for (const personId of config.ccPersonIds ?? [])
     deduplicated.set(`cc:${personId}`, { kind: 'cc', personId })
   for (const definition of deduplicated.values()) {
-    const eligible = definition.role
-      ? await eligibleGrantPeople(
-          tx,
-          reviewCase.institutionId,
-          definition.role,
-          definition.nodeId ?? null,
-        )
-      : []
+    const eligible =
+      definition.role && definition.kind !== 'designated'
+        ? await eligibleGrantPeople(
+            tx,
+            reviewCase.institutionId,
+            definition.role,
+            definition.nodeId ?? null,
+          )
+        : []
     const task = await tx.content_review_tasks.create({
       data: {
         ...definition,
@@ -161,7 +173,8 @@ export const createStepTasks = async (
             : 'queued',
         exception:
           definition.exception ??
-          (definition.role &&
+          (definition.kind !== 'designated' &&
+          definition.role &&
           !eligible.some((person) => !definition.personId || person.id === definition.personId)
             ? 'No active scoped reviewer grant'
             : null),

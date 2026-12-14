@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.8.0] - 2026-12-14
+
+- Assign an individual reviewer to a specific stage of a default paper or thesis workflow. Check eligibility and assignments before activation, show active stages separately from drafts, and keep these grants out of general roles.
+- For institutions without a managed directory, preview and confirm a single staff record against a pending reviewer plan. This does not create a login or grant access.
+- Keep each review queue focused on its own material type. Clarify full-text availability and access restrictions across paper and thesis pages.
+- Includes a database migration for stage-scoped grants. Upgrading does not enable a workflow or change existing permissions. Review in-flight cases before replacing a reviewer: new reviewers do not inherit earlier tasks.
+
 ## [6.7.0] - 2026-12-14
 
 - Show the effective default review workflow before editing. Distinguish saved configuration from the workflow used for submissions without changing routing rules.

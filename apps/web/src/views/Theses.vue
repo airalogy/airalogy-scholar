@@ -79,9 +79,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
+import { useAuth } from '@/composables/useAuth'
+import { useFullText } from '@/composables/useFullText'
 import PaperInfoCard from '@/components/PaperInfoCard.vue'
 import PaperLibraryNavigation from '@/components/PaperLibraryNavigation.vue'
 import ThesisManagementSummary from '@/components/ThesisManagementSummary.vue'
@@ -106,16 +107,12 @@ const thesisByline = (thesis: DegreeThesis): string[] => {
   const v = thesis.published_version
   return v ? [v.author_name, v.training_unit, v.major, v.award_year ? String(v.award_year) : ''].filter((item): item is string => Boolean(item)) : []
 }
-const { t } = useI18n()
+const { token } = useAuth()
+const fullTextFor = useFullText()
 const thesisDetails = (thesis: DegreeThesis): string[] => {
   const version = thesis.published_version
   if (!version) return [thesis.record_code]
-  const access = !version.has_file ? t('intake.noFile')
-    : version.fulltext_visibility === 'restricted' ? t('intake.closed')
-      : version.fulltext_embargo_until && new Date(version.fulltext_embargo_until) > new Date()
-        ? t('intake.from', { date: version.fulltext_embargo_until })
-        : t('intake.readable')
-  return [version.degree_category, thesis.record_code, access].filter(Boolean)
+  return [version.degree_category, thesis.record_code, fullTextFor(version).label].filter(Boolean)
 }
 const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -200,9 +197,24 @@ watch(() => route.fullPath, () => {
   void loadTheses()
 }, { immediate: true })
 
-onMounted(async (): Promise<void> => {
-  try { facets.value = await getDegreeThesisFacets() } catch { facetsError.value = true }
+watch(token, () => {
+  items.value = []
+  total.value = 0
+  void loadTheses()
 })
+
+watch(token, async (_, __, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  facets.value = { training_units: [], majors: [], degree_categories: [], award_years: [] }
+  facetsError.value = false
+  try {
+    const result = await getDegreeThesisFacets()
+    if (!stale) facets.value = result
+  } catch {
+    if (!stale) facetsError.value = true
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>

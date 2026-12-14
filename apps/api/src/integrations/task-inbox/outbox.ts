@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../prisma/generated/client'
-import { eligibleGrantPeople } from '../../review/authorization'
+import { eligibleGrantPeople, activeNamedTask } from '../../review/authorization'
 
 export const claimInboxEvents = async (
   tx: Prisma.TransactionClient,
@@ -38,20 +38,24 @@ export const deliverInboxEvent = async (
   })
   if (!event) return
   const timestamp = new Date().toISOString()
-  const recipients = event.task.assignedPersonId
-    ? [event.task.assignedPersonId]
-    : event.task.personId
-      ? [event.task.personId]
-      : event.task.role
-        ? (
-            await eligibleGrantPeople(
-              fastify.prisma,
-              event.task.step.institutionId,
-              event.task.role,
-              event.task.nodeId,
-            )
-          ).map((person) => person.id)
-        : []
+  const recipients =
+    event.task.kind === 'designated' &&
+    !(await activeNamedTask(fastify.prisma, event.task.step.institutionId, event.task))
+      ? []
+      : event.task.assignedPersonId
+        ? [event.task.assignedPersonId]
+        : event.task.personId
+          ? [event.task.personId]
+          : event.task.role
+            ? (
+                await eligibleGrantPeople(
+                  fastify.prisma,
+                  event.task.step.institutionId,
+                  event.task.role,
+                  event.task.nodeId,
+                )
+              ).map((person) => person.id)
+            : []
   // No email, institutional identifiers, document metadata or signed file URLs
   // leave Scholar. The private adapter maps opaque task/person IDs to its inbox.
   const payload = JSON.stringify({

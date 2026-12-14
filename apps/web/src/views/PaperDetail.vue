@@ -6,7 +6,7 @@
       <div class="paper-detail-main">
         <div class="paper-detail-main-scroll" :class="{ 'paper-detail-main-scroll--reading': showPdfViewer }">
           <!-- 阅读模式：PDF 全宽 -->
-          <div v-if="showPdfViewer && paperPreviewUrl" class="reading-mode">
+          <div v-if="showPdfViewer && access.previewUrl" class="reading-mode">
             <div class="reader-tools">
               <button ref="closeReader" class="reading-mode-close" type="button" @click="showPdfViewer = false">
                 <IconLeft aria-hidden="true" />{{ t('paperDetail.closeReadingMode') }}
@@ -16,7 +16,7 @@
                 <IconMessage aria-hidden="true" />{{ t('paperDetail.aiSidebarTitle') }}
               </button>
             </div>
-            <PdfViewer :file-url="paperPreviewUrl" :file-id="paper.oss_file_id" />
+            <PdfViewer :file-url="access.previewUrl" :file-id="paper.oss_file_id" />
           </div>
 
           <!-- 普通模式：论文详情 -->
@@ -57,16 +57,16 @@
               <div v-if="paper.reviewNotes" class="detail-review-note">
                 {{ $t('common.review.notes', { notes: paper.reviewNotes }) }}
               </div>
-              <div class="paper-actions" :class="{ 'paper-actions--login': needsFileLogin }" role="group" :aria-label="t('paperDetail.actions')">
+              <div class="paper-actions" role="group" :aria-label="t('paperDetail.actions')">
                 <button
-                  v-if="paperPreviewUrl || needsFileLogin"
+                  v-if="access.previewUrl || access.needsLogin"
                   ref="readButton"
                   class="read-fulltext-btn"
                   type="button"
                   @click="openFullText"
                 >
                   <IconFile aria-hidden="true" />
-                  {{ t(needsFileLogin && !paperPreviewUrl ? 'paperDetail.signInToRead' : 'common.readFullText') }}
+                  {{ access.needsLogin ? access.label : t('common.readFullText') }}
                 </button>
                 <PaperBookmarkButton :paper-id="paper.id" :saved="bookmarked" @change="bookmarked = $event" />
                 <button
@@ -79,14 +79,11 @@
                 >
                   <IconMessage aria-hidden="true" />{{ t('paperDetail.aiSidebarTitle') }}
                 </button>
-                <a v-if="paperDownloadUrl" :href="paperDownloadUrl" target="_blank" rel="noopener" class="download-btn"
+                <a v-if="access.downloadUrl" :href="access.downloadUrl" target="_blank" rel="noopener" class="download-btn"
                   :aria-label="t('common.downloadPaper')">
-                  <IconDownload aria-hidden="true" />{{ t('paperDetail.download') }}
+                  <IconDownload aria-hidden="true" />{{ t('fullText.download') }}
                 </a>
-                <button v-else-if="needsFileLogin" class="download-btn" type="button" @click="requestLogin">
-                  <IconDownload aria-hidden="true" />{{ t('paperDetail.signInToDownload') }}
-                </button>
-                <span v-else-if="!paperPreviewUrl" class="file-unavailable">{{ t('common.noFile') }}</span>
+                <span v-else-if="!access.previewUrl && !access.needsLogin" class="file-unavailable">{{ access.label }}</span>
               </div>
             </div>
 
@@ -162,7 +159,7 @@ import PaperBibliography from '@/components/PaperBibliography.vue'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { LANGUAGE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS, PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
-import { resolveSafeHttpUrl } from '@/utils/url'
+import { useFullText } from '@/composables/useFullText'
 import { useAuth } from '@/composables/useAuth'
 
 const route = useRoute()
@@ -176,17 +173,8 @@ const paper = ref<PaperResponse | null>(null)
 const bookmarked = ref(false)
 const showPdfViewer = ref(false)
 
-const paperPreviewUrl = computed(() => {
-  const source = paper.value
-  return resolveSafeHttpUrl(source?.preview_url === undefined ? source?.file_url : source.preview_url)
-})
-
-const paperDownloadUrl = computed(() => {
-  const source = paper.value
-  return resolveSafeHttpUrl(source?.download_url === undefined ? source?.file_url : source.download_url)
-})
-const needsFileLogin = computed(() => Boolean(paper.value?.oss_file_id) && !isLoggedIn.value &&
-  (!paperPreviewUrl.value || !paperDownloadUrl.value))
+const fullTextFor = useFullText()
+const access = computed(() => fullTextFor(paper.value))
 
 const requestLogin = (): void => {
   window.dispatchEvent(new CustomEvent('auth:open-login', {
@@ -195,12 +183,12 @@ const requestLogin = (): void => {
 }
 
 const openFullText = (): void => {
-  if (paperPreviewUrl.value) {
+  if (access.value.previewUrl) {
     showPdfViewer.value = true
     return
   }
 
-  if (needsFileLogin.value) {
+  if (access.value.needsLogin) {
     requestLogin()
   }
 }
@@ -715,7 +703,7 @@ onBeforeUnmount(() => {
     padding: 16px 16px 48px
   .paper-actions, .reader-tools
     gap: 5px
-  .paper-actions:lang(en), .paper-actions--login
+  .paper-actions:lang(en)
     display: grid
     grid-template-columns: repeat(2, minmax(0, 1fr))
   .paper-actions :is(.read-fulltext-btn, .chat-btn, .paper-bookmark), .reader-tools button

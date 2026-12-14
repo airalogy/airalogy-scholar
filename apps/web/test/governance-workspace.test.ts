@@ -4,12 +4,14 @@ import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import AdminGovernance from '@/views/AdminGovernance.vue'
 import i18n from '@/i18n'
+import { getReviewWorkflow } from '@/api/institutions'
 import { getMyProfile, type UserProfile } from '@/api/users'
 import { loadDirectory, loadReviewAdmin } from '@/api/governance'
 import { loadConnectors } from '@/api/connectors'
 import { personnelGet } from '@/api/personnel-governance'
 import { listIdentityPeople } from '@/api/identity'
 
+vi.mock('@/api/institutions', () => ({ getReviewWorkflow: vi.fn(), saveReviewWorkflow: vi.fn() }))
 vi.mock('@/api/users', () => ({ getMyProfile: vi.fn() }))
 vi.mock('@/api/governance', async (original) => ({
   ...(await original<typeof import('@/api/governance')>()),
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   i18n.global.locale.value = 'en-US'
   vi.mocked(getMyProfile).mockResolvedValue(fixture('owner'))
+  vi.mocked(getReviewWorkflow).mockResolvedValue({ status: 'simple', has_unit_workflow: false, effective_name: null, workflow: null })
   vi.mocked(loadDirectory).mockResolvedValue({
     writer: { sourceId: null, credentialId: null, revision: 0 }, credentials: [],
     policy: { admissionMode: 'sso', requireAppointment: false },
@@ -97,13 +100,29 @@ it.each(['owner', 'platform'])(
     expect(document.body.textContent).toContain(i18n.global.t('workspace.newConnection'))
   },
 )
-it.each(['', '?tab=review', '?tab=integrations'])(
+it('keeps the ordinary admin on the requested type without exposing grants or reviewer records', async () => {
+  vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
+  const router = await open(base + '?tab=review&content=degree_thesis')
+  expect(getReviewWorkflow).toHaveBeenCalledWith('example-university', 'degree_thesis')
+  expect(document.querySelector('.workflow-panel .edit-btn')).not.toBeNull()
+  const picker = document.querySelector<HTMLSelectElement>('.workflow-kind')!
+  picker.value = 'paper'
+  picker.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(router.currentRoute.value.query.content).toBe('paper'))
+  await settle()
+  expect(getReviewWorkflow).toHaveBeenLastCalledWith('example-university', 'paper')
+  expect(loadReviewAdmin).not.toHaveBeenCalled()
+  expect(listIdentityPeople).not.toHaveBeenCalled()
+  expect(document.querySelector('.mode-settings')).toBeNull()
+})
+
+it.each(['', '?tab=integrations'])(
   'ordinary admin only loads monitoring, including legacy URL %s',
   async (query) => {
     vi.mocked(getMyProfile).mockResolvedValue(fixture('admin'))
     await open(base + query)
     expect(loadConnectors).toHaveBeenCalledOnce()
-    expect([...document.querySelectorAll('.ws-tabs a')].map(link => new URL((link as HTMLAnchorElement).href).searchParams.get('tab'))).toEqual(['people','integrations'])
+    expect([...document.querySelectorAll('.ws-tabs a')].map(link => new URL((link as HTMLAnchorElement).href).searchParams.get('tab'))).toEqual(['people','review','integrations'])
     expect(document.querySelector('form')).toBeNull()
     expect(loadDirectory).not.toHaveBeenCalled()
     expect(loadReviewAdmin).not.toHaveBeenCalled()

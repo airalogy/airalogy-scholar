@@ -22,7 +22,7 @@ import {
 import { suspendPersonPrivileges } from '../../../directory/records'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
 import { activeAppointmentWhere } from '../../../directory/policy'
-import { eligibleGrantPeople } from '../../../review/authorization'
+import { eligibleGrantPeople, eligibleNamed } from '../../../review/authorization'
 import { GovernedStepSchema } from '../../../review/governance-schema'
 import { Check } from 'typebox/value'
 
@@ -225,15 +225,17 @@ export const directoryRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
               )
             for (const group of step.resolver_config.groups) {
               if (
-                group.kind === 'role' &&
-                !(
-                  await eligibleGrantPeople(
-                    tx,
-                    admin.institutionId,
-                    group.role,
-                    group.nodeId ?? null,
-                  )
-                ).length
+                (group.kind === 'designated' &&
+                  !(await eligibleNamed(tx, admin.institutionId, step, group))) ||
+                (group.kind === 'role' &&
+                  !(
+                    await eligibleGrantPeople(
+                      tx,
+                      admin.institutionId,
+                      group.role,
+                      group.nodeId ?? null,
+                    )
+                  ).length)
               )
                 throw fastify.httpErrors.conflict(
                   'Configure reviewers admitted by the new policy before changing admission',

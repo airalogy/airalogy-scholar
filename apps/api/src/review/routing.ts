@@ -8,7 +8,7 @@ import { lockMutationScope } from '../utils/advisory-lock'
 import { resolveApplicableWorkflow } from '../utils/institution-org-structure'
 import { snapshotJson } from './rounds'
 import { GovernedStepSchema } from './governance-schema'
-import { eligibleGrantPeople } from './authorization'
+import { eligibleGrantPeople, eligibleNamed } from './authorization'
 import type { RouteInput, SimulationInput } from './routing-schema'
 import { hasGovernedReview } from './configuration'
 import { InstitutionPersonInputError } from '../utils/institution-identifiers'
@@ -210,6 +210,10 @@ export const saveReviewRoute = async (
   return fastify.prisma.$transaction(async (tx) => {
     await lockMutationScope(tx, 'institution-identity', admin.institutionId)
     await assertPermissionManager(fastify, tx, admin.institutionId, userId)
+    if (input.steps.some((step) => step.groups.some((g) => g.kind === 'designated')))
+      throw fastify.httpErrors.badRequest(
+        'Named reviewers belong to the selected default workflow only',
+      )
     const previous = await tx.institution_review_routes.findFirst({
       where: { institutionId: admin.institutionId, key: input.key, supersededAt: null },
     })
@@ -340,6 +344,15 @@ export const simulateReviewRoute = async (
     const reviewers: Array<{ personId: string; name: string; role: string }> = []
     if (Check(GovernedStepSchema, stage.resolver_config)) {
       for (const group of stage.resolver_config.groups) {
+        if (group.kind === 'designated') {
+          const person = await tx.institution_people.findFirst({
+            where: { institutionId, id: group.personId },
+            select: { name: true },
+          })
+          if (!person || !(await eligibleNamed(tx, institutionId, stage, group)))
+            problems.push('Named reviewer is no longer eligible')
+          else reviewers.push({ personId: group.personId, name: person.name, role: group.role })
+        }
         const scopes =
           group.kind === 'departments'
             ? context.nodeIds.map((nodeId) => ({ role: 'department', nodeId }))

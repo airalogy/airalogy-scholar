@@ -1,30 +1,31 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { computed, createApp, h, nextTick, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import i18n from '@/i18n'
 import Papers from '@/views/Papers.vue'
 import PaperDetail from '@/views/PaperDetail.vue'
+import ThesisDetail from '@/views/ThesisDetail.vue'
 import Theses from '@/views/Theses.vue'
 import MyTheses from '@/views/MyTheses.vue'
-import { getDegreeThesisFacets, listDegreeTheses, listMyDegreeTheses, submitDegreeThesis, type DegreeThesis, type DegreeThesisVersion } from '@/api/theses'
+import { getDegreeThesis, getDegreeThesisFacets, listDegreeTheses, listMyDegreeTheses, submitDegreeThesis, type DegreeThesis, type DegreeThesisVersion } from '@/api/theses'
 import { getPaper, listPapers, type PaperResponse } from '@/api/papers'
 import { searchAuthors } from '@/api/authors'
 import { getInstitution } from '@/api/institutions'
 import { getLab } from '@/api/labs'
 import { getThesisManagementSummary } from '@/api/theses'
 
-vi.mock('@/api/theses', () => ({ getThesisManagementSummary: vi.fn(), getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
+vi.mock('@/api/theses', () => ({ getDegreeThesis: vi.fn(), getThesisManagementSummary: vi.fn(), getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
 vi.mock('@/api/papers', () => ({ listPapers: vi.fn(), getPaper: vi.fn() }))
 vi.mock('@/components/AiChatPanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/PaperBibliography.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/PdfViewer.vue', () => ({ default: { props: ['fileUrl'], template: '<div class="test-reader">{{ fileUrl }}</div>' } }))
 vi.mock('@/api/authors', () => ({ searchAuthors: vi.fn() }))
-vi.mock('@/api/bookmarks', () => ({ listBookmarks: vi.fn(), addBookmark: vi.fn(), removeBookmark: vi.fn() }))
+vi.mock('@/api/bookmarks', () => ({ getBookmarkStatus: async () => ({ bookmarked: false }), listBookmarks: async () => ({ items: [], total: 0 }), addBookmark: vi.fn(), removeBookmark: vi.fn() }))
 vi.mock('@/api/labs', () => ({ getLab: vi.fn() }))
 const token = ref('')
 const adminAccess = ref({ manage_institutions: false })
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: ref(false), token, adminAccess }) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: computed(() => Boolean(token.value)), token, adminAccess }) }))
 vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ features: ref({ degreeTheses: true }), paperLibrary: ref({ defaultPath: '/papers' }) }) }))
 vi.mock('@/api/institutions', () => ({ getInstitution: vi.fn() }))
 
@@ -68,6 +69,7 @@ const mount = async (path: string): Promise<void> => {
     { path: '/institutions/:slug/colleges/:collegeSlug/papers', name: 'InstitutionCollegePapers', component: Papers },
     { path: '/labs/:slug/papers', name: 'LabPapers', component: Papers },
     { path: '/theses', name: 'Theses', component: Theses },
+    { path: '/theses/:id', name: 'ThesisDetail', component: ThesisDetail },
     { path: '/theses/mine', name: 'MyTheses', component: MyTheses },
     { path: '/:pathMatch(.*)*', component: { template: '<div />' } },
   ] })
@@ -143,6 +145,75 @@ describe('paper reading actions', () => {
     await settle()
     expect(login).toHaveBeenCalledWith(expect.objectContaining({ detail: { returnTo: '/papers/paper-demo' } }))
     expect(document.querySelector('.test-reader')).toBeNull()
+  })
+})
+
+describe('full-text availability', () => {
+  it.each([false, true])('distinguishes a missing paper from restricted full text (has_file=%s)', async (hasFile) => {
+    vi.mocked(getPaper).mockResolvedValue({ ...paper, has_file: hasFile, file_url: '/legacy' })
+    await mount('/papers/paper-demo')
+    const actions = document.querySelector('.paper-actions')!
+    expect(actions.querySelector('span.file-unavailable')?.textContent).toBe(hasFile ? '全文未开放' : '暂无全文')
+    expect(actions.querySelector('.download-btn, .read-fulltext-btn')).toBeNull()
+    i18n.global.locale.value = 'en-US'
+    await settle()
+    expect(actions.textContent).toContain(hasFile ? 'Full text restricted' : 'No full text available')
+  })
+
+  it('shows one sign-in action and drops paper links after logout', async () => {
+    const guest = { ...paper, oss_file_id: 'demo', has_file: true }
+    vi.mocked(getPaper).mockImplementation(async () => token.value
+      ? { ...guest, preview_url: '/preview', download_url: '/download' }
+      : guest)
+    await mount('/papers/paper-demo')
+    expect(document.querySelector('.read-fulltext-btn')?.textContent?.trim()).toBe('登录后阅读')
+    expect(document.querySelector('.download-btn')).toBeNull()
+    token.value = 'reader'
+    await settle()
+    expect(document.querySelector('.read-fulltext-btn')?.textContent?.trim()).toBe('阅读全文')
+    expect(document.querySelector('.download-btn')?.getAttribute('href')).toBe('/download')
+    token.value = ''
+    await settle()
+    expect(document.querySelector('.download-btn')).toBeNull()
+  })
+
+  it.each([
+    [version, '暂无全文'],
+    [{ ...version, has_file: true }, '全文未开放'],
+    [{ ...version, has_file: true, fulltext_visibility: 'public', fulltext_embargo_until: '2099-01-01' }, '全文将于 2099-01-01 开放（UTC）'],
+  ] as const)('keeps thesis list and detail in sync: %s', async (item, expected) => {
+    const record = thesis({ current_version: null, published_version: item })
+    vi.mocked(listDegreeTheses).mockResolvedValue({ items: [record], total: 1 })
+    vi.mocked(getDegreeThesis).mockResolvedValue(record)
+    await mount('/theses')
+    expect(document.querySelector('.thesis-list')?.textContent).toContain(expected)
+    await router.push('/theses/demo')
+    await settle()
+    expect(document.querySelector('.header-actions')?.textContent?.trim()).toBe(expected)
+    expect(document.querySelector('.header-actions a, .header-actions button')).toBeNull()
+  })
+
+  it('refreshes thesis access on sign-in and separates private previews from reader access', async () => {
+    const open = { ...version, has_file: true, file_id: 'demo', fulltext_visibility: 'public' as const }
+    vi.mocked(listDegreeTheses).mockImplementation(async () => ({
+      items: [thesis({ published_version: token.value ? { ...open, preview_url: '/read' } : open })], total: 1,
+    }))
+    await mount('/theses')
+    expect(document.body.textContent).toContain('登录后阅读')
+    token.value = 'reviewer'
+    await settle()
+    expect(document.body.textContent).toContain('可阅读全文')
+    const privateVersion = { ...version, has_file: true, file_id: 'demo', preview_url: '/review' }
+    vi.mocked(getDegreeThesis).mockResolvedValueOnce(thesis({ current_version: privateVersion }))
+      .mockResolvedValue(thesis({ current_version: null, published_version: open }))
+    await router.push('/theses/demo')
+    await settle()
+    expect(document.querySelector('.header-actions a')?.getAttribute('href')).toBe('/review')
+    expect(document.querySelector('.metadata-grid')?.textContent).toContain('全文未开放')
+    token.value = ''
+    await settle()
+    expect(document.querySelector('.header-actions a')).toBeNull()
+    expect(document.querySelector('.header-actions button')?.textContent?.trim()).toBe('登录后阅读')
   })
 })
 

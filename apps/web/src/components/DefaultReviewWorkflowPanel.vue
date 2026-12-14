@@ -1,8 +1,11 @@
 <template>
   <section class="panel workflow-panel" aria-labelledby="workflow-title">
     <header>
-      <h2 id="workflow-title">{{ t('degreeTheses.workflowTitle') }}</h2>
-      <select v-model="kind" class="workflow-kind" :aria-label="t('degreeTheses.workflowKind')" :disabled="editing">
+      <h2 id="workflow-title">{{ settings ? t('degreeTheses.workflowTitle') : t('degreeTheses.workflowFor', { type: typeLabel }) }}</h2>
+      <router-link v-if="!settings" class="manage-link" :to="settingsPath">
+        {{ t('degreeTheses.workflowManage') }} →
+      </router-link>
+      <select v-else v-model="kind" class="workflow-kind" :aria-label="t('degreeTheses.workflowKind')" :disabled="editing || busy">
         <option value="degree_thesis">{{ t('degreeTheses.contentTypeThesis') }}</option>
         <option value="paper">{{ t('degreeTheses.contentTypePaper') }}</option>
       </select>
@@ -12,7 +15,7 @@
       <button type="button" @click="load">{{ t('degreeTheses.workflowRetry') }}</button>
     </div>
     <p v-else-if="!state" role="status">{{ t('common.loading') }}</p>
-    <form v-else-if="editing" @submit.prevent="save">
+    <form v-else-if="settings && editing" @submit.prevent="save">
       <p class="editing-hint" role="status">
         <strong>{{ t('degreeTheses.workflowEditing') }}</strong>
         {{ t('degreeTheses.workflowSubtitle') }}
@@ -55,11 +58,10 @@
           <span class="status" :class="state.status">{{ t('degreeTheses.workflowStatus.' + state.status) }}</span>
           <strong>{{ summary }}</strong>
         </div>
-        <button v-if="editable" ref="editButton" class="edit-btn" type="button" @click="edit">
+        <button v-if="editable" ref="editButton" :disabled="busy" class="edit-btn" type="button" @click="edit">
           {{ t(state.workflow ? 'degreeTheses.workflowEdit' : 'degreeTheses.workflowConfigure') }}
         </button>
-        <router-link v-else-if="state.status === 'governed' && canManageGovernance"
-          :to="governancePath(slug) + '?tab=review'">{{ t('governance.reviewSettings') }} →</router-link>
+        <router-link v-else-if="!settings && state.status === 'governed'" to="/reviews">{{ t('governance.tasks') }} →</router-link>
       </div>
       <ol v-if="state.status === 'active' && state.workflow">
         <li v-for="step in state.workflow.steps" :key="step.order">
@@ -72,8 +74,8 @@
       <p v-if="state.status === 'active' || state.status === 'simple'">
         {{ t(state.status === 'active' ? 'degreeTheses.workflowScope' : 'degreeTheses.workflowSimple') }}
       </p>
-      <p v-else-if="state.workflow">{{ t('degreeTheses.workflowShadowed', { name: state.workflow.name }) }}</p>
-      <p v-if="state.workflow && updated">
+      <p v-else-if="settings && state.workflow">{{ t('degreeTheses.workflowShadowed', { name: state.workflow.name }) }}</p>
+      <p v-if="settings && state.workflow && updated">
         {{ t('degreeTheses.workflowUpdated') }} <time :datetime="state.workflow.updated_at">{{ updated }}</time>
       </p>
     </template>
@@ -89,12 +91,21 @@ import {
 } from '@/api/institutions'
 import { governancePath } from '@/utils/governanceAccess'
 
-const props = defineProps<{ slug: string; canManageGovernance: boolean }>()
+const props = defineProps<{ slug: string; contentType: ReviewWorkflowContentType; settings?: boolean; busy?: boolean }>()
+const emit = defineEmits<{ select: [kind: ReviewWorkflowContentType]; saved: []; editing: [active: boolean] }>()
 const { t, locale } = useI18n()
-const kind = ref<ReviewWorkflowContentType>('degree_thesis')
+const kind = computed({
+  get: () => props.contentType,
+  set: (value: ReviewWorkflowContentType) => {
+    if (props.settings && !editing.value && !props.busy) emit('select', value)
+  },
+})
+const typeLabel = computed(() => t(kind.value === 'paper' ? 'governance.paper' : 'governance.thesis'))
+const settingsPath = computed(() => governancePath(props.slug) + '?tab=review&content=' + kind.value)
 const state = ref<ReviewWorkflowState | null>(null)
 const loadFailed = ref(false)
 const editing = ref(false)
+watch(editing, active => emit('editing', active), { flush: 'sync' })
 const saving = ref(false)
 const error = ref('')
 const nameInput = ref<HTMLInputElement>()
@@ -133,7 +144,7 @@ const updated = computed(() => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
 })
 const editable = computed(() => {
-  if (!state.value || !['simple', 'active'].includes(state.value.status)) return false
+  if (!props.settings || !state.value || !['simple', 'active'].includes(state.value.status)) return false
   const saved = state.value.workflow
   if (!saved) return state.value.status === 'simple'
   return saved.steps.length > 0 && saved.steps.length <= 3 && saved.steps.every(({ reviewer_roles: roles }) =>
@@ -146,7 +157,8 @@ const load = async (): Promise<void> => {
   try {
     const result = await getReviewWorkflow(props.slug, kind.value)
     if (id !== request) return
-    if (!result.status || (result.status === 'active' && !result.workflow)) {
+    if (!result.status || (result.status === 'active' && !result.workflow) ||
+        (result.workflow && result.workflow.content_type !== kind.value)) {
       loadFailed.value = true
       return
     }
@@ -155,7 +167,11 @@ const load = async (): Promise<void> => {
     if (id === request) loadFailed.value = true
   }
 }
-watch(kind, load, { immediate: true })
+watch([kind, () => props.slug], () => {
+  editing.value = false
+  error.value = ''
+  void load()
+}, { immediate: true, flush: 'sync' })
 
 const addStep = (): void => {
   if (steps.value.length < 3) steps.value.push({ key: ++stepId, name: '', group: 'owner,admin' })
@@ -193,6 +209,7 @@ const save = async (): Promise<void> => {
     error.value = 'degreeTheses.workflowRequired'
     return
   }
+  const generation = request
   saving.value = true
   error.value = ''
   try {
@@ -200,16 +217,18 @@ const save = async (): Promise<void> => {
       name: name.value.trim(),
       steps: steps.value.map(step => ({ name: step.name.trim(), reviewer_roles: step.group.split(',') })),
     })
+    if (generation !== request) return
     if (!result.status || !result.workflow || result.workflow.content_type !== kind.value) {
       error.value = 'degreeTheses.workflowSaveFailed'
       return
     }
     state.value = result
     await cancel()
+    emit('saved')
     if (result.status === 'active') Message.success(t('degreeTheses.workflowSaved'))
     else Message.warning(t('degreeTheses.workflowInactive'))
   } catch {
-    error.value = 'degreeTheses.workflowSaveFailed'
+    if (generation === request) error.value = 'degreeTheses.workflowSaveFailed'
   } finally {
     saving.value = false
   }
@@ -218,7 +237,8 @@ const save = async (): Promise<void> => {
 
 <style scoped>
 .workflow-panel {
-  margin-top: 18px;
+  container-type: inline-size;
+  margin-bottom: 18px;
   padding: 22px;
   border: 1px solid var(--scholar-border-light);
   border-radius: 12px;
@@ -284,8 +304,9 @@ button.primary-btn:hover:enabled { background: var(--scholar-primary); filter: b
 .remove-btn { color: #b42318; font-size: 20px; }
 :disabled:not(fieldset) { cursor: not-allowed; opacity: .55; }
 :is(button, select, input, a):focus-visible { outline: 2px solid var(--scholar-primary); outline-offset: 2px; }
-@container thesis-console (max-width: 610px) {
-  .workflow-panel { padding: 16px; }
+.manage-link { font-size: 14px; text-decoration: none; }
+.manage-link:hover { text-decoration: underline; }
+@container (max-width: 610px) {
   li, .workflow-step { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px; }
   li span:last-child { grid-column: 2; }
   .workflow-step select { grid-column: 2 / -1; }

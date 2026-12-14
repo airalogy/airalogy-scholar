@@ -15,6 +15,7 @@ export const personalTaskWhere = async (
         where: {
           personId: person.id,
           institutionId,
+          workflowScope: null,
           revokedAt: null,
           startsAt: { lte: new Date() },
           OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],

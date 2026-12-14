@@ -25,19 +25,20 @@
           <router-link v-if="thesis.can_edit" :to="`/theses/${thesis.id}/edit`" class="secondary-btn">
             {{ $t('degreeTheses.edit') }}
           </router-link>
-          <a v-if="previewUrl" :href="previewUrl" target="_blank" rel="noopener" class="primary-btn">
-            {{ $t('degreeTheses.readThesis') }}
+          <a v-if="access.previewUrl" :href="access.previewUrl" target="_blank" rel="noopener" class="primary-btn">
+            {{ $t('common.readFullText') }}
           </a>
           <button
-            v-else-if="displayVersion.file_id && !isLoggedIn"
+            v-else-if="access.needsLogin"
             class="primary-btn button-reset"
             type="button"
             @click="requestFileAccess"
           >
-            {{ $t('degreeTheses.signInToRead') }}
+            {{ access.label }}
           </button>
-          <a v-if="downloadUrl" :href="downloadUrl" rel="noopener" class="secondary-btn">
-            {{ $t('degreeTheses.downloadThesis') }}
+          <span v-else-if="!access.downloadUrl" class="file-unavailable">{{ access.label }}</span>
+          <a v-if="access.downloadUrl" :href="access.downloadUrl" rel="noopener" class="download-link" :aria-label="$t('common.downloadPaper')">
+            {{ $t('fullText.download') }}
           </a>
         </div>
       </header>
@@ -69,7 +70,7 @@
               <div><dt>{{ $t('degreeTheses.advisorsLabel') }}</dt><dd>{{ displayVersion.advisors.join('、') || $t('common.notFilled') }}</dd></div>
               <div><dt>{{ $t('degreeTheses.languageLabel') }}</dt><dd>{{ displayVersion.language }}</dd></div>
               <div><dt>{{ $t(thesis.current_version && thesis.current_version.id !== thesis.published_version?.id ? 'recordState.proposal' : 'degreeTheses.visibilityLabel') }}</dt><dd>{{ $t(`degreeTheses.visibility.${displayVersion.visibility}`) }}</dd></div>
-              <div><dt>{{ $t('intake.fulltext') }}</dt><dd><ThesisFileScope :version="displayVersion" /></dd></div>
+              <div v-if="access.previewUrl || access.downloadUrl || access.needsLogin"><dt>{{ $t('fullText.audience') }}</dt><dd><ThesisFileScope :version="displayVersion" /></dd></div>
             </dl>
           </section>
           <section v-if="displayVersion.keywords.length">
@@ -107,23 +108,23 @@
 <script setup lang="ts">
 import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import ThesisFileScope from '@/components/ThesisFileScope.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { getDegreeThesis, type DegreeThesis } from '@/api/theses'
-import { resolveSafeHttpUrl } from '@/utils/url'
+import { useFullText } from '@/composables/useFullText'
 import { useAuth } from '@/composables/useAuth'
 import ReviewChangeForm from '@/components/ReviewChangeForm.vue'
 
 const route = useRoute()
 const { t, locale } = useI18n()
-const { isLoggedIn, token } = useAuth()
+const { token } = useAuth()
 const thesis = ref<DegreeThesis | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
 const displayVersion = computed(() => thesis.value?.current_version ?? thesis.value?.published_version ?? null)
-const previewUrl = computed(() => resolveSafeHttpUrl(displayVersion.value?.preview_url ?? null))
-const downloadUrl = computed(() => resolveSafeHttpUrl(displayVersion.value?.download_url ?? null))
+const fullTextFor = useFullText()
+const access = computed(() => fullTextFor(displayVersion.value))
 const hasReviewPanel = computed(() => Boolean(thesis.value?.review_steps.length || thesis.value?.review_history.length))
 
 const formatDate = (value: string): string => {
@@ -145,12 +146,17 @@ const requestFileAccess = (): void => {
   }))
 }
 
+let requestId = 0
 const loadThesis = async (): Promise<void> => {
+  const currentRequest = ++requestId
+  thesis.value = null
   loading.value = true
   errorMessage.value = ''
   try {
-    thesis.value = await getDegreeThesis(String(route.params.id ?? ''))
+    const result = await getDegreeThesis(String(route.params.id ?? ''))
+    if (currentRequest === requestId) thesis.value = result
   } catch (error) {
+    if (currentRequest !== requestId) return
     if (typeof error === 'object' && error && 'response' in error) {
       errorMessage.value =
         (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
@@ -159,24 +165,18 @@ const loadThesis = async (): Promise<void> => {
       errorMessage.value = t('degreeTheses.loadFailed')
     }
   } finally {
-    loading.value = false
+    if (currentRequest === requestId) loading.value = false
   }
 }
 
-onMounted(loadThesis)
-
-watch(token, (nextToken, previousToken) => {
-  if (nextToken && !previousToken) {
-    void loadThesis()
-  }
-})
+watch([() => route.params.id, token], loadThesis, { immediate: true, flush: 'sync' })
 </script>
 
 <style scoped>
 .detail-page { max-width: 1180px; margin: 0 auto; padding: 38px 38px 80px; }
 .back-link { display: inline-block; margin-bottom: 24px; color: var(--scholar-text-secondary); text-decoration: none; }
-.detail-header { display: flex; justify-content: space-between; gap: 32px; align-items: flex-start; padding: 32px; background: #fff; border: 1px solid var(--scholar-border-light); border-radius: 14px; }
-.header-main { max-width: 820px; }
+.detail-header { display: grid; gap: 20px; padding: 32px; background: #fff; border: 1px solid var(--scholar-border-light); border-radius: 14px; }
+.header-main { min-width: 0; overflow-wrap: anywhere; }
 .badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .status-badge, .meta-badge { border-radius: 999px; padding: 5px 11px; font-size: 12px; background: #f2f4f7; }
 .status-badge--approved { color: #067647; background: #ecfdf3; }
@@ -185,7 +185,10 @@ watch(token, (nextToken, previousToken) => {
 h1 { margin: 18px 0 10px; font-size: 30px; line-height: 1.45; }
 .title-en { color: var(--scholar-text-secondary); font-size: 16px; }
 .author-line { display: flex; gap: 10px 20px; flex-wrap: wrap; margin-top: 20px; color: var(--scholar-text-secondary); }
-.header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.file-unavailable { color: var(--scholar-text-desc); font-size: 14px; }
+.download-link { padding: 10px 6px; color: var(--scholar-text-2); text-decoration: none; }
+.download-link:hover, .download-link:focus-visible { color: var(--scholar-primary); text-decoration: underline; text-underline-offset: 4px; }
 .primary-btn, .secondary-btn { padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600; white-space: nowrap; }
 .button-reset { border: 0; cursor: pointer; font: inherit; }
 .primary-btn { background: var(--scholar-primary); color: #fff; }
@@ -219,5 +222,5 @@ h2 { margin: 0 0 16px; font-size: 18px; }
 .state-card { padding: 48px; text-align: center; border: 1px solid var(--scholar-border-light); border-radius: 12px; background: #fff; }
 .state-card--error { color: #b42318; }
 @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
-@media (max-width: 680px) { .detail-page { padding: 26px 18px 60px; } .detail-header { flex-direction: column; padding: 22px; } .metadata-grid { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .detail-page { padding: 26px 18px 60px; } .detail-header { padding: 22px; } .metadata-grid { grid-template-columns: 1fr; } }
 </style>

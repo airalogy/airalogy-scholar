@@ -1,6 +1,6 @@
 <template>
   <div class="identity-person-picker">
-    <form class="person-search" @submit.prevent="search(0)">
+    <div class="person-search" @keydown.enter.prevent.stop="search(0)">
       <a-input
         v-model="query"
         :input-attrs="{ 'aria-label': $t('identity.searchPeople') }"
@@ -8,10 +8,10 @@
         :max-length="100"
         :disabled="disabled"
       />
-      <a-button html-type="submit" :loading="loading" :disabled="disabled">{{
+      <a-button html-type="button" @click="search(0)" :loading="loading" :disabled="disabled">{{
         $t('common.search')
       }}</a-button>
-    </form>
+    </div>
     <p v-if="errorKey" role="alert">{{ $t(errorKey) }}</p>
     <ul class="person-results">
       <li v-for="person in people" :key="person.id">

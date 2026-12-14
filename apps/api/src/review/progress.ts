@@ -1,5 +1,5 @@
 import type { Prisma, content_review_tasks } from '../../prisma/generated/client'
-import { canActOnTask, eligibleGrantPeople } from './authorization'
+import { canActOnTask, eligibleGrantPeople, activeNamedTask } from './authorization'
 import type { ProgressAccess } from './progress-access'
 import type { ProgressTask, ReviewProgress, ProgressHistory } from './progress-schema'
 
@@ -27,6 +27,12 @@ export const projectProgressTasks = async (
     let candidateCount: number | null = null
     let blocked = task.exception
     const active = activeRound && step.status === 'pending' && task.status === 'pending'
+    if (
+      active &&
+      task.kind === 'designated' &&
+      !(await activeNamedTask(tx, access.reviewCase.institutionId, task))
+    )
+      blocked ??= 'Named reviewer is no longer eligible'
     if (active && task.kind === 'role' && task.role) {
       const key = `${task.role}:${task.nodeId}`
       if (!groups.has(key)) {

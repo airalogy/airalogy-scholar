@@ -249,7 +249,7 @@
             <div v-else-if="!uploads.length" class="admin-state">{{ $t('adminInstitutionContent.emptyUploads') }}</div>
             <div v-else class="content-list">
               <article
-                v-for="upload in uploads"
+                v-for="{ upload, access } in uploadRows"
                 :key="upload.submissionId || `${upload.id}-${upload.createdAt}`"
                 class="content-card content-card--upload"
               >
@@ -271,11 +271,10 @@
                 <div class="content-meta content-meta--secondary">
                   <span v-if="upload.journal_name">{{ upload.journal_name }}</span>
                   <span v-if="hasPublishYear(upload.publish_year)">{{ upload.publish_year }}</span>
-                  <span v-if="resolveSafeHttpUrl(upload.preview_url || upload.file_url)">
-                    <a :href="resolveSafeHttpUrl(upload.preview_url || upload.file_url)" target="_blank" rel="noopener" class="text-link">
-                      {{ $t('common.readFullText') }}
-                    </a>
-                  </span>
+                  <a v-if="access.previewUrl" :href="access.previewUrl" target="_blank" rel="noopener" class="text-link">
+                    {{ $t('common.readFullText') }}
+                  </a>
+                  <span v-else>{{ access.label }}</span>
                 </div>
                 <div v-if="upload.reviewNotes" class="review-note">
                   {{ $t('common.review.notes', { notes: upload.reviewNotes }) }}
@@ -404,6 +403,7 @@ import {
 } from '@/api/papers'
 import { INSTITUTION_ROLE_LABEL_KEYS, PLATFORM_ROLE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS, paperStatusKey } from '@/i18n/helpers'
 import { hasPublishYear } from '@/utils/papers'
+import { useFullText } from '@/composables/useFullText'
 import { resolveSafeHttpUrl } from '@/utils/url'
 
 const route = useRoute()
@@ -448,6 +448,8 @@ const paperStatusTotals = ref<PaperStatusTotals>({
 })
 
 const uploads = ref<PaperResponse[]>([])
+const fullTextFor = useFullText()
+const uploadRows = computed(() => uploads.value.map(upload => ({ upload, access: fullTextFor(upload) })))
 const uploadTotal = ref(0)
 const uploadPage = ref(1)
 const uploadQuery = ref('')

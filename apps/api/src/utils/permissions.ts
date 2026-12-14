@@ -311,6 +311,14 @@ export const assertCanManageLabMembers = async (
   return access
 }
 
+export const reviewScopeCoversClaim = (
+  scope: ReviewScope,
+  claim: { institutionId: string | null; labId: string | null },
+): boolean =>
+  scope.platformRole === 'platform_admin' ||
+  (claim.institutionId !== null && scope.institutionIds.includes(claim.institutionId)) ||
+  (claim.labId !== null && scope.labIds.includes(claim.labId))
+
 export const assertCanReviewPaperClaim = async (
   fastify: FastifyInstance,
   userId: string,
@@ -330,12 +338,7 @@ export const assertCanReviewPaperClaim = async (
     return
   }
 
-  const canReviewViaInstitution = claim.institutionId
-    ? reviewScope.institutionIds.includes(claim.institutionId)
-    : false
-  const canReviewViaLab = claim.labId ? reviewScope.labIds.includes(claim.labId) : false
-
-  if (!canReviewViaInstitution && !canReviewViaLab) {
+  if (!reviewScopeCoversClaim(reviewScope, claim)) {
     throw fastify.httpErrors.forbidden('You do not have permission to review this paper claim')
   }
 }

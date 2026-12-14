@@ -3,7 +3,7 @@ import test from 'node:test'
 import bcrypt from 'bcrypt'
 import Fastify, { type FastifyInstance } from 'fastify'
 import sensible from '@fastify/sensible'
-import { updatePaper, deletePaper } from '../src/routes/papers/service.paper'
+import { formatPapers, updatePaper, deletePaper } from '../src/routes/papers/service.paper'
 import { createPaper } from '../src/routes/papers/service.create'
 import { refreshPaperSearchIndex } from '../src/routes/papers/paper-index'
 import { uploadOssFile } from '../src/routes/files/service'
@@ -21,6 +21,74 @@ const createSensibleApp = async (): Promise<FastifyInstance> => {
   await app.register(sensible)
   return app
 }
+
+test('published papers distinguish missing, restricted and accessible files per viewer', async (t) => {
+  const app = await createSensibleApp()
+  t.after(async () => app.close())
+  let scopeReads = 0
+  let reviewer = false
+  app.decorate('jwt', { sign: () => 'mock-file-token' } as never)
+  app.decorate('prisma', {
+    users: {
+      findUnique: async () => {
+        scopeReads++
+        return { platform_role: 'member' }
+      },
+      findMany: async () => [],
+    },
+    institution_memberships: {
+      findMany: async () => (reviewer ? [{ institutionId: INSTITUTION_ID }] : []),
+    },
+    lab_memberships: { findMany: async () => [] },
+    institutions: { findMany: async () => [] },
+    paper_authors: { findMany: async () => [] },
+    oss_files: { findMany: async () => [{ id: FILE_ID }, { id: 'open-file' }] },
+  } as never)
+
+  type Input = Parameters<typeof formatPapers>[1][number]
+  const record = (file: string | null, restricted: boolean): Input => ({
+    paper: { id: PAPER_ID } as Input['paper'],
+    claim: {
+      submittedBy: 'submitter',
+      institutionId: INSTITUTION_ID,
+      labId: null,
+      review_status: 'approved',
+      fullTextRestricted: restricted,
+    } as Input['claim'],
+    submission: {
+      userId: 'uploader',
+      oss_file_id: file,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as Input['submission'],
+  })
+  const closed = record(FILE_ID, true)
+  const records = [closed, closed, record(null, false), record('open-file', false)]
+  const guest = await formatPapers(app, records, null)
+  assert.equal(guest[0].has_file, true)
+  assert.equal(guest[0].oss_file_id, null)
+  assert.equal(guest[2].has_file, false)
+  assert.equal(guest[3].oss_file_id, 'open-file')
+  assert.equal(guest[3].preview_url, null)
+
+  const reader = await formatPapers(app, records, USER_ID)
+  assert.equal(scopeReads, 1)
+  assert.equal(reader[0].has_file, true)
+  assert.equal(reader[0].oss_file_id, null)
+  assert.equal(reader[0].preview_url, null)
+  assert.equal(reader[0].download_url, null)
+  assert.equal(reader[0].file_url, null)
+  assert.ok(reader[3].preview_url)
+  assert.ok(reader[3].download_url)
+  for (const user of ['uploader', 'submitter']) {
+    const [own] = await formatPapers(app, [closed], user)
+    assert.ok(own.preview_url)
+  }
+  reviewer = true
+  const [permitted] = await formatPapers(app, [closed], USER_ID)
+  assert.ok(permitted.preview_url)
+  assert.ok(permitted.download_url)
+})
 
 test('ordinary users cannot update or delete global paper records', async (t) => {
   const app = await createSensibleApp()

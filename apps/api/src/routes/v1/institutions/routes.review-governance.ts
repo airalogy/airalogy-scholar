@@ -16,6 +16,7 @@ import { participantCandidates, verifyReviewParticipants } from '../../../review
 import { enqueueInboxEvent } from '../../../review/tasks'
 import { personnelGovernanceRoutes } from './routes.personnel-governance'
 import { assertPermissionManager, permissionContext } from '../../../administrators/access'
+import { importReviewer, ReviewerRecordSchema } from '../../../review/reviewer-record'
 import { reviewMode } from '../../../review/configuration'
 import {
   ConfirmPlan,
@@ -51,6 +52,35 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
     async (req) => ({
       code: 0 as const,
       data: { id: await savePlan(fastify, req.params.slug, req.user.userId, req.body) },
+    }),
+  )
+  fastify.post(
+    '/:slug/review-governance/plans/:planId/record',
+    {
+      schema: {
+        params: planParams,
+        body: ReviewerRecordSchema,
+        response: {
+          200: Type.Object({
+            code: Type.Literal(0),
+            data: Type.Object({
+              digest: Type.String(),
+              personId: Type.Union([Type.String(), Type.Null()]),
+              nodeId: Type.Union([Type.String(), Type.Null()]),
+            }),
+          }),
+        },
+      },
+    },
+    async (req) => ({
+      code: 0 as const,
+      data: await importReviewer(
+        fastify,
+        req.params.slug,
+        req.user.userId,
+        req.params.planId,
+        req.body,
+      ),
     }),
   )
   fastify.post(
@@ -254,11 +284,25 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
           return { contentType, mode, pending }
         }),
       )
-      const [plans, drafts] = await Promise.all([
+      const [plans, drafts, assignedReviewers] = await Promise.all([
         listPlans(fastify, admin.institutionId, request.query.offset ?? 0),
         fastify.prisma.institution_workflow_drafts.findMany({
           where: { institutionId: admin.institutionId },
           select: { contentType: true, definition: true, revision: true },
+        }),
+        fastify.prisma.institution_reviewer_grants.findMany({
+          where: {
+            institutionId: admin.institutionId,
+            workflowScope: { not: null },
+            revokedAt: null,
+          },
+          select: {
+            id: true,
+            personId: true,
+            person: {
+              select: { name: true, userId: true, is_active: true, manually_suspended: true },
+            },
+          },
         }),
       ])
       return {
@@ -267,6 +311,13 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
           modes,
           plans,
           drafts,
+          assignedReviewers: assignedReviewers.map(({ id, personId, person }) => ({
+            id,
+            personId,
+            name: person.name,
+            linked: !!person.userId,
+            active: person.is_active && !person.manually_suspended,
+          })),
           nextOffset:
             Math.max(grants.length, tasks.length, executionFailures.length, plans.length) === 100
               ? (request.query.offset ?? 0) + 100
@@ -352,6 +403,49 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
       return { code: 0 as const, data: null }
     },
   )
+  fastify.post(
+    '/:slug/review-governance/workflows/:contentType/check',
+    {
+      schema: {
+        params: Type.Object({
+          ...params.properties,
+          contentType: Type.Union([Type.Literal('paper'), Type.Literal('degree_thesis')]),
+        }),
+        body: Type.Object(
+          {
+            ...GovernedWorkflowSchema.properties,
+            draftRevision: Type.Optional(Type.Integer({ minimum: 0 })),
+          },
+          { additionalProperties: false },
+        ),
+        response: {
+          200: Type.Object({
+            code: Type.Literal(0),
+            data: Type.Object({
+              digest: Type.String(),
+              reviewers: Type.Array(
+                Type.Object({ order: Type.Integer(), name: Type.String(), linked: Type.Boolean() }),
+              ),
+            }),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const data = await saveGovernedWorkflow(
+        fastify,
+        request.params.slug,
+        request.user.userId,
+        request.params.contentType,
+        request.body,
+        false,
+        request.body.draftRevision,
+        true,
+      )
+      if (!data) throw fastify.httpErrors.internalServerError('No preview returned')
+      return { code: 0 as const, data }
+    },
+  )
   fastify.put(
     '/:slug/review-governance/workflows/:contentType',
     {
@@ -363,6 +457,7 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
         body: Type.Object(
           {
             ...GovernedWorkflowSchema.properties,
+            checkedDigest: Type.Optional(Type.String({ pattern: '^[0-9a-f]{64}$' })),
             draftOnly: Type.Optional(Type.Boolean()),
             draftRevision: Type.Optional(Type.Integer({ minimum: 0 })),
           },
@@ -380,6 +475,8 @@ export const reviewGovernanceRoutes: FastifyPluginAsyncTypebox = async (fastify)
         request.body,
         request.body.draftOnly,
         request.body.draftRevision,
+        false,
+        request.body.checkedDigest,
       )
       return { code: 0 as const, data: null }
     },

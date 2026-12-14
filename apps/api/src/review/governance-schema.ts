@@ -7,7 +7,25 @@ export const ReviewerRoleSchema = Type.Union([
   Type.Literal('supervisor'),
   Type.Literal('responsible'),
 ])
+const uuid = Type.String({ format: 'uuid' })
+export const NamedReviewerSchema = Type.Object(
+  {
+    kind: Type.Literal('designated'),
+    role: Type.Union([
+      Type.Literal('department'),
+      Type.Literal('library_intake'),
+      Type.Literal('library_final'),
+    ]),
+    personId: uuid,
+    nodeId: Type.Optional(uuid),
+    // Compiled by the server. A submitted ID never creates or selects a grant.
+    grantId: Type.Optional(uuid),
+  },
+  { additionalProperties: false },
+)
+export type NamedReviewer = Static<typeof NamedReviewerSchema>
 export const ReviewGroupSchema = Type.Union([
+  NamedReviewerSchema,
   Type.Object(
     {
       kind: Type.Literal('role'),

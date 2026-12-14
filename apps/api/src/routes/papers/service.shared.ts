@@ -22,6 +22,7 @@ export interface ClaimRecord {
   reviewWorkflowId: string | null
   currentReviewStep: number | null
   reviewCaseId: string
+  fullTextRestricted: boolean
   submittedBy: string
   submissionId: string | null
   collectedAt?: Date | null
@@ -72,6 +73,7 @@ export interface FormattedPaper {
   authors: FormattedPaperAuthor[]
   boundMembers: InstitutionPaperBoundMember[]
   oss_file_id: string | null
+  has_file: boolean
   preview_url: string | null
   download_url: string | null
   file_url: string | null
@@ -151,6 +153,7 @@ export const toClaimRecord = (claim: ClaimWithReviewCase): ClaimRecord => {
     reviewWorkflowId: claim.review_case.workflowId,
     currentReviewStep: claim.review_case.currentStep,
     reviewCaseId: claim.reviewCaseId,
+    fullTextRestricted: claim.fullTextRestricted,
     submittedBy: claim.submittedBy,
     submissionId: claim.submissionId,
     collectedAt: claim.review_case.collectedAt,
