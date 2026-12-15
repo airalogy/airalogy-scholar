@@ -666,7 +666,7 @@
     "apps/web/test/governance-workspace.test.ts": "51fa258ab89a32fc180c2f9e0060816f813dcb5660a4a27de539651c960d667e",
     "apps/web/test/identity-review.test.ts": "1ca8070f329954fa820b855ff7d875bae8eb86b8069b16eb8fda7dce6435f936",
     "apps/web/test/institution-credentials.test.ts": "1d72fb5ed85833400b361e7726b6d64e83cc331a7df5891723baf3aaa9245a8c",
-    "apps/web/test/institution-links.test.ts": "4eec177e5e430d8ebf1aabd83ef99e716cff9cd29b69e2d795b10b6df54cd925",
+    "apps/web/test/institution-links.test.ts": "cf5a3190064f915ced13840b36155280ada5e425901825bb8c691b2e5cb45a32",
     "apps/web/test/institution-paper-fields.test.ts": "e9e7fe6cb4b8c982b77cd57e2bc7a3044037c9d9211fa5094b8686e7290b5e89",
     "apps/web/test/markdown.test.ts": "e42bde6a861ef719308d358b56e51481067e5df32180669ba1524c08e3b5f0cf",
     "apps/web/test/output-claims.test.ts": "d2f5804eb80ce7ff701f8dc730410c1eb842ad17ec03d0fe7509a8781877f5c5",
