@@ -46,7 +46,7 @@ const createAdminRoute = ({
 
 export const adminRoutes: RouteRecordRaw[] = [
   createAdminRoute({ path: '/admin/resource-access', name: 'AdminResourceAccess', component: () => import('../views/AdminResourceAccess.vue'), capabilities: ['manage_platform', 'manage_institutions'] }),
-  createAdminRoute({ path: '/admin/institutions/:slug/governance', name: 'AdminGovernance', component: () => import('../views/AdminGovernance.vue'), capabilities: ['manage_platform', 'manage_institutions'] }),
+  createAdminRoute({ path: '/admin/governance', name: 'AdminGovernance', component: () => import('../views/AdminGovernance.vue'), capabilities: ['manage_platform', 'manage_institutions'] }),
   createAdminRoute({
     path: '/admin',
     name: 'AdminHome',
@@ -92,7 +92,7 @@ export const adminRoutes: RouteRecordRaw[] = [
     platformOnlyInPublic: true,
   }),
   createAdminRoute({
-    path: '/admin/institutions/:slug',
+    path: '/admin/institution',
     name: 'AdminInstitutionContent',
     component: () => import('../views/AdminInstitutionContent.vue'),
     capabilities: [
@@ -103,7 +103,7 @@ export const adminRoutes: RouteRecordRaw[] = [
     ],
   }),
   createAdminRoute({
-    path: '/admin/institutions/:slug/members',
+    path: '/admin/members',
     name: 'AdminInstitutionMembers',
     component: () => import('../views/AdminInstitutionMembers.vue'),
     capabilities: ['manage_platform', 'manage_institutions'],
@@ -116,7 +116,23 @@ export const adminRoutes: RouteRecordRaw[] = [
   }),
 ]
 
+// Historical page links only. The matched slug is never used to select an API scope.
+const legacyInstitutionPaths: [string, string][] = [
+  ['/admin/institutions/:slug', 'AdminInstitutionContent'],
+  ['/admin/institutions/:slug/members', 'AdminInstitutionMembers'],
+  ['/admin/institutions/:slug/governance', 'AdminGovernance'],
+  ['/institutions/:slug/papers', 'Papers'],
+  ['/institutions/:slug/colleges/:collegeSlug/papers', 'InstitutionCollegePapers'],
+  ['/institutions/:slug/output-catalogue', 'OutputCatalogue'],
+]
+const legacyInstitutionRoutes: RouteRecordRaw[] = legacyInstitutionPaths.map(([path, target]) => ({
+  path,
+  component: EmptyRouteView,
+  meta: { legacyInstitutionTarget: target },
+}))
+
 export const appRoutes: RouteRecordRaw[] = [
+  ...legacyInstitutionRoutes,
   {
     path: '/about',
     name: 'About',
@@ -179,13 +195,7 @@ export const appRoutes: RouteRecordRaw[] = [
     meta: { allowAnonymous: true, publicContent: true },
   },
   {
-    path: '/institutions/:slug/papers',
-    name: 'InstitutionPapers',
-    component: () => import('../views/Papers.vue'),
-    meta: { allowAnonymous: true, publicContent: true },
-  },
-  {
-    path: '/institutions/:slug/colleges/:collegeSlug/papers',
+    path: '/colleges/:collegeSlug/papers',
     name: 'InstitutionCollegePapers',
     component: () => import('../views/Papers.vue'),
     meta: { allowAnonymous: true, publicContent: true },
@@ -298,7 +308,7 @@ export const appRoutes: RouteRecordRaw[] = [
   ...adminRoutes,
   { path: '/reviews', name: 'MyReviewTasks', component: () => import('../views/MyReviewTasks.vue') },
   { path: '/reviews/output-claims', name: 'MyOutputClaims', component: () => import('../views/MyOutputClaims.vue') },
-  { path: '/institutions/:slug/output-catalogue', name:'OutputCatalogue', component:()=>import('../views/OutputCatalogue.vue'), meta:{allowAnonymous:true,publicContent:true} },
+  { path: '/output-catalogue', name:'OutputCatalogue', component:()=>import('../views/OutputCatalogue.vue'), meta:{allowAnonymous:true,publicContent:true} },
   { path: '/reviews/tasks/:taskId', name: 'ReviewTaskDetail', component: () => import('../views/ReviewTaskDetail.vue') },
   { path: '/reviews/cases/:caseId', name: 'ReviewProgress', component: () => import('../views/ReviewProgress.vue') },
   {
@@ -350,23 +360,19 @@ router.beforeEach(async (to) => {
     return resolveFeatureRedirectPath(to.path, redirectPath, papersHomePath)
   }
 
-  if (typeof to.name === 'string' && to.name === 'Papers' && papersHomePath !== '/papers') {
-    return papersHomePath
-  }
+  const legacyTarget = to.meta.legacyInstitutionTarget
+  const knownSlug = (slug: unknown): boolean =>
+    typeof slug === 'string' && (slug === fixedInstitutionSlug ||
+      publicConfig.navigation.legacyInstitutionSlugs?.includes(slug) === true)
 
-  if (
-    typeof to.name === 'string' &&
-    (to.name === 'InstitutionPapers' || to.name === 'InstitutionCollegePapers' || to.name === 'OutputCatalogue') &&
-    String(to.params.slug ?? '') !== fixedInstitutionSlug
-  ) {
+  if (typeof legacyTarget === 'string') {
+    if (!knownSlug(to.params.slug)) return { name: 'AdminAccessDenied', replace: true }
     return {
-      name: to.name,
-      params: {
-        ...to.params,
-        slug: fixedInstitutionSlug,
-      },
+      name: legacyTarget,
+      params: to.params.collegeSlug ? { collegeSlug: to.params.collegeSlug } : {},
       query: to.query,
       hash: to.hash,
+      replace: true,
     }
   }
 
@@ -378,15 +384,9 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin === true) {
-    if (
-      (to.name === 'AdminInstitutionContent' || to.name === 'AdminInstitutionMembers' || to.name === 'AdminGovernance') &&
-      to.params.slug !== fixedInstitutionSlug
-    ) {
-      return { name: 'AdminAccessDenied' }
-    }
     if (to.name === 'AdminAcademicSubjects' && 'institution' in to.query) {
-      if (to.query.institution !== fixedInstitutionSlug) return { name: 'AdminAccessDenied' }
-      return { name: to.name, query: { scope: 'institution' }, replace: true }
+      if (!knownSlug(to.query.institution)) return { name: 'AdminAccessDenied' }
+      return { name: to.name, query: { ...to.query, institution: undefined, scope: 'institution' }, hash: to.hash, replace: true }
     }
 
     if (!adminAccessResolved.value) {

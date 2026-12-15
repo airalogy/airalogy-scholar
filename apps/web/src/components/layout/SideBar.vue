@@ -184,7 +184,6 @@ const isActive = (path: string): boolean => {
 const isPaperRouteActive = (): boolean => {
   return [
     'Papers',
-    'InstitutionPapers',
     'InstitutionCollegePapers',
     'LabPapers',
     'ScholarPapers',

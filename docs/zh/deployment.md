@@ -71,7 +71,7 @@ cp deploy/.env.example deploy/.env
 - `SCHOLAR_API_IMAGE`、`SCHOLAR_WEB_IMAGE`、`POSTGRES_IMAGE`；
 - `POSTGRES_PASSWORD` 和 `DATABASE_URL`；
 - `JWT_SECRET`（至少 32 个随机字符）；
-- `MANAGEMENT_MODE`、`INSTITUTION_SLUG` 和 `CONTENT_ACCESS_MODE`；
+- `MANAGEMENT_MODE`、`INSTITUTION_SLUG` 和 `CONTENT_ACCESS_MODE`；其中 `INSTITUTION_SLUG` 是数据库中的机构短标识，使用 1–200 个小写英文字母或数字，可用单个连字符分段（如 `example-university`），与机构显示名称、论文前缀 `INSTITUTION_CODE` 无关。
 - 登录方式、AI、上传、论坛和年谱开关；
 - 本地文件或对象存储配置；
 - 应用名称及经机构授权的品牌资源 URL。
@@ -180,8 +180,11 @@ deploy/scholarctl bootstrap
 | `DEPLOYMENT_MODE=private` | 学校自行运维的实例使用 `MANAGEMENT_MODE=self_hosted`。 |
 | `DEPLOYMENT_MODE=public` | Airalogy 运维、导入需审核的租户使用 `MANAGEMENT_MODE=airalogy_managed`；每个租户仍只服务一个机构。 |
 | `PRIVATE_INSTITUTION_SLUG` / `INSTITUTION_LOGIN_INSTITUTION_SLUG` | 将已有机构的 slug 写入 `INSTITUTION_SLUG`，生产启动时必填。 |
+| 旧的带机构名网页链接 | 页面使用 `/papers`、`/admin/institution`、`/admin/members` 和 `/admin/governance`。可选 `INSTITUTION_SLUG_ALIASES` 默认为空，用英文逗号分隔原标识（最多 20 个，公开可见），仅用于旧网页跳转，不能用于登录或 API。 |
 | 内容可见性 | 显式选择 `CONTENT_ACCESS_MODE=public` 或 `authenticated`；管理方式不决定内容可见性。需要登录才能访问的知识库应设置 `authenticated`。 |
 | `INSTITUTION_SSO_EXTERNAL_ID_FIELD` | 将 `INSTITUTION_SSO_INTERNAL_ID_FIELD` 配置为经学校确认的规范内部 ID 字段，不能直接把 SSO 的 `sub` 或邮箱当作工号、学号。 |
+
+改名不能只改环境变量。旧标识不符合规范时，升级前先备份、停写，在原机构记录上更新 `slug`，保持机构 ID 不变，同步调整部署和适配器的标识，并将旧值加入别名。核对登录、接口状态、旧链接和原有权限后再恢复任务；回退时一起还原配置和原标识。
 
 迁移会保留组织人员、学者映射、成员账号、邀请、任职和论文作者绑定。同名人员保持独立，冲突的历史关联需要明确处理。已有成员缺少已知内部 ID 时，会获得仅用于迁移的 `legacy-user:` 编号；启用 SSO 自动绑定前，需将它们与学校的真实编号核对并对应。
 

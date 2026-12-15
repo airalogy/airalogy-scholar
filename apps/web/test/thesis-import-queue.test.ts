@@ -124,7 +124,7 @@ it('separates imported records from review decisions and links to the protected 
     expect(mocks.workflow).toHaveBeenCalledWith('example-university', 'degree_thesis')
     expect(host.querySelector('.workflow-panel h2')?.textContent).toBe('学位论文审核流程')
     expect(host.querySelector('.workflow-panel :is(select, input, .edit-btn, form)')).toBeNull()
-    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review&content=degree_thesis')
+    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/governance?tab=review&content=degree_thesis')
     host.querySelectorAll<HTMLButtonElement>('.queue-switch button')[1]!.click()
     await settle()
     expect(mocks.queue.mock.calls[1][0]).not.toHaveProperty('institution_id')
@@ -188,7 +188,7 @@ it('keeps the ordinary paper queue read-only and links only to paper workflow se
     expect(mocks.workflow).toHaveBeenCalledExactlyOnceWith('example-university', 'paper')
     expect(host.querySelector('.workflow-panel h2')?.textContent).toBe('普通论文审核流程')
     expect(host.querySelector('.workflow-panel :is(select, input, form, .edit-btn)')).toBeNull()
-    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/institutions/example-university/governance?tab=review&content=paper')
+    expect(host.querySelector('.workflow-panel a')?.getAttribute('href')).toBe('/admin/governance?tab=review&content=paper')
   } finally {
     app.unmount()
     get.mockRestore()

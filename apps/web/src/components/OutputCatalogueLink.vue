@@ -2,7 +2,7 @@
   <router-link
     v-if="enabled"
     class="catalogue-link"
-    :to="{ name: 'OutputCatalogue', params: { slug } }"
+    :to="{ name: 'OutputCatalogue' }"
     >{{ t('outputs.siteCatalogue') }} →</router-link
   >
 </template>

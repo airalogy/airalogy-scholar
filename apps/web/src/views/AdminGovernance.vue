@@ -4,7 +4,7 @@
       <nav class="ws-crumbs" :aria-label="t('workspace.breadcrumb')">
         <router-link to="/admin">{{ t('adminHome.title') }}</router-link>
         <icon-right aria-hidden="true" />
-        <router-link :to="{ name: 'AdminInstitutionMembers', params: { slug } }">{{
+        <router-link :to="{ name: 'AdminInstitutionMembers' }">{{
           t('governance.members')
         }}</router-link>
       </nav>
@@ -79,7 +79,7 @@ import ReviewRoutePanel from '@/components/ReviewRoutePanel.vue'
 import InstitutionIntegrationsPanel from '@/components/InstitutionIntegrationsPanel.vue'
 import { governanceAccess, type GovernanceAccess } from '@/utils/governanceAccess'
 import { getMyProfile } from '@/api/users'
-import { getCurrentPublicConfig } from '@/composables/usePublicConfig'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import '@/theme/workspace.css'
 import '@/theme/review-workspace.css'
 
@@ -92,7 +92,7 @@ const reviewType = computed<ReviewWorkflowContentType>(() =>
 const selectType = (content: ReviewWorkflowContentType): void => {
   void router.replace({ path: route.path, query: { tab: 'review', content } })
 }
-const slug = computed(() => String(route.params.slug))
+const { slug } = useSiteInstitution()
 const handbook = computed(
   () =>
     '/docs/' + (locale.value.startsWith('en') ? 'en' : 'zh') + '/administration/personnel-review',
@@ -133,7 +133,10 @@ const checkAccess = async (): Promise<void> => {
   access.value = 'none'
   failed.value = false
   try {
-    if (slug.value !== getCurrentPublicConfig().institution.slug) return
+    if (!slug.value) {
+      failed.value = true
+      return
+    }
     const profile = await getMyProfile()
     if (version !== generation) return
     const membership = profile.institution_memberships.find((item) => item.slug === slug.value)

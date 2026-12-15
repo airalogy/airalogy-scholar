@@ -1,3 +1,4 @@
+import { isInstitutionSlug, parseLegacyInstitutionSlugs } from './institution-slug'
 import type { FastifyInstance } from 'fastify'
 
 export type ManagementMode = 'airalogy_managed' | 'self_hosted'
@@ -51,6 +52,7 @@ export interface DeploymentBrandingConfig {
 
 export interface DeploymentNavigationConfig {
   defaultHomePath: string
+  legacyInstitutionSlugs?: string[]
 }
 
 export interface DeploymentPaperLibraryConfig {
@@ -168,6 +170,13 @@ export const buildDeploymentRuntimeConfig = (fastify: FastifyInstance): Deployme
   if (!fixedInstitutionSlug) {
     throw new Error('INSTITUTION_SLUG is required in production')
   }
+  if (!isInstitutionSlug(fixedInstitutionSlug)) {
+    throw new Error('Invalid INSTITUTION_SLUG: use lowercase letters, digits and single hyphens')
+  }
+  const legacyInstitutionSlugs = parseLegacyInstitutionSlugs(
+    fastify.config.INSTITUTION_SLUG_ALIASES,
+    fixedInstitutionSlug,
+  )
   const institutionLogin: DeploymentInstitutionLoginConfig = {
     institutionSlug: fixedInstitutionSlug,
   }
@@ -205,7 +214,7 @@ export const buildDeploymentRuntimeConfig = (fastify: FastifyInstance): Deployme
     institutionWatermarkUrl,
   }
   const paperLibrary: DeploymentPaperLibraryConfig = {
-    defaultPath: `/institutions/${fixedInstitutionSlug}/papers`,
+    defaultPath: '/papers',
     fixedInstitutionSlug,
   }
   const scholarTimeline: DeploymentScholarTimelineConfig = {
@@ -329,6 +338,7 @@ export const buildDeploymentRuntimeConfig = (fastify: FastifyInstance): Deployme
     branding,
     navigation: {
       defaultHomePath: features.aiChat ? '/chat' : paperLibrary.defaultPath,
+      ...(legacyInstitutionSlugs.length ? { legacyInstitutionSlugs } : {}),
     },
     paperLibrary,
     scholarTimeline,

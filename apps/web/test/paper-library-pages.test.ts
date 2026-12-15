@@ -26,7 +26,7 @@ vi.mock('@/api/labs', () => ({ getLab: vi.fn() }))
 const token = ref('')
 const adminAccess = ref({ manage_institutions: false })
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isLoggedIn: computed(() => Boolean(token.value)), token, adminAccess }) }))
-vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ features: ref({ degreeTheses: true }), paperLibrary: ref({ defaultPath: '/papers' }) }) }))
+vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ publicConfig: ref({ institution: { slug: 'demo' } }), loadError: ref(''), features: ref({ degreeTheses: true }), paperLibrary: ref({ defaultPath: '/papers' }) }) }))
 vi.mock('@/api/institutions', () => ({ getInstitution: vi.fn() }))
 
 const version: DegreeThesisVersion = {
@@ -65,8 +65,7 @@ const mount = async (path: string): Promise<void> => {
   router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/papers', name: 'Papers', component: Papers },
     { path: '/papers/:id', name: 'PaperDetail', component: PaperDetail },
-    { path: '/institutions/:slug/papers', name: 'InstitutionPapers', component: Papers },
-    { path: '/institutions/:slug/colleges/:collegeSlug/papers', name: 'InstitutionCollegePapers', component: Papers },
+    { path: '/colleges/:collegeSlug/papers', name: 'InstitutionCollegePapers', component: Papers },
     { path: '/labs/:slug/papers', name: 'LabPapers', component: Papers },
     { path: '/theses', name: 'Theses', component: Theses },
     { path: '/theses/:id', name: 'ThesisDetail', component: ThesisDetail },
@@ -114,6 +113,7 @@ beforeEach(() => {
   vi.mocked(listDegreeTheses).mockResolvedValue({ items: [thesis()], total: 45 })
   vi.mocked(listMyDegreeTheses).mockResolvedValue({ items: [thesis()], total: 1 })
   vi.mocked(listPapers).mockResolvedValue({ items: [paper], total: 25, statusTotals: { approved: 25, archived: 0, changes_requested: 0, draft: 0, not_submitted: 0, pending_review: 0 } })
+  vi.mocked(getInstitution).mockResolvedValue({ id: 'demo', slug: 'demo', name: 'Demo', labs: [] } as unknown as Awaited<ReturnType<typeof getInstitution>>)
   vi.mocked(searchAuthors).mockResolvedValue({ items: [], total: 0 })
 })
 afterEach(() => {
@@ -273,7 +273,8 @@ describe('paper library pages', () => {
     vi.mocked(getInstitution).mockResolvedValue({ id: 'demo', name: '示例大学', slug: 'demo',
       labs: [{ id: 'lab-demo', slug: 'sample', name: '示例实验室', college: '示例学院' }],
     } as Awaited<ReturnType<typeof getInstitution>>)
-    await mount('/institutions/demo/papers')
+    await mount('/papers')
+    expect(getInstitution).toHaveBeenCalledWith('demo')
     expect(document.querySelector('.library-context')?.textContent).toBe('示例大学')
     const browse = document.querySelector('details')!
     expect(browse.open).toBe(false)

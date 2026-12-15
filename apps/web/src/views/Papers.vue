@@ -9,7 +9,7 @@
         <h1>{{ pageTitle }}</h1>
         <p>{{ pageSubtitle }}</p>
       </header>
-      <OutputCatalogueLink v-if="isLibraryHome && siteConfig?.institution?.slug" :slug="siteConfig.institution.slug" />
+      <OutputCatalogueLink v-if="isLibraryHome && siteSlug" :slug="siteSlug" />
       <form role="search" :aria-label="$t('paperLibrary.publications')" @submit.prevent="applyFilters">
         <div class="papers-search-row">
           <input v-model="queryText" class="papers-search-input" type="search"
@@ -83,7 +83,7 @@
             <router-link
               v-for="college in institutionQuickBrowse.colleges"
               :key="college"
-              :to="{ name: 'InstitutionCollegePapers', params: { slug: currentInstitutionSlug, collegeSlug: college } }"
+              :to="{ name: 'InstitutionCollegePapers', params: { collegeSlug: college } }"
               class="browse-chip"
             >
               {{ college }}
@@ -159,6 +159,7 @@ import { useI18n } from 'vue-i18n'
 import PaperInfoCard from '@/components/PaperInfoCard.vue'
 import OutputCatalogueLink from '@/components/OutputCatalogueLink.vue'
 import PaperLibraryNavigation from '@/components/PaperLibraryNavigation.vue'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import {
   listPapers,
@@ -181,8 +182,9 @@ import { hasPublishYear } from '@/utils/papers'
 const pageSize = 10
 const route = useRoute()
 const router = useRouter()
-const { features, publicConfig: siteConfig } = usePublicConfig()
-const isLibraryHome = computed(() => ['Papers', 'InstitutionPapers'].includes(String(route.name)))
+const { features } = usePublicConfig()
+const { slug: siteSlug } = useSiteInstitution()
+const isLibraryHome = computed(() => route.name === 'Papers')
 const { t, locale } = useI18n()
 const { isLoggedIn, token } = useAuth()
 
@@ -212,7 +214,6 @@ const filtersExpanded = ref(false)
 const filterCount = computed(() => [selectedAuthorId.value, selectedPaperType.value, yearFrom.value, yearTo.value].filter((value) => value !== undefined && value !== '').length)
 
 const pageScope = ref<PageScope>({ kind: 'default' })
-const currentInstitutionSlug = ref('')
 const currentInstitution = ref<InstitutionDetailResponse | null>(null)
 
 const paperTypeOptions = computed(() => {
@@ -400,15 +401,14 @@ const handleAuthorSearch = async (keyword: string): Promise<void> => {
 const buildPresetParams = async (currentRequest: number): Promise<Partial<ListPapersParams>> => {
   const routeName = route.name
   const routeParams = { ...route.params }
-  currentInstitutionSlug.value = ''
   currentInstitution.value = null
   pageScope.value = { kind: 'default' }
 
-  if (routeName === 'InstitutionPapers' || routeName === 'InstitutionCollegePapers') {
-    const institution = await getInstitution(String(routeParams.slug ?? ''))
+  if (routeName === 'Papers' || routeName === 'InstitutionCollegePapers') {
+    if (!siteSlug.value) throw new Error(t('papersPage.listLoadFailed'))
+    const institution = await getInstitution(siteSlug.value)
     if (currentRequest !== requestId) return {}
     currentInstitution.value = institution
-    currentInstitutionSlug.value = institution.slug
 
     const college = routeName === 'InstitutionCollegePapers'
       ? String(routeParams.collegeSlug ?? '').trim()
@@ -506,7 +506,7 @@ watch(token, () => {
 watch(
   () => route.fullPath,
   () => {
-    if (!['Papers', 'InstitutionPapers', 'InstitutionCollegePapers', 'LabPapers', 'ScholarPapers'].includes(String(route.name))) return
+    if (!['Papers', 'InstitutionCollegePapers', 'LabPapers', 'ScholarPapers'].includes(String(route.name))) return
     const numberQuery = (key: string, min: number, max: number): number | undefined => {
       const value = typeof route.query[key] === 'string' && route.query[key].trim() ? Number(route.query[key]) : NaN
       return Number.isInteger(value) && value >= min && value <= max ? value : undefined

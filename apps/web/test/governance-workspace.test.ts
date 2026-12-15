@@ -33,7 +33,7 @@ vi.mock('@/api/personnel-governance', async (original) => ({
   personnelGet: vi.fn(),
 }))
 vi.mock('@/components/ReviewFlow.vue', () => ({ default: { template: '<div />' } }))
-const base = '/admin/institutions/example-university/governance'
+const base = '/admin/governance'
 const fixture = (role: string): UserProfile =>
   ({
     admin_access: { manage_platform: role === 'platform' },
@@ -51,10 +51,10 @@ const open = async (path: string): Promise<Router> => {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/admin/institutions/:slug/governance', component: AdminGovernance },
+      { path: '/admin/governance', component: AdminGovernance },
       {
         name: 'AdminInstitutionMembers',
-        path: '/admin/institutions/:slug/members',
+        path: '/admin/members',
         component: placeholder,
       },
       { path: '/admin', component: placeholder },
@@ -175,10 +175,12 @@ it.each(['member', 'different institution', 'verification failure'])(
   async (role) => {
     if (role === 'verification failure')
       vi.mocked(getMyProfile).mockRejectedValue(new Error('offline'))
-    else vi.mocked(getMyProfile).mockResolvedValue(fixture(role === 'member' ? role : 'platform'))
-    await open(
-      role === 'different institution' ? base.replace('example-university', 'elsewhere') : base,
-    )
+    else if (role === 'different institution')
+      vi.mocked(getMyProfile).mockResolvedValue({
+        ...fixture('owner'), institution_memberships: [{ slug: 'elsewhere', role: 'owner' }],
+      } as UserProfile)
+    else vi.mocked(getMyProfile).mockResolvedValue(fixture('member'))
+    await open(base)
     expect(document.querySelector('[role=alert]')).not.toBeNull()
     expect(loadDirectory).not.toHaveBeenCalled()
     expect(loadConnectors).not.toHaveBeenCalled()

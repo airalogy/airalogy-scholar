@@ -31,12 +31,12 @@
         <div class="header-actions">
           <router-link
             v-if="institution"
-            :to="`/admin/institutions/${institution.slug}`"
+            to="/admin/institution"
             class="secondary-link"
           >
             {{ $t('adminInstitutionMembers.viewInstitutionContent') }}
           </router-link>
-          <router-link v-if="institution && workspaceAccess !== 'none'" :to="governancePath(institution.slug, workspaceAccess === 'monitor')" class="secondary-link">
+          <router-link v-if="institution && workspaceAccess !== 'none'" :to="governancePath(workspaceAccess === 'monitor')" class="secondary-link">
             {{ $t(workspaceAccess === 'manage' ? 'governance.title' : 'connectors.title') }}
           </router-link>
         </div>
@@ -544,7 +544,7 @@
 import { governanceAccess, governancePath } from '@/utils/governanceAccess'
 import { governancePut, governanceBase } from '@/api/governance'
 import { computed, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -568,7 +568,7 @@ import InstitutionIdentityRequestsPanel from '@/components/InstitutionIdentityRe
 import InstitutionIdentifiersPanel from '@/components/InstitutionIdentifiersPanel.vue'
 import AdministratorGovernancePanel from '@/components/AdministratorGovernancePanel.vue'
 
-const route = useRoute()
+const { slug: configuredSlug } = useSiteInstitution()
 const { t, locale } = useI18n()
 const roleGuideOpen = ref(false)
 const roleGuideEntries = [
@@ -595,7 +595,7 @@ const editMemberName = (member: InstitutionMembershipItem): void => {
 const saveMemberName = async (): Promise<void> => {
   const member = nameTarget.value
   const slug = institution.value?.slug
-  if (!member || !slug || slug !== route.params.slug || !institution.value?.access.can_manage_members || !canManageMember(member.role) || nameBusy.value || !canSaveName.value) return
+  if (!member || !slug || slug !== configuredSlug.value || !institution.value?.access.can_manage_members || !canManageMember(member.role) || nameBusy.value || !canSaveName.value) return
   nameBusy.value = true
   try {
     await governancePut(`${governanceBase(slug)}/members/${member.userId}/display-name`, { displayName: nameText.value.trim() || null, expectedName: member.displayName ?? null, reason: nameReason.value.trim() })
@@ -868,9 +868,9 @@ const loadMemberships = async (slug: string): Promise<void> => {
   isMembershipLoading.value = true
   try {
     const items = await listInstitutionMemberships(slug)
-    if (route.params.slug === slug) memberships.value = items
+    if (configuredSlug.value === slug) memberships.value = items
   } finally {
-    if (route.params.slug === slug) isMembershipLoading.value = false
+    if (configuredSlug.value === slug) isMembershipLoading.value = false
   }
 }
 
@@ -883,15 +883,15 @@ const loadProvisions = async (slug: string): Promise<void> => {
   isProvisionLoading.value = true
   try {
     const items = await listInstitutionProvisions(slug)
-    if (route.params.slug === slug) provisions.value = items
+    if (configuredSlug.value === slug) provisions.value = items
   } finally {
-    if (route.params.slug === slug) isProvisionLoading.value = false
+    if (configuredSlug.value === slug) isProvisionLoading.value = false
   }
 }
 
 const refreshInstitutionDetail = async (slug: string): Promise<void> => {
   const detail = await getInstitution(slug)
-  if (route.params.slug !== slug) return
+  if (configuredSlug.value !== slug) return
   institution.value = detail
   syncFormState()
 }
@@ -904,21 +904,21 @@ const load = async (slug: string): Promise<void> => {
 
   try {
     await refreshInstitutionDetail(slug)
-    if (route.params.slug !== slug) return
+    if (configuredSlug.value !== slug) return
     await Promise.all([loadMemberships(slug), loadProvisions(slug)])
   } catch (error) {
-    if (route.params.slug !== slug) return
+    if (configuredSlug.value !== slug) return
     institution.value = null
     memberships.value = []
     provisions.value = []
     loadError.value = getErrorMessage(error, t('adminInstitutionMembers.loadFailed'))
   } finally {
-    if (route.params.slug === slug) isLoading.value = false
+    if (configuredSlug.value === slug) isLoading.value = false
   }
 }
 
 const saveInstitutionContent = async (): Promise<void> => {
-  const slug = String(route.params.slug ?? '')
+  const slug = configuredSlug.value
   if (!slug || !institution.value) {
     return
   }
@@ -940,7 +940,7 @@ const saveInstitutionContent = async (): Promise<void> => {
 
 const saveProvision = async (): Promise<void> => {
   if (!requirePermissionReason()) return
-  const slug = String(route.params.slug ?? '')
+  const slug = configuredSlug.value
   if (!slug || !canSubmitProvision.value) {
     return
   }
@@ -992,7 +992,7 @@ const copyProvisionToken = async (provisionId: string, token: string): Promise<v
 
 const disableProvision = async (provisionId: string): Promise<void> => {
   if (!requirePermissionReason()) return
-  const slug = String(route.params.slug ?? '')
+  const slug = configuredSlug.value
   if (!slug) {
     return
   }
@@ -1034,7 +1034,7 @@ const requestChange = (
   importData = false,
   internalId?: string,
 ): void => {
-  if (!institution.value?.access.can_manage_members || institution.value.slug !== route.params.slug || actionUserId.value || pendingChange.value) return
+  if (!institution.value?.access.can_manage_members || institution.value.slug !== configuredSlug.value || actionUserId.value || pendingChange.value) return
   const userId = 'userId' in person ? person.userId : person.id
   const current = memberships.value.find(member => member.userId === userId)
   if (current && !canManageMember(current.role)) return
@@ -1059,7 +1059,7 @@ const confirmChange = async (): Promise<void> => {
   const change = pendingChange.value
   const reason = changeReason.value.trim()
   if (!change || actionUserId.value || reason.length < 3 || reason.length > 1000 ||
-    change.slug !== route.params.slug || !institution.value?.access.can_manage_members) return
+    change.slug !== configuredSlug.value || !institution.value?.access.can_manage_members) return
 
   actionUserId.value = change.userId
   changeError.value = ''
@@ -1117,7 +1117,7 @@ const handleProvisionImportPermissionChange = (value: unknown): void => {
 }
 
 watch(
-  () => String(route.params.slug ?? ''),
+  configuredSlug,
   (slug) => {
     section.value = 'members'
     nameTarget.value = null

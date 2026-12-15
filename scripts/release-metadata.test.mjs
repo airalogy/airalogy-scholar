@@ -304,6 +304,18 @@ fail('unexpected Compose command: ' + command)
   return { ...fixture, run, log, clearLog, seedCache, upgradeRecord, envPath, configured, stateDirectory, backupDirectory, imageReferences }
 }
 
+test('preflight rejects invalid institution identifiers before changing services', async () => {
+  const fixture = await prepareDeploymentFixture()
+  for (const slug of ['示例大学', 'Bad', 'demo--u', 'demo/', 'a'.repeat(201)]) {
+    const result = fixture.run('preflight', { INSTITUTION_SLUG: slug })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Invalid INSTITUTION_SLUG/)
+  }
+  const valid = fixture.run('preflight', { INSTITUTION_SLUG: 'demo-u', INSTITUTION_SLUG_ALIASES: '示例大学' })
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.doesNotMatch(await fixture.log(), /(?:^pull | stop | start | up | exec | run )/m)
+})
+
 test('prepare is repeatable, reuses exact native digests, and never changes services or data', async () => {
   const fixture = await prepareDeploymentFixture()
   const first = fixture.run('prepare')

@@ -8,8 +8,5 @@ export const governanceAccess = (
   return institutionRole === 'admin' ? 'monitor' : 'none'
 }
 
-export const governancePath = (slug: string, monitoring = false): string =>
-  '/admin/institutions/' +
-  encodeURIComponent(slug) +
-  '/governance' +
-  (monitoring ? '?tab=integrations' : '')
+export const governancePath = (monitoring = false): string =>
+  '/admin/governance' + (monitoring ? '?tab=integrations' : '')

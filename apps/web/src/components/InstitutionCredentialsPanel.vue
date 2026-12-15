@@ -27,7 +27,7 @@
 
     <aside v-if="showNext && !secret" ref="nextPanel" class="initial-prompt" tabindex="-1">
       <h3>{{ t('initialImport.question') }}</h3><p>{{ t('initialImport.saved') }}</p>
-      <div class="inline-actions"><a :href="governancePath(institution.slug, true)">{{ t('initialImport.start') }}</a>
+      <div class="inline-actions"><a :href="governancePath(true)">{{ t('initialImport.start') }}</a>
         <a-button @click="skipNext">{{ t('initialImport.later') }}</a-button></div>
     </aside>
     <InstitutionCredentialForm v-if="ready" ref="createForm" :institution="institution" :credentials="credentials"

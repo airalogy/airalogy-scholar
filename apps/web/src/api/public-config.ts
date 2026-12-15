@@ -27,6 +27,7 @@ export interface PublicBrandingConfig {
 
 export interface PublicNavigationConfig {
   defaultHomePath: string
+  legacyInstitutionSlugs?: string[]
 }
 
 export interface PublicPaperLibraryConfig {

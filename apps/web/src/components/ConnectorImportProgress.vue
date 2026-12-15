@@ -31,7 +31,7 @@
         <span v-if="!canManage">{{ tr('checkOwner') }}</span>
         <div v-else class="actions">
           <a v-if="row.kind === 'directory'" :href="dirUrl(row.runId)">{{ tr(row.runId ? 'reviewBatch' : 'prepareDir') }}</a>
-          <a :href="base + '#system-credentials'">{{ tr('credentials') }}</a>
+          <a href="/admin/institution#system-credentials">{{ tr('credentials') }}</a>
         </div>
       </details>
       <a v-if="canManage && row.runId && row.coverage?.state === 'awaiting'" :href="dirUrl(row.runId)">{{ tr('reviewBatch') }}</a>
@@ -48,8 +48,7 @@ const {t,locale} = useI18n()
 const tr = (key: string): string => t('initialImport.' + key)
 const date = (value: string): string => new Date(value).toLocaleString(locale.value)
 const num = (n: number): string => n.toLocaleString(locale.value)
-const base = computed(() => '/admin/institutions/'+encodeURIComponent(props.slug))
-const dirUrl = (run: string | null): string => base.value+'/governance?tab=directory'+(run ? '&run='+encodeURIComponent(run) : '')
+const dirUrl = (run: string | null): string => '/admin/governance?tab=directory'+(run ? '&run='+encodeURIComponent(run) : '')
 const tallies = (c: ConnectorCoverage): [string,number][] => [
   ['received',c.verified ?? 0], ['pending',c.held+(c.pending ?? 0)], ['omitted',c.omitted],
   ['outstanding',c.total-(c.verified ?? 0)-(c.pending ?? 0)-c.held-c.omitted],

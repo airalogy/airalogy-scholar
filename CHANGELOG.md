@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.9.1] - 2026-12-15
+
+- Use short, institution-independent URLs for the paper library, catalogue, member administration and review settings. Links containing the current or a configured former slug preserve filters, tabs and anchors. Permissions and data scope still follow the configured institution.
+- Validate `INSTITUTION_SLUG` before deployment. Use lowercase ASCII letters and numbers separated by single hyphens. Before upgrading a nonconforming deployment, [migrate the existing slug](./docs/en/deployment.md) and update integrations together. The optional public `INSTITUTION_SLUG_ALIASES` setting only handles old page links, not authentication or API requests.
+- No database migrations.
+
 ## [6.9.0] - 2026-12-14
 
 - Show a consistent institution name across member lists, profiles, review assignments and notifications. Preserve administrator corrections across directory imports without changing sign-in identifiers, publication bylines or past review signatures.

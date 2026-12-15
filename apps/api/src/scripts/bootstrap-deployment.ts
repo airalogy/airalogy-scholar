@@ -1,3 +1,4 @@
+import { isInstitutionSlug } from '../utils/institution-slug'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../../prisma/generated/client'
 import { bootstrapDeployment } from '../administrators/deployment'
@@ -10,7 +11,7 @@ const required = (key: string): string => {
 
 const institutionSlug = required('SCHOLAR_BOOTSTRAP_INSTITUTION_SLUG')
 if (
-  !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(institutionSlug) ||
+  !isInstitutionSlug(institutionSlug) ||
   (process.env.INSTITUTION_SLUG && process.env.INSTITUTION_SLUG !== institutionSlug)
 )
   throw new Error('Bootstrap institution must match INSTITUTION_SLUG')

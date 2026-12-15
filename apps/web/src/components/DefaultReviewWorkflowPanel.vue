@@ -101,7 +101,7 @@ const kind = computed({
   },
 })
 const typeLabel = computed(() => t(kind.value === 'paper' ? 'governance.paper' : 'governance.thesis'))
-const settingsPath = computed(() => governancePath(props.slug) + '?tab=review&content=' + kind.value)
+const settingsPath = computed(() => governancePath() + '?tab=review&content=' + kind.value)
 const state = ref<ReviewWorkflowState | null>(null)
 const loadFailed = ref(false)
 const editing = ref(false)

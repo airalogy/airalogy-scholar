@@ -42,7 +42,7 @@
 </template>
 <script setup lang="ts">
 import { ref, watch, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { useI18n } from 'vue-i18n'
 import { outputsGet } from '@/api/outputClaims'
 import { IconBook } from '@arco-design/web-vue/es/icon'
@@ -54,8 +54,8 @@ interface Row {
   doi: string | null
   status: string
 }
-const route = useRoute(),
-  { t } = useI18n(),
+const { slug } = useSiteInstitution()
+const { t } = useI18n(),
   items = ref<Row[]>([]),
   next = ref<number | null>(null),
   offset = ref(0),
@@ -71,8 +71,12 @@ const load = async (n: number): Promise<void> => {
   items.value = []
   next.value = null
   try {
+    if (!slug.value) {
+      error.value = t('papersPage.listLoadFailed')
+      return
+    }
     const d = await outputsGet<{ items: Row[]; next: number | null }>(
-      String(route.params.slug),
+      slug.value,
       '/catalogue',
       { offset: n },
       active.signal,
@@ -89,7 +93,7 @@ const load = async (n: number): Promise<void> => {
   }
 }
 watch(
-  () => route.params.slug,
+  slug,
   () => load(0),
   { immediate: true },
 )

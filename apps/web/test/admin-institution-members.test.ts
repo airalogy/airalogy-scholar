@@ -12,7 +12,7 @@ import {
 } from '@/api/institutions'
 import { searchUsers } from '@/api/users'
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { slug: 'example' } }) }))
+vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ publicConfig: { value: { institution: { slug: 'example' } } }, loadError: { value: '' } }) }))
 vi.mock('@/api/institutions')
 vi.mock('@/api/users')
 vi.mock('@/components/AdministratorGovernancePanel.vue', () => ({ default: { template: '<aside>Handoff</aside>' } }))

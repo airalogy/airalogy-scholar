@@ -96,12 +96,12 @@ const originalLinks = (data: UserProfile, items: InstitutionListItem[], settings
     if (settings.scholarTimeline.generationMode !== 'disabled' && (access.manage_platform || (settings.managementMode === 'self_hosted' && access.manage_institutions))) result.push('/admin/scholar-timelines')
   }
   for (const item of items) {
-    result.push(`/admin/institutions/${item.slug}`)
+    result.push(`/admin/institution`)
     const membership = data.institution_memberships.find((entry) => entry.slug === item.slug)
     if (access.manage_platform || membership?.role === 'owner' || membership?.role === 'admin') {
       result.push('/admin/resource-access')
-      if (access.manage_platform || membership?.role === 'owner') result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance`)
-      result.push(`/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=people`, `/admin/institutions/${encodeURIComponent(item.slug)}/governance?tab=integrations`, `/admin/institutions/${item.slug}/members`, '/admin/academic-subjects?scope=institution')
+      if (access.manage_platform || membership?.role === 'owner') result.push(`/admin/governance`)
+      result.push(`/admin/governance?tab=people`, `/admin/governance?tab=integrations`, `/admin/members`, '/admin/academic-subjects?scope=institution')
     }
   }
   for (const lab of data.manageable_labs) result.push(`/admin/labs/${lab.slug}/settings`)
@@ -141,8 +141,8 @@ describe('single-institution admin workspace', () => {
     expect(Array.from(document.querySelectorAll('h2')).map((heading) => heading.textContent)).toEqual([
       i18n.global.t('adminHome.contentTitle'), i18n.global.t('adminHome.institutionsTitle'), i18n.global.t('adminHome.systemTitle'),
     ])
-    expect(sectionLinks('content')).toEqual(['/admin/institutions/example-university', '/admin/papers', '/admin/theses', '/admin/scholar-timelines'])
-    expect(sectionLinks('institution')).toEqual(['/admin/institutions/example-university/governance', '/admin/resource-access', '/admin/institutions/example-university/governance?tab=people', '/admin/institutions/example-university/governance?tab=integrations', '/admin/institutions/example-university/members', '/admin/academic-subjects?scope=institution', '/admin/labs/example-lab/settings'])
+    expect(sectionLinks('content')).toEqual(['/admin/institution', '/admin/papers', '/admin/theses', '/admin/scholar-timelines'])
+    expect(sectionLinks('institution')).toEqual(['/admin/governance', '/admin/resource-access', '/admin/governance?tab=people', '/admin/governance?tab=integrations', '/admin/members', '/admin/academic-subjects?scope=institution', '/admin/labs/example-lab/settings'])
     expect(sectionLinks('system')).toEqual(['/admin/feedback', '/admin/academic-subjects', '/admin/journals'])
     expect(links()).toEqual(originalLinks(data, [item], config.value))
     expect(document.querySelector('.role-list')?.textContent).toContain(i18n.global.t('common.roles.platformAdmin'))

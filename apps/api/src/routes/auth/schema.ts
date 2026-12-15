@@ -145,6 +145,7 @@ export const PublicBrandingConfigSchema = Type.Object({
 
 export const PublicNavigationConfigSchema = Type.Object({
   defaultHomePath: Type.String({ minLength: 1 }),
+  legacyInstitutionSlugs: Type.Optional(Type.Array(Type.String())),
 })
 
 export const PublicPaperLibraryConfigSchema = Type.Object({

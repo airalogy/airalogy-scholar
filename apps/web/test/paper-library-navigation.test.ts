@@ -10,7 +10,7 @@ vi.mock('@/composables/usePublicConfig', () => ({
   usePublicConfig: () => ({ features, paperLibrary }),
 }))
 const features = ref({ degreeTheses: true })
-const paperLibrary = ref({ defaultPath: '/institutions/example-university/papers' })
+const paperLibrary = ref({ defaultPath: '/papers' })
 let app: App | undefined
 
 const mount = async (component: Component, path: string, name: string, props: Record<string, unknown> = {}): Promise<void> => {
@@ -42,7 +42,7 @@ describe('unified paper library navigation', () => {
     await mount(PaperLibraryNavigation, '/theses?q=cell&year=2026&unit=Example&page=2', 'Theses', { active: 'theses' })
     const links = Array.from(document.querySelectorAll('nav a'))
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/institutions/example-university/papers?q=cell', '/theses?q=cell',
+      '/papers?q=cell', '/theses?q=cell',
     ])
     expect(links[0]?.textContent).toBe(i18n.global.t('paperLibrary.publications'))
     expect(links[1]?.getAttribute('aria-current')).toBe('page')

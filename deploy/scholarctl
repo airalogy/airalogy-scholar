@@ -413,6 +413,15 @@ preflight() {
   case "$institution_slug" in
     *replace-with*) fail 'INSTITUTION_SLUG still contains the example placeholder' ;;
   esac
+  [ "${#institution_slug}" -le 200 ] && printf '%s\n' "$institution_slug" | LC_ALL=C grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' ||
+    fail 'Invalid INSTITUTION_SLUG: use lowercase letters, digits and single hyphens. Migrate existing institutions before changing this setting.'
+  institution_aliases=${INSTITUTION_SLUG_ALIASES:-$(read_env_value INSTITUTION_SLUG_ALIASES)}
+  if [ -n "$institution_aliases" ]; then
+    printf '%s\n' "$institution_aliases" | awk -F, '
+      NF > 20 {exit 1}
+      { for (i=1; i<=NF; i++) if ($i ~ /^[[:space:]]*$/ || $i ~ /[\/?#%\\]/) exit 1 }
+    ' || fail 'Invalid INSTITUTION_SLUG_ALIASES: provide old slugs, not URLs'
+  fi
   content_access_mode=${CONTENT_ACCESS_MODE:-$(read_env_value CONTENT_ACCESS_MODE)}
   case "${content_access_mode:-public}" in
     public|authenticated) ;;

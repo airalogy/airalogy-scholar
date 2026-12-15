@@ -184,18 +184,17 @@ const sections = computed((): WorkspaceSection[] => {
   const institution = currentInstitution.value
 
   if (institution) {
-    const basePath = '/admin/institutions/' + institution.slug
-    contentLinks.push(workspaceLink('content', basePath, 'adminHome.enterInstitutionContent', 'adminHome.institutionContentDescription'))
+    contentLinks.push(workspaceLink('content', '/admin/institution', 'adminHome.enterInstitutionContent', 'adminHome.institutionContentDescription'))
     if (canManageInstitution.value) {
       const access = governanceAccess(isPlatformAdmin.value, currentMembership.value?.role)
       if (access === 'manage') {
-        institutionLinks.push(workspaceLink('governance', governancePath(institution.slug), 'governance.title', 'workspace.governanceHint'))
+        institutionLinks.push(workspaceLink('governance', governancePath(), 'governance.title', 'workspace.governanceHint'))
       }
       institutionLinks.push(
         workspaceLink('access', '/admin/resource-access', 'resourceAccess.title', 'resourceAccess.hint'),
-        workspaceLink('roster', governancePath(institution.slug) + '?tab=people', 'roster.title', 'roster.hint'),
-        workspaceLink('connections', governancePath(institution.slug, true), 'connectors.title', 'workspace.connectionsHint'),
-        workspaceLink('members', basePath + '/members', 'adminHome.enterInstitutionMembers', 'adminHome.membersDescription'),
+        workspaceLink('roster', governancePath() + '?tab=people', 'roster.title', 'roster.hint'),
+        workspaceLink('connections', governancePath(true), 'connectors.title', 'workspace.connectionsHint'),
+        workspaceLink('members', '/admin/members', 'adminHome.enterInstitutionMembers', 'adminHome.membersDescription'),
         workspaceLink('institution-subjects', '/admin/academic-subjects?scope=institution', 'adminHome.enterInstitutionSubjects', 'adminHome.institutionSubjectsDescription'),
       )
     }

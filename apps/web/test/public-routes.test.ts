@@ -23,7 +23,7 @@ describe('public route policies', () => {
 
   it.each([
     'Papers',
-    'InstitutionPapers',
+    'OutputCatalogue',
     'InstitutionCollegePapers',
     'LabPapers',
     'ScholarPapers',

@@ -71,7 +71,7 @@ At minimum configure:
 - `SCHOLAR_API_IMAGE`, `SCHOLAR_WEB_IMAGE`, and `POSTGRES_IMAGE`;
 - `POSTGRES_PASSWORD` and `DATABASE_URL`;
 - a random `JWT_SECRET` of at least 32 characters;
-- `MANAGEMENT_MODE`, `INSTITUTION_SLUG`, and `CONTENT_ACCESS_MODE`;
+- `MANAGEMENT_MODE`, `INSTITUTION_SLUG`, and `CONTENT_ACCESS_MODE`. Use 1–200 lowercase ASCII letters or digits separated by single hyphens for the database slug (e.g. `example-university`). It is distinct from the display name and the thesis prefix `INSTITUTION_CODE`;
 - login methods and AI, upload, forum, thesis, and timeline features;
 - local or object-storage settings;
 - application display name and institution-authorized branding URLs.
@@ -163,8 +163,11 @@ Migrate the existing configuration into the new release template:
 | `DEPLOYMENT_MODE=private` | Use `MANAGEMENT_MODE=self_hosted` for institution-operated instances. |
 | `DEPLOYMENT_MODE=public` | Use `MANAGEMENT_MODE=airalogy_managed` for Airalogy-operated tenants with reviewed imports; each tenant still serves only one institution. |
 | `PRIVATE_INSTITUTION_SLUG` / `INSTITUTION_LOGIN_INSTITUTION_SLUG` | Set `INSTITUTION_SLUG` to the existing institution slug. Production startup requires it. |
+| Old institution page links | Use `/papers`, `/admin/institution`, `/admin/members` and `/admin/governance`. Optional `INSTITUTION_SLUG_ALIASES` is a public comma-separated list of up to 20 old slugs (empty by default), for browser redirects only, not login or APIs. |
 | Content visibility | Explicitly choose `CONTENT_ACCESS_MODE=public` or `authenticated`; management mode does not determine visibility. Use `authenticated` for a library that must require login. |
 | `INSTITUTION_SSO_EXTERNAL_ID_FIELD` | Configure `INSTITUTION_SSO_INTERNAL_ID_FIELD` with the institution's verified canonical internal-ID claim. Do not automatically treat an SSO `sub` or email as an employee/student number. |
+
+Changing the environment alone does not rename an institution. Before upgrading a nonconforming installation, back up and stop writes, update the original row’s `slug` without changing its ID, update deployment and adapter settings, and add the old value to the aliases. Check sign-in, connectors, existing grants and old links before resuming jobs. Roll back configuration and slug together.
 
 The migration preserves organization people, scholar mappings, member accounts, invitations, appointments, and paper-author links. Same-name people remain separate; conflicting legacy links need explicit resolution. Existing members without a known internal ID receive migration-only `legacy-user:` identifiers, which must be reconciled with the institution's real IDs before enabling SSO automatic binding.
 

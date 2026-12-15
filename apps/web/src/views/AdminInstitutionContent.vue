@@ -11,7 +11,7 @@
           <router-link to="/admin" class="back-link">{{ $t('adminInstitutionContent.backToAdmin') }}</router-link>
           <router-link
             v-if="institution?.access.can_manage_members"
-            :to="`/admin/institutions/${institution.slug}/members`"
+            to="/admin/members"
             class="secondary-link"
           >
             {{ $t('adminInstitutionContent.memberPermissions') }}
@@ -100,7 +100,7 @@
                 <h2 class="panel-title">{{ $t('adminInstitutionContent.paperLibraryTitle') }}</h2>
                 <p class="panel-subtitle">{{ $t('adminInstitutionContent.paperLibrarySubtitle') }}</p>
               </div>
-              <router-link :to="`/institutions/${institution.slug}/papers`" class="text-link">
+              <router-link to="/papers" class="text-link">
                 {{ $t('adminInstitutionContent.viewPublicPapers') }}
               </router-link>
             </div>
@@ -379,7 +379,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useSiteInstitution } from '@/composables/useSiteInstitution'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import InstitutionCredentialsPanel from '@/components/InstitutionCredentialsPanel.vue'
@@ -406,7 +406,7 @@ import { hasPublishYear } from '@/utils/papers'
 import { useFullText } from '@/composables/useFullText'
 import { resolveSafeHttpUrl } from '@/utils/url'
 
-const route = useRoute()
+const { slug: configuredSlug } = useSiteInstitution()
 const { t, locale } = useI18n()
 
 const pageSize = 10
@@ -655,7 +655,7 @@ const canSaveAuthorBinding = (authorId: string): boolean => {
 }
 
 const saveAuthorBinding = async (authorId: string): Promise<void> => {
-  const slug = String(route.params.slug ?? '')
+  const slug = configuredSlug.value
   const paper = selectedBindingPaper.value
   const institutionPersonId = bindingSelections.value[authorId] ?? ''
   if (!slug || !paper || !institutionPersonId) {
@@ -682,7 +682,7 @@ const saveAuthorBinding = async (authorId: string): Promise<void> => {
 }
 
 const removeAuthorBinding = async (authorId: string): Promise<void> => {
-  const slug = String(route.params.slug ?? '')
+  const slug = configuredSlug.value
   const paper = selectedBindingPaper.value
   const binding = getAuthorBinding(authorId)
   if (!slug || !paper || !binding) {
@@ -822,7 +822,7 @@ const onUploadPageChange = (next: number): void => {
 }
 
 watch(
-  () => String(route.params.slug ?? ''),
+  configuredSlug,
   (slug) => {
     closeBindingModal()
 
