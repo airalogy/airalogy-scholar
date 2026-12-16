@@ -1,7 +1,15 @@
+import { publicAffiliation, roleSchema } from '../../../utils/scholar-affiliations'
 import { Type, type Static } from '@fastify/type-provider-typebox'
 
 const strict = { additionalProperties: false }
 const uuid = Type.String({ format: 'uuid' })
+const unitInput = Type.Object(
+  {
+    id: Type.Union([uuid, Type.String({ pattern: '^keep:[0-9]+$' })]),
+    role: roleSchema,
+  },
+  strict,
+)
 const direction = Type.Object(
   {
     name: Type.String({ minLength: 1, maxLength: 200, pattern: '\\S' }),
@@ -18,7 +26,11 @@ export const profileBody = Type.Object(
       {
         title: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
         units: Type.Optional(
-          Type.Union([Type.Array(uuid, { maxItems: 50, uniqueItems: true }), Type.Null()]),
+          Type.Union([
+            Type.Array(uuid, { maxItems: 50, uniqueItems: true }),
+            Type.Array(unitInput, { maxItems: 50 }),
+            Type.Null(),
+          ]),
         ),
         research: Type.Optional(Type.Union([Type.Array(direction, { maxItems: 50 }), Type.Null()])),
         bio: Type.Optional(Type.Union([Type.String({ maxLength: 20000 }), Type.Null()])),
@@ -38,6 +50,12 @@ export const profileResponse = Type.Object({
     bio: Type.String(),
     research: Type.Array(Type.Object({ name: Type.String(), description: Type.String() })),
     unitNames: strings,
+    displayUnits: Type.Array(
+      Type.Object({ id: Type.String(), name: Type.String(), role: roleSchema }),
+    ),
+    importedUnits: Type.Array(
+      Type.Object({ ...publicAffiliation.properties, sourceUrl: Type.Optional(Type.String()) }),
+    ),
     unitIds: strings,
     manual: strings,
     officialUnits: strings,

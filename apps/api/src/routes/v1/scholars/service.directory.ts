@@ -52,7 +52,7 @@ export const getScholarDirectory = async (
     ),
     visible AS MATERIALIZED (
       SELECT coalesce(s.id,r.id) AS id, coalesce(s.name,r.name) AS name,s.avatar,b.title,b.college,b.bio,b.research_directions,b."unitKeys",
-        r."scholarId" IS NULL AS person_profile,r.labels,
+        b.affiliations, r."scholarId" IS NULL AS person_profile,r.labels,
         CASE WHEN upper(trim(s.letter_index)) ~ '^[A-Z]$' THEN upper(trim(s.letter_index))
           WHEN upper(left(trim(coalesce(s.name,r.name)), 1)) ~ '^[A-Z]$' THEN upper(left(trim(coalesce(s.name,r.name)), 1))
           ELSE '#' END AS letter
@@ -67,13 +67,14 @@ export const getScholarDirectory = async (
       SELECT DISTINCT s.id AS scholar_id,
         coalesce(n.id, 'legacy:' || trim(label)) AS id,
         trim(label) AS name, coalesce(n.kind, 'unit') AS kind, n.parent_id,
-        coalesce(n.ancestors, jsonb_build_array('legacy:' || trim(label))) AS ancestors
+        coalesce(n.ancestors, jsonb_build_array('legacy:' || trim(label))) AS ancestors,
+        coalesce(s.affiliations->(c.ord::integer - 1)->>'role','unspecified') AS role
       FROM scoped s CROSS JOIN LATERAL unnest(s.college) WITH ORDINALITY AS c(label,ord)
       LEFT JOIN catalog n ON (s."unitKeys" IS NULL AND n.name = trim(label) AND n.matchable)
         OR (s."unitKeys" IS NOT NULL AND n.id=s."unitKeys"[c.ord::integer])
       WHERE trim(label) <> ''
       UNION ALL
-      SELECT s.id, 'unassigned', '', 'unit', NULL, '["unassigned"]'::jsonb
+      SELECT s.id, 'unassigned', '', 'unit', NULL, '["unassigned"]'::jsonb, 'unspecified'
       FROM scoped s WHERE NOT EXISTS (SELECT 1 FROM unnest(s.college) label WHERE trim(label) <> '')
     ),
     unit_members AS MATERIALIZED (
@@ -140,7 +141,8 @@ export const getScholarDirectory = async (
           ) WITH ORDINALITY entries(item, ordinal)
           WHERE jsonb_typeof(item->'name') = 'string' AND trim(item->>'name') <> '' ORDER BY ordinal LIMIT 3
         ) r), '[]'::jsonb),
-        'units', coalesce((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name) ORDER BY a.name COLLATE ${nameCollation}, a.id)
+        'units', coalesce((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'role', a.role)
+          ORDER BY CASE a.role WHEN 'primary' THEN 0 WHEN 'joint' THEN 2 ELSE 1 END, a.name COLLATE ${nameCollation}, a.id)
           FROM affiliations a WHERE a.scholar_id = s.id AND a.id <> 'unassigned'), '[]'::jsonb)
       ) ORDER BY s.ordinal) FROM paged s), '[]'::jsonb),
       'facets', jsonb_build_object(

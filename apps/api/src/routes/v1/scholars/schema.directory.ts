@@ -1,3 +1,4 @@
+import { roleSchema } from '../../../utils/scholar-affiliations'
 import { Type, type Static } from '@fastify/type-provider-typebox'
 
 const NullableString = Type.Union([Type.String(), Type.Null()])
@@ -35,7 +36,7 @@ export const ScholarDirectoryDataSchema = Type.Object({
       personProfile: Type.Optional(Type.Boolean()),
       labels: Type.Optional(Type.Array(Badge)),
       title: NullableString,
-      units: Type.Array(Type.Object({ id: Type.String(), name: Type.String() })),
+      units: Type.Array(Type.Object({ id: Type.String(), name: Type.String(), role: roleSchema })),
       research: Type.Array(Type.String()),
       summary: Type.String(),
       letter: Type.String(),

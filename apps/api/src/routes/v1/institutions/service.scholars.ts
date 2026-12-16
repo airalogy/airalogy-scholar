@@ -4,6 +4,7 @@ import type { Prisma } from '../../../../prisma/generated/client'
 import type { ScholarImportItem } from './schema'
 import { normalizeDoi } from '../../../utils/doi'
 import type { ImportAction } from './service.shared'
+import { normalizeAffiliations, saveAffiliations } from '../../../utils/scholar-affiliations'
 import {
   assertValidScholarResearchTimeline,
   loadScholarResearchTimelines,
@@ -74,10 +75,23 @@ const resolveScholarPaperIds = async (
   return normalizedDois.map((doi) => idsByDoi.get(doi) as string)
 }
 
+const checkAffiliationInput = (item: ScholarImportItem): void => {
+  if (item.affiliations) normalizeAffiliations(item.affiliations)
+  if (!item.affiliations_only) return
+  if (!item.affiliations?.length || item.affiliations.some((unit) => !unit.source_url))
+    throw new Error('Affiliation enrichment requires a source for each unit')
+  const allowed = ['external_id', 'name', 'affiliations', 'affiliations_only']
+  if (
+    Object.entries(item).some(([field, value]) => value !== undefined && !allowed.includes(field))
+  )
+    throw new Error('Do not mix profile changes with affiliation enrichment')
+}
+
 export const validateScholarImportItem = async (
   fastify: FastifyInstance,
   item: ScholarImportItem,
 ): Promise<void> => {
+  checkAffiliationInput(item)
   if (item.research_timeline !== undefined) {
     assertValidScholarResearchTimeline(item.research_timeline)
   }
@@ -109,6 +123,7 @@ export const applyScholarImportItem = async (
   actorId: string | null = null,
   importItemId?: string,
 ): Promise<ScholarImportResult> => {
+  checkAffiliationInput(item)
   const externalId = item.external_id.trim()
   if (!externalId) {
     throw new Error('external_id must not be empty')
@@ -123,6 +138,34 @@ export const applyScholarImportItem = async (
     const person = await resolveInstitutionPerson(tx, institutionId, {
       institutionInternalId: externalId,
     })
+    if (item.affiliations_only) {
+      if (!person?.scholarId)
+        throw new Error('Affiliation enrichment requires an existing linked scholar')
+      const [existing] = await tx.$queryRaw<Array<{ name: string; manual: boolean }>>`
+        SELECT s.name, b.overrides ? 'units' AS manual FROM institution_scholar_public_basics b
+        JOIN scholars s ON s.id=b."scholarId"
+        WHERE b."institutionId"=${institutionId}::uuid AND s.id=${person.scholarId}::uuid`
+      if (!existing || existing.name.trim() !== item.name.trim() || existing.manual)
+        throw new Error('Review identity or manually maintained units before enriching')
+      const changed = await saveAffiliations(
+        tx,
+        institutionId,
+        person.scholarId,
+        item.affiliations!,
+        true,
+      )
+      const result: ScholarImportResult = {
+        targetId: person.scholarId,
+        action: changed ? 'updated' : 'unchanged',
+        message: null,
+      }
+      if (importItemId)
+        await tx.institution_data_import_items.update({
+          where: { id: importItemId },
+          data: { ...result, status: 'completed', updatedAt: now },
+        })
+      return result
+    }
     const linkedPaperIds =
       item.paper_dois === undefined ? undefined : await resolveScholarPaperIds(tx, item.paper_dois)
     const college = normalizeStringArray(item.college)
@@ -170,6 +213,8 @@ export const applyScholarImportItem = async (
         },
       })
 
+      if (item.affiliations)
+        await saveAffiliations(tx, institutionId, scholar.id, item.affiliations, false)
       if (resolvedSubjects) {
         await replaceScholarSubjectLinks(tx, scholar.id, resolvedSubjects, 'institution_import')
       }
@@ -338,6 +383,9 @@ export const applyScholarImportItem = async (
         changed = setIfChanged(updateData, field.key, field.current, value) || changed
       }
     }
+    if (item.affiliations)
+      changed =
+        (await saveAffiliations(tx, institutionId, scholar.id, item.affiliations, false)) || changed
     let researchTimelineChanged = false
     if (item.research_timeline !== undefined) {
       const currentResearchTimeline =

@@ -140,6 +140,7 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
         "external_id": "HR-00042",
         "name": "Example Scholar",
         "college": ["School of Life Sciences"],
+        "affiliations": [{"name":"School of Science","role":"joint","source_url":"https://example.edu/faculty/42"}],
         "title": "Researcher",
         "email": "researcher@example.edu",
         "research_directions": [{"name": "synthetic biology"}],
@@ -151,6 +152,11 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
 ```
 
 Every DOI in `paper_dois` must already exist in the database, so import papers first during initial synchronization. Scholar profile changes in an Airalogy Managed tenant become effective only after managed review; self-hosted changes apply directly.
+
+**Display affiliations** (requires a server supporting `affiliations`). Send one item per unit with `role` set to `unspecified`, `primary` (at most one) or `joint`. Do not infer a primary role from order or add annotations to unit names. Names are combined with the base `college` list and scholars are counted once per filter. Display labels never grant appointments, account access, permissions or authorship.
+
+- Regular import: omit `affiliations` to retain existing structured relationships. An explicit array replaces this institution’s structured relationships for the scholar (up to 20); `[]` clears those alone. Manual display edits take precedence until released.
+- Enrichment: send only `external_id`, `name`, `affiliations_only: true` and nonempty `affiliations`. Include a public HTTPS `source_url` without credentials, query or fragment for each unit. A verified institutional identifier must resolve to an existing scholar with a matching name. Manual unit overrides and conflicting labels require review. Repeats do not create duplicates or change other fields. In CSV, enter a JSON array and `true` respectively, leaving other optional columns blank. Do not send enrichment to older servers that lack this mode.
 
 ## Read v1 results
 

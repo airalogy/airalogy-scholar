@@ -140,6 +140,7 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
         "external_id": "HR-00042",
         "name": "示例学者",
         "college": ["生命科学学院"],
+        "affiliations": [{"name":"理学院","role":"joint","source_url":"https://example.edu/faculty/42"}],
         "title": "研究员",
         "email": "researcher@example.edu",
         "research_directions": [{"name": "合成生物学"}],
@@ -151,6 +152,11 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
 ```
 
 `paper_dois` 只能引用数据库中已经存在的论文，因此首次同步时应先导入论文。Airalogy Managed 租户中的学者资料变更经托管审核后生效；机构自托管实例直接应用变更。
+
+**学者展示单位**（需服务端支持 `affiliations`）。每个单位单独一项，`role` 为 `unspecified`（未标注）、`primary`（主聘，最多一个）或 `joint`（兼聘）。不得按顺序推断主聘，也不要把兼聘写入单位名称。旧的 `college` 是基础单位列表；系统按名称合并展示，筛选时按人去重。只影响资料展示，不变更任职、账号、权限或论文归属。
+
+- 常规导入：省略 `affiliations` 保留已有结构化关系；显式传数组会替换本机构该学者的结构化关系（最多 20 个），`[]` 清空这部分，不清空 `college`。人工修订优先，撤销后恢复为最新来源。
+- 仅补充：每行只传 `external_id`、`name`、`affiliations_only: true` 和非空 `affiliations`。每项提供 `source_url`（不含账号、查询或片段的 HTTPS 公开链接）。须由已核实的机构编号定位已有学者且姓名一致；人工修订的单位或标注冲突需另行核对。重复关系跳过，不创建人员、不修改其他字段。CSV 的 `affiliations` 列填 JSON 数组，`affiliations_only` 列填 `true`，其他可选列留空。不要向尚不支持该模式的旧服务发送补充请求。
 
 ## 查询 v1 结果
 

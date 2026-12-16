@@ -1,6 +1,11 @@
 import { apiClient } from './client'
 import { isDevAuthBypassEnabled } from '@/utils/devAuth'
 
+export type AffiliationRole = 'unspecified' | 'primary' | 'joint'
+export interface ScholarAffiliation {
+  name: string
+  role: AffiliationRole
+}
 export interface ScholarDirectoryItem {
   labels?: DirectoryBadge[]
   personProfile?: boolean
@@ -8,7 +13,7 @@ export interface ScholarDirectoryItem {
   name: string
   avatar: string | null
   title: string | null
-  units: Array<{ id: string; name: string }>
+  units: Array<{ id: string; name: string; role?: AffiliationRole }>
   research: string[]
   summary: string
   letter: string
@@ -110,6 +115,7 @@ export interface ScholarResponse {
   name: string
   avatar: string | null
   college: string[]
+  affiliations?: ScholarAffiliation[]
   title: string | null
   lab: string | null
   lab_slug: string | null
@@ -561,9 +567,9 @@ export async function getScholarFacets(params?: {
   }
 }
 
-export async function getScholar(id: string): Promise<ScholarResponse> {
+export async function getScholar(id: string, signal?: AbortSignal): Promise<ScholarResponse> {
   try {
-    const response = await apiClient.get<ScholarResponse>(`/scholars/${id}`)
+    const response = await apiClient.get<ScholarResponse>(`/scholars/${encodeURIComponent(id)}`, { signal })
     return response.data
   } catch (error) {
     if (isDevAuthBypassEnabled) {

@@ -19,8 +19,8 @@ export const getScholarFacets = async (fastify: FastifyInstance, query: ScholarF
       where: subjectScholarWhere,
       select: { id: true },
     }),
-    fastify.prisma.scholars.findMany({
-      where: collegeScholarWhere,
+    fastify.prisma.institution_scholar_public_basics.findMany({
+      where: { institutionId: institutionId!, scholar: collegeScholarWhere },
       distinct: ['college'],
       select: { college: true },
     }),

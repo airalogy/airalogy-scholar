@@ -1,4 +1,5 @@
 import { Type, type Static } from 'typebox'
+import { inputAffiliation } from '../../../utils/scholar-affiliations'
 
 export const ImportKindSchema = Type.Union([Type.Literal('papers'), Type.Literal('scholars')])
 
@@ -115,6 +116,8 @@ export const ScholarImportItemSchema = Type.Object({
   name: Type.String({ minLength: 1, maxLength: 100 }),
   avatar: Type.Optional(Type.String()),
   college: Type.Optional(Type.Array(Type.String({ maxLength: 100 }), { maxItems: 20 })),
+  affiliations: Type.Optional(Type.Array(inputAffiliation, { maxItems: 20 })),
+  affiliations_only: Type.Optional(Type.Boolean()),
   title: Type.Optional(Type.String({ maxLength: 50 })),
   lab: Type.Optional(Type.String({ maxLength: 200 })),
   office: Type.Optional(Type.String({ maxLength: 100 })),

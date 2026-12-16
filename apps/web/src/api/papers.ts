@@ -117,8 +117,9 @@ export interface InstitutionUploadsParams {
   offset?: number
 }
 
-export function listPapers(params: ListPapersParams = {}): Promise<PaperListResponse> {
-  return apiClient.get<PaperListResponse>('/papers', { params }).then((r) => r.data)
+export async function listPapers(params: ListPapersParams = {}, signal?: AbortSignal): Promise<PaperListResponse> {
+  const response = await apiClient.get<PaperListResponse>('/papers', { params, signal })
+  return response.data
 }
 
 export function listMyPapers(params: ListPapersParams = {}): Promise<PaperListResponse> {

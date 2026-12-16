@@ -239,6 +239,8 @@ export interface ScholarImportItem {
   name: string
   avatar?: string
   college?: string[]
+  affiliations?: Array<{ name: string; role: 'primary' | 'joint' | 'unspecified'; source_url?: string }>
+  affiliations_only?: boolean
   title?: string
   lab?: string
   office?: string

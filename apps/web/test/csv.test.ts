@@ -11,6 +11,12 @@ describe('CSV parsing', () => {
     ])
   })
 
+  it('accepts only explicitly supported versions of an import template', () => {
+    const fields = ['id', 'affiliations', 'affiliations_only']
+    expect(parseStrictCsvRecords('id\n1', fields, [['id']])[0]?.record).toEqual({ id: '1' })
+    expect(() => parseStrictCsvRecords('id,affiliations\n1,[]', fields, [['id']])).toThrow(/headers/)
+  })
+
   it('enforces the declared import header contract', () => {
     expect(parseStrictCsvRecords('external_id,name\nsch-1,Alice', ['external_id', 'name']))
       .toEqual([

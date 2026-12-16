@@ -1,3 +1,4 @@
+import type { Affiliation } from '../../utils/scholar-affiliations'
 import type { FastifyInstance } from 'fastify'
 import { resolveAvatarUrl } from '../../utils/avatar'
 import type { Prisma } from '../../../prisma/generated/client'
@@ -14,7 +15,7 @@ import {
   resolveAcademicSubjects,
   type AcademicSubjectSummary,
 } from '../../utils/academic-subjects'
-import { buildScholarWhere } from './filters'
+import { buildScholarWhere, resolveScholarScopeInstitutionId } from './filters'
 
 interface ResearchDirectionItem {
   name: string
@@ -44,6 +45,7 @@ interface AchievementGroup {
 }
 
 interface ScholarRecord {
+  affiliations?: unknown
   id: string
   name: string
   avatar: string | null
@@ -64,6 +66,7 @@ interface ScholarRecord {
 }
 
 interface FormattedScholar {
+  affiliations: Affiliation[]
   id: string
   name: string
   avatar: string | null
@@ -247,6 +250,9 @@ async function formatScholar(
     name: p.name,
     avatar: await resolveAvatarUrl(fastify, p.avatar),
     college: normalizeStringArray(p.college),
+    affiliations: Array.isArray(p.affiliations)
+      ? (p.affiliations as Affiliation[])
+      : normalizeStringArray(p.college).map((name) => ({ name, role: 'unspecified' })),
     title: p.title,
     lab: p.lab,
     lab_slug: p.lab ? buildLabSlug(p.lab) : null,
@@ -271,7 +277,8 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
   const limit = query.limit ?? 20
   const offset = query.offset ?? 0
 
-  const where = await buildScholarWhere(fastify, query)
+  const institutionId = await resolveScholarScopeInstitutionId(fastify, query.institution_slug)
+  const where = await buildScholarWhere(fastify, query, { institutionId })
 
   const [items, total] = await Promise.all([
     fastify.prisma.scholars.findMany({
@@ -279,6 +286,7 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
       take: limit,
       skip: offset,
       orderBy: { name: 'asc' },
+      include: { public_basics: { where: { institutionId: institutionId! } } },
     }),
     fastify.prisma.scholars.count({ where }),
   ])
@@ -293,7 +301,7 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
       items.map((scholar) =>
         formatScholar(
           fastify,
-          scholar,
+          { ...scholar, ...scholar.public_basics[0] },
           researchTimelines.get(scholar.id) ?? [],
           subjectSummaries.get(scholar.id) ?? [],
         ),
@@ -310,12 +318,10 @@ export async function getScholar(fastify: FastifyInstance, id: string) {
     loadScholarSubjectSummaries(fastify.prisma, [id]),
   ])
   if (!p) throw fastify.httpErrors.notFound('Scholar not found')
-  const [local] = await fastify.prisma.$queryRaw<
-    Pick<ScholarRecord, 'title' | 'college' | 'bio' | 'research_directions'>[]
-  >`
-    SELECT b.title, b.college, b.bio, b.research_directions FROM institution_scholar_public_basics b
-    JOIN institutions i ON i.id=b."institutionId"
-    WHERE i.slug=${fastify.deployment.institution.slug} AND b."scholarId"=${id}::uuid AND b.revision>0`
+  const institutionId = await resolveScholarScopeInstitutionId(fastify)
+  const local = await fastify.prisma.institution_scholar_public_basics.findUnique({
+    where: { institutionId_scholarId: { institutionId: institutionId!, scholarId: id } },
+  })
   return formatScholar(
     fastify,
     { ...p, ...local },

@@ -46,7 +46,11 @@ import { resolveSafeHttpUrl } from '@/utils/url'
 const props = defineProps<{ scholar: ScholarDirectoryItem }>()
 const { t, locale } = useI18n()
 const avatar = computed(() => resolveSafeHttpUrl(props.scholar.avatar))
-const unitNames = computed(() => props.scholar.units.map((unit) => unit.name).join(' · '))
+const unitNames = computed(() => props.scholar.units.map(unit =>
+  unit.role && unit.role !== 'unspecified'
+    ? t('basicProfile.withRole', { name: unit.name, role: t('basicProfile.' + unit.role) })
+    : unit.name
+).join(' · '))
 const avatarFailed = ref(false)
 watch(avatar, () => {
   avatarFailed.value = false

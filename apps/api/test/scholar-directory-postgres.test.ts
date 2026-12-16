@@ -13,7 +13,10 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient, type Prisma } from '../prisma/generated/client'
 import jwtPlugin from '../src/plugins/global/jwt'
 import { exchangeIntegrationToken } from '../src/routes/auth/service.integration'
-import { getScholar } from '../src/routes/scholars/service'
+import type { ProfileData } from '../src/routes/v1/scholars/profile.schema'
+import type { ScholarImportItem } from '../src/routes/v1/institutions/schema'
+import { getScholarFacets } from '../src/routes/v1/scholars/service.facets'
+import { getScholar, listScholars } from '../src/routes/scholars/service'
 import { applyScholarImportItem } from '../src/routes/v1/institutions/service.scholars'
 import institutionRoutes from '../src/routes/institutions'
 import v1Institutions from '../src/routes/v1/institutions'
@@ -643,6 +646,119 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal(restored.json().data.title, 'Next title')
     assert.equal(restored.json().data.bio, '')
     assert.deepEqual(restored.json().data.manual.sort(), ['bio', 'research', 'units'])
+  })
+
+  test('display-only affiliations retain evidence without changing a person or creating access', async () => {
+    const base = { external_id: 'faculty-fixture-12', name: 'Joint Fixture' }
+    const source_url = 'https://example.org/faculty/fixture'
+    const addition = { name: '示例物理系', role: 'joint' as const, source_url }
+    const only = { ...base, affiliations_only: true, affiliations: [addition] }
+    const run = (item: ScholarImportItem) => applyScholarImportItem(app, institutionId, item)
+    await assert.rejects(run(only), /existing linked/)
+    const { targetId: id } = await run({ ...base, college: ['示例理学院', 'Imported unit'] })
+    const before = await snapshot()
+    await assert.rejects(run({ ...only, name: 'Other' }), /identity/)
+    await assert.rejects(run({ ...only, title: 'Unauthorized' }), /mix/)
+    await assert.rejects(run({ ...only, affiliations: [addition, addition] }), /unique/)
+    await assert.rejects(
+      run({
+        ...only,
+        affiliations: [{ ...addition, source_url: 'https://name:pass@example.org' }],
+      }),
+      /HTTPS/,
+    )
+    assert.equal((await run(only)).action, 'updated')
+    assert.equal((await run(only)).action, 'unchanged')
+    await assert.rejects(
+      run({ ...only, affiliations: [{ ...addition, role: 'primary' }] }),
+      /Conflicting/,
+    )
+    assert.equal(await snapshot(), before)
+    const result = await directory({ q: base.name, unit: 'org:' + departmentId })
+    assert.equal(result.total, 1)
+    assert.equal(result.facets.units.find((unit) => unit.id === 'org:' + collegeId)?.count, 1)
+    assert.equal(
+      result.items[0].units.find((unit) => unit.id === 'org:' + departmentId)?.role,
+      'joint',
+    )
+    assert.ok(!JSON.stringify(result).includes(source_url))
+    const detail = await getScholar(app, id)
+    assert.deepEqual(
+      detail.affiliations.map((a) => a.role),
+      ['unspecified', 'unspecified', 'joint'],
+    )
+    assert.ok(!JSON.stringify(detail).includes(source_url))
+    const oldList = await listScholars(app, { college: addition.name, q: base.name })
+    assert.equal(oldList.total, 1)
+    assert.deepEqual(oldList.items[0].affiliations, detail.affiliations)
+    const facets = await getScholarFacets(app, { q: base.name })
+    assert.ok(facets.data.colleges.includes(addition.name))
+
+    const admin = await prisma.users.create({
+      data: {
+        name: 'Affiliation editor',
+        username: 'aff-editor',
+        email: 'aff-editor@example.org',
+        platform_role: 'platform_admin',
+      },
+    })
+    const url = '/v1/scholars/' + id + '/basic-profile'
+    const headers = {
+      authorization: 'Bearer ' + app.jwt.sign({ userId: admin.id, token_type: 'access' }),
+    }
+    const read = async (): Promise<ProfileData> => (await app.inject({ url, headers })).json().data
+    const edit = (version: string, units: unknown) =>
+      app.inject({ method: 'PATCH', url, headers, payload: { version, changes: { units } } })
+    const start = await read()
+    assert.equal(start.importedUnits[2].sourceUrl, source_url)
+    const selected = start.displayUnits.map(({ id, role }) => ({ id, role }))
+    assert.equal(selected[1].id, 'keep:1')
+    assert.equal(
+      (
+        await edit(
+          start.version,
+          selected.map((item) => ({ ...item, role: 'primary' })),
+        )
+      ).statusCode,
+      400,
+    )
+    assert.equal((await edit(start.version, [{ id: 'keep:4', role: 'joint' }])).statusCode, 400)
+    const saved = await edit(
+      start.version,
+      selected.map((item, i) => (i === 1 ? { ...item, role: 'joint' } : item)),
+    )
+    assert.equal(saved.statusCode, 200, saved.body)
+    const manual = await read()
+    assert.equal(manual.displayUnits[1].role, 'joint')
+    await assert.rejects(run(only), /manually maintained/)
+    await run({ ...base, college: ['示例理学院', 'New source'] })
+    const newer = await read()
+    assert.deepEqual(newer.displayUnits, manual.displayUnits)
+    assert.equal((await edit(manual.version, null)).statusCode, 409)
+    assert.equal((await edit(newer.version, null)).statusCode, 200)
+    assert.deepEqual((await getScholar(app, id)).college, [
+      '示例理学院',
+      'New source',
+      addition.name,
+    ])
+    assert.equal((await getScholar(app, id)).affiliations[2].role, 'joint')
+    const foreign = await prisma.institutions.findUniqueOrThrow({
+      where: { slug: 'directory-other' },
+    })
+    await prisma.institution_people.create({
+      data: {
+        institutionId: foreign.id,
+        key: 'other-joint',
+        internalId: 'other-joint',
+        normalizedInternalId: 'other-joint',
+        name: base.name,
+        scholarId: id,
+      },
+    })
+    const other = await prisma.institution_scholar_public_basics.findUniqueOrThrow({
+      where: { institutionId_scholarId: { institutionId: foreign.id, scholarId: id } },
+    })
+    assert.deepEqual(other.college, ['示例理学院', 'New source'])
   })
 
   test('adapter reports: scoped read access, isolated credentials, and no false import claims', async () => {

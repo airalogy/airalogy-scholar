@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { ResearchDirection } from './scholars'
+import type { ResearchDirection, ScholarAffiliation, AffiliationRole } from './scholars'
 
 export type ProfileField = 'title' | 'units' | 'research' | 'bio'
 export interface BasicProfile {
@@ -7,6 +7,8 @@ export interface BasicProfile {
   title: string
   bio: string
   research: ResearchDirection[]
+  displayUnits?: Array<ScholarAffiliation & { id: string }>
+  importedUnits?: Array<ScholarAffiliation & { sourceUrl?: string }>
   unitNames: string[]
   unitIds: string[]
   manual: ProfileField[]
@@ -15,7 +17,7 @@ export interface BasicProfile {
 }
 export interface ProfileChanges {
   title?: string | null
-  units?: string[] | null
+  units?: string[] | Array<{ id: string; role: AffiliationRole }> | null
   research?: ResearchDirection[] | null
   bio?: string | null
 }

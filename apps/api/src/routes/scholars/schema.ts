@@ -1,3 +1,4 @@
+import { publicAffiliation } from '../../utils/scholar-affiliations'
 import { Type, type Static } from 'typebox'
 
 export const ResearchDirectionSchema = Type.Object({
@@ -68,6 +69,7 @@ export const ScholarResponseSchema = Type.Object({
   name: Type.String(),
   avatar: Type.Union([Type.String(), Type.Null()]),
   college: Type.Array(Type.String()),
+  affiliations: Type.Array(publicAffiliation),
   title: Type.Union([Type.String(), Type.Null()]),
   lab: Type.Union([Type.String(), Type.Null()]),
   lab_slug: Type.Union([Type.String(), Type.Null()]),

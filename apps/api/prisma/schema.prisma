@@ -1,7 +1,7 @@
 generator client {
   provider        = "prisma-client"
   output          = "./generated"
-  previewFeatures = ["partialIndexes", "postgresqlExtensions"]
+  previewFeatures = ["partialIndexes", "postgresqlExtensions", "views"]
 }
 
 datasource db {
@@ -328,7 +328,38 @@ model institution_scholar_profile_revisions {
   @@id([institutionId, scholarId, revision])
 }
 
+// Public display information, independent of HR appointments and review authority.
+model institution_scholar_affiliations {
+  institutionId String       @db.Uuid
+  scholarId     String       @db.Uuid
+  name          String       @db.VarChar(100)
+  role          String       @db.VarChar(16)
+  sourceUrl     String?      @db.VarChar(1024)
+  ordinal       Int
+  updatedAt     DateTime     @default(now()) @db.Timestamptz(3)
+  institution   institutions @relation(fields: [institutionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  scholar       scholars     @relation(fields: [scholarId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([institutionId, scholarId, name])
+}
+
+// Only map the fields needed for scoped public reads, never revision or source data.
+view institution_scholar_public_basics {
+  institutionId       String   @db.Uuid
+  scholarId           String   @db.Uuid
+  college             String[]
+  title               String?
+  bio                 String?
+  research_directions Json
+  affiliations        Json
+  scholar             scholars @relation(fields: [scholarId], references: [id])
+
+  @@unique([institutionId, scholarId])
+}
+
 model scholars {
+  public_basics                 institution_scholar_public_basics[]
+  display_affiliations          institution_scholar_affiliations[]
   profile_revisions             institution_scholar_profile_revisions[]
   id                            String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                          String                                  @db.VarChar(100)
@@ -471,6 +502,7 @@ model lab_memberships {
 }
 
 model institutions {
+  display_affiliations       institution_scholar_affiliations[]
   review_mail                institution_review_mail?
   reviewer_plans             institution_reviewer_plans[]
   workflow_drafts            institution_workflow_drafts[]

@@ -82,6 +82,7 @@ export const parseCsv = (input: string): ParsedCsvRow[] => {
 export const parseStrictCsvRecords = (
   input: string,
   expectedHeaders: string[],
+  alternatives: string[][] = [],
 ): ParsedCsvRecord[] => {
   const rows = parseCsv(input)
   if (rows.length === 0) {
@@ -89,11 +90,10 @@ export const parseStrictCsvRecords = (
   }
 
   const headers = rows[0].values.map((header) => header.toLowerCase())
-  const expected = expectedHeaders.map((header) => header.toLowerCase())
-  if (
-    headers.length !== expected.length ||
-    headers.some((header, index) => header !== expected[index])
-  ) {
+  const supported = [expectedHeaders, ...alternatives].some(expected =>
+    headers.length === expected.length && headers.every((header, index) => header === expected[index]?.toLowerCase()),
+  )
+  if (!supported) {
     throw new Error(`CSV headers must be exactly: ${expectedHeaders.join(', ')}`)
   }
 

@@ -74,7 +74,11 @@ export const buildScholarWhere = async (
     and.push({ institution_people: { some: { institutionId } } })
   }
   if (options.omit !== 'college' && query.college) {
-    and.push({ college: { has: query.college } })
+    and.push(
+      institutionId
+        ? { public_basics: { some: { institutionId, college: { has: query.college } } } }
+        : { college: { has: query.college } },
+    )
   }
   if (options.omit !== 'letter' && query.letter) {
     and.push({ letter_index: query.letter.toUpperCase() })

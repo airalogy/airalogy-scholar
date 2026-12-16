@@ -1,3 +1,4 @@
+import type { Affiliation } from '../../../utils/scholar-affiliations'
 import { createHash } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../../prisma/generated/client'
@@ -9,9 +10,8 @@ import { profileFields, type ProfileBody, type ProfileData } from './profile.sch
 
 type Tx = Prisma.TransactionClient
 type Research = ProfileData['research']
-interface UnitSnapshot {
-  id: string
-  name: string
+interface UnitSnapshot extends Affiliation {
+  id: string | null
 }
 interface Overrides {
   title?: string
@@ -30,6 +30,9 @@ interface Basics {
   sourceTitle: string | null
   sourceBio: string | null
   sourceUnits: string[]
+  affiliations: Affiliation[]
+  sourceAffiliations: Affiliation[]
+  affiliationSources: Record<string, string>
   sourceResearch: Research
 }
 const directions = (value: unknown): Research =>
@@ -59,14 +62,14 @@ const readBasics = async (
   id: string,
 ): Promise<Basics | undefined> => {
   const [row] = await tx.$queryRaw<Basics[]>`
-    SELECT b.*, s.title AS "sourceTitle", s.bio AS "sourceBio", s.college AS "sourceUnits",
+    SELECT b.*, s.title AS "sourceTitle", s.bio AS "sourceBio",
       s.research_directions AS "sourceResearch" FROM institution_scholar_public_basics b
       JOIN scholars s ON s.id=b."scholarId" WHERE b."institutionId"=${institutionId}::uuid AND b."scholarId"=${id}::uuid`
   return (
     row && {
       ...row,
       college: row.college ?? [],
-      sourceUnits: row.sourceUnits ?? [],
+      sourceUnits: row.sourceAffiliations.map((item) => item.name),
       research_directions: directions(row.research_directions),
       sourceResearch: directions(row.sourceResearch),
     }
@@ -116,6 +119,19 @@ const buildEditor = (
 ): ProfileData => {
   const names = new Map(catalog.map((u) => [u.id, u.name]))
   const unitIds = selectedIds(row, catalog)
+  const displayUnits = row.affiliations.map((unit, index) => {
+    const key = row.unitKeys?.[index]
+    const match = key
+      ? catalog.find((u) => u.id === key)
+      : catalog.find((u) => u.matchable && u.name === unit.name)
+    return { ...unit, id: match ? match.id.slice(4) : 'keep:' + index }
+  })
+  const importedUnits = row.sourceAffiliations.map((unit) => ({
+    ...unit,
+    sourceUrl: Object.hasOwn(row.affiliationSources, unit.name)
+      ? row.affiliationSources[unit.name]
+      : undefined,
+  }))
   // Include imported values even underneath a manual override: releasing it must not apply a stale source.
   const version = createHash('sha256')
     .update(
@@ -128,7 +144,8 @@ const buildEditor = (
         row.research_directions,
         row.sourceTitle,
         row.sourceBio,
-        row.sourceUnits,
+        displayUnits,
+        importedUnits,
         row.sourceResearch,
       ]),
     )
@@ -139,6 +156,8 @@ const buildEditor = (
     research: row.research_directions,
     version,
     unitNames: row.college,
+    displayUnits,
+    importedUnits,
     unitIds,
     manual: Object.keys(row.overrides),
     officialUnits,
@@ -205,14 +224,31 @@ export const basicProfile = async (
         if (!(key in next)) continue
         delete next[key]
       } else if (key === 'units' && body.changes.units) {
-        const items = body.changes.units.map((id) => {
-          const name = byId.get(id)
+        const items: UnitSnapshot[] = body.changes.units.map((input) => {
+          const id = typeof input === 'string' ? input : input.id
+          const retained = current.displayUnits.find((unit) => unit.id === id)
+          const name = byId.get(id) ?? retained?.name
           if (!name) throw app.httpErrors.badRequest('Select an active unit from this institution')
-          return { id, name }
+          const role = typeof input === 'string' ? (retained?.role ?? 'unspecified') : input.role
+          return { id: id.startsWith('keep:') ? null : id, name, role }
         })
         if (
-          JSON.stringify(items.map((u) => u.id)) === JSON.stringify(current.unitIds) &&
-          current.unitIds.length === current.unitNames.length
+          new Set(items.map((item) => item.name)).size !== items.length ||
+          items.filter((item) => item.role === 'primary').length > 1
+        )
+          throw app.httpErrors.badRequest(
+            'Select distinct units with at most one primary affiliation',
+          )
+        if (
+          items.length === current.displayUnits.length &&
+          items.every((item, index) => {
+            const before = current.displayUnits[index]
+            return (
+              item.name === before.name &&
+              item.role === before.role &&
+              (item.id ?? 'keep:' + index) === before.id
+            )
+          })
         )
           continue
         next.units = items
@@ -237,6 +273,8 @@ export const basicProfile = async (
         ...(key === 'units'
           ? {
               beforeIds: current.unitIds,
+              beforeAffiliations: row.affiliations,
+              afterAffiliations: next.units ?? row.sourceAffiliations,
               afterIds:
                 next.units?.map((u) => u.id) ??
                 selectedIds({ ...row, college: row.sourceUnits, unitKeys: null }, catalog),

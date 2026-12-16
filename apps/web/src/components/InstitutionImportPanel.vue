@@ -236,6 +236,8 @@ const SCHOLAR_HEADERS = [
   'name',
   'avatar',
   'college',
+  'affiliations',
+  'affiliations_only',
   'title',
   'lab',
   'office',
@@ -271,6 +273,8 @@ const SCHOLAR_TEMPLATE = [
   'Example Scholar',
   '',
   '["Computer Science"]',
+  '[{"name":"Engineering","role":"joint","source_url":"https://example.edu/faculty"}]',
+  '',
   'Scholar',
   'Example Lab',
   'Room 301',
@@ -394,12 +398,21 @@ const toPaper = ({ rowNumber, record }: ParsedCsvRecord): PaperImportItem => {
   }
 }
 
+const parseEnrichmentMode = (row: number, input?: string): boolean | undefined => {
+  const value = input?.trim().toLowerCase()
+  if (!value) return undefined
+  if (value !== 'true' && value !== 'false') throw new Error(t('adminInstitutionContent.csvModeError', { row }))
+  return value === 'true'
+}
+
 const toScholar = ({ rowNumber, record }: ParsedCsvRecord): ScholarImportItem => {
   return {
     external_id: requireValue(rowNumber, 'external_id', record.external_id),
     name: requireValue(rowNumber, 'name', record.name),
     avatar: optionalString(record.avatar),
     college: parseJsonArray<string>(rowNumber, 'college', record.college),
+    affiliations: parseJsonArray<NonNullable<ScholarImportItem['affiliations']>[number]>(rowNumber, 'affiliations', record.affiliations ?? ''),
+    affiliations_only: parseEnrichmentMode(rowNumber, record.affiliations_only),
     title: optionalString(record.title),
     lab: optionalString(record.lab),
     office: optionalString(record.office),
@@ -478,6 +491,7 @@ const handleFileChange = async (
     const rows = parseStrictCsvRecords(
       await file.text(),
       kind === 'papers' ? PAPER_HEADERS : SCHOLAR_HEADERS,
+      kind === 'scholars' ? [SCHOLAR_HEADERS.filter(field => !['affiliations', 'affiliations_only'].includes(field))] : [],
     )
     if (rows.length === 0) {
       throw new Error(t('adminInstitutionContent.csvNoRows'))
