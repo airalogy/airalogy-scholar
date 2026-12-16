@@ -34,18 +34,12 @@
               <h1 class="detail-title">{{ paper.title }}</h1>
               <PublicationFacts :paper="paper" />
               <RecordStateFacts v-if="paper.recordState" :state="paper.recordState" />
-              <div v-else class="detail-review-row">
+              <div v-else-if="paper.reviewStatus !== 'approved'" class="detail-review-row">
                 <span class="detail-review-badge" :class="`detail-review-badge--${paper.reviewStatus}`">
                   {{ getReviewStatusLabel(paper.reviewStatus) }}
                 </span>
-                <span v-if="paper.uploadUserName" class="detail-review-extra">
-                  {{ $t('common.upload.uploadedBy', { name: paper.uploadUserName }) }}
-                </span>
-                <span v-if="paper.reviewedAt" class="detail-review-extra">
-                  {{ $t('common.review.reviewedTime', { date: formatDate(paper.reviewedAt) }) }}
-                </span>
               </div>
-              <div v-if="paper.reviewNotes" class="detail-review-note">
+              <div v-if="paper.reviewNotes && paper.reviewStatus !== 'approved'" class="detail-review-note">
                 {{ $t('common.review.notes', { notes: paper.reviewNotes }) }}
               </div>
               <div class="paper-actions" role="group" :aria-label="t('paperDetail.actions')">
@@ -84,10 +78,21 @@
                 <p class="section-paragraph">{{ paper.abstract }}</p>
               </section>
               <p v-else class="detail-no-content">{{ t('common.noAbstract') }}</p>
-              <ReviewChangeForm v-if="paper.claimId" subject-type="paper" :subject-id="paper.claimId" />
             </div>
 
             <PaperBibliography :paper-id="paper.id" :info="paperInfo" />
+
+            <footer v-if="!paper.recordState && (paper.uploadUserName || paper.reviewedAt || paper.reviewStatus === 'approved')" class="detail-record">
+              <div class="detail-review-row">
+                <span v-if="paper.reviewStatus === 'approved'">{{ getReviewStatusLabel(paper.reviewStatus) }}</span>
+                <span v-if="paper.uploadUserName">{{ $t('common.upload.uploadedBy', { name: paper.uploadUserName }) }}</span>
+                <span v-if="paper.reviewedAt">{{ $t('common.review.reviewedTime', { date: formatDate(paper.reviewedAt) }) }}</span>
+              </div>
+              <p v-if="paper.reviewNotes && paper.reviewStatus === 'approved'">
+                {{ $t('common.review.notes', { notes: paper.reviewNotes }) }}
+              </p>
+            </footer>
+            <ReviewChangeForm v-if="paper.claimId" subject-type="paper" :subject-id="paper.claimId" />
           </div>
         </div>
       </div>
@@ -230,7 +235,7 @@ const paperInfo = computed(() => {
   const record = paper.value
   if (!record) return undefined
   return {
-    doi: null,
+    doi: record.doi ? null : undefined,
     keywords: record.keywords,
     language: record.language != null ? getLanguageLabel(record.language) : undefined,
     type: record.paper_type != null ? getPaperTypeLabel(record.paper_type) : undefined,
@@ -428,32 +433,19 @@ onBeforeUnmount(() => {
   text-wrap: balance
   margin: 0 0 12px
 
-.detail-authors
-  display: flex
-  flex-wrap: wrap
-  gap: 0
-  margin-bottom: 10px
-  font-family: 'Inter', sans-serif
-  font-size: 15px
-  font-weight: 400
-  color: #45556c
-  line-height: 22px
+.detail-header :deep(.publication-authors)
+  font-size: 16px
+  line-height: 1.65
+  color: var(--scholar-text-1)
+  margin-bottom: 6px
 
-.detail-author-sep
-  color: #45556c
-
-.detail-meta
-  display: flex
-  align-items: center
-  gap: 8px
-  flex-wrap: wrap
-  line-height: 24px
+.detail-record
+  margin-top: 24px
+  border-top: 1px solid var(--scholar-divider)
+  font-size: 13px
+  line-height: 1.6
   color: var(--scholar-text-2)
-  font-size: 14px
-  span + span::before
-    content: '·'
-    margin-right: 8px
-    color: var(--scholar-text-desc)
+  overflow-wrap: anywhere
 
 .detail-review-row
   display: flex
@@ -479,17 +471,9 @@ onBeforeUnmount(() => {
   background: #e8f4ff
   color: #0050b3
 
-.detail-review-badge--approved
-  background: #f0f9eb
-  color: #389e0d
-
 .detail-review-badge--draft, .detail-review-badge--archived
   background: #fff1f0
   color: #cf1322
-
-.detail-review-extra
-  font-size: 13px
-  color: var(--scholar-text-3)
 
 .detail-review-note
   margin-top: 12px

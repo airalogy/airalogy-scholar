@@ -75,6 +75,11 @@ describe('paper bibliography details', () => {
     expect(groups[0]?.textContent).toContain('英语 · 法语')
   })
 
+  it('does not repeat the DOI already displayed next to the byline', async () => {
+    vi.mocked(api.getPaperBibliography).mockResolvedValue({ ...details, identifiers: [{ scheme: 'doi', value: '10.1234/example' }] })
+    await mount(PaperBibliography, { info: { doi: null } })
+    expect(document.body.textContent).not.toContain('10.1234/example')
+  })
   it('retains base facts if the extended bibliography is unavailable', async () => {
     vi.mocked(api.getPaperBibliography).mockRejectedValueOnce(new Error('offline'))
     await mount(PaperBibliography, { info: { doi: '10.1234/demo', language: 'English' } })

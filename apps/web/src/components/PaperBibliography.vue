@@ -86,7 +86,8 @@ const facts = computed((): PaperFact[] => {
     if (value == null || !String(value).trim()) return
     rows.push({ key, label, value: String(value).trim() })
   }
-  add('doi', info?.doi || bib?.identifiers.find(item => item.scheme === 'doi')?.value, 'DOI')
+  // Explicit null means the DOI is already in the publication header.
+  if (info?.doi !== null) add('doi', info?.doi || bib?.identifiers.find(item => item.scheme === 'doi')?.value, 'DOI')
   add('language', bib?.language_tags.map(languageName).join(' · ') || info?.language, t('paperDetail.languageLabel'))
   add('keywords', info?.keywords?.filter(word => word.trim()).join(' · '), t('paperDetail.keywordsLabel'))
   add('date', info?.published, t('paperDetail.publishDateLabel'))

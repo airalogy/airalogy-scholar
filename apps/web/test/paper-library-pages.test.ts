@@ -18,7 +18,7 @@ import { getThesisManagementSummary } from '@/api/theses'
 vi.mock('@/api/theses', () => ({ getDegreeThesis: vi.fn(), getThesisManagementSummary: vi.fn(), getDegreeThesisFacets: vi.fn(), listDegreeTheses: vi.fn(), listMyDegreeTheses: vi.fn(), submitDegreeThesis: vi.fn() }))
 vi.mock('@/api/papers', () => ({ listPapers: vi.fn(), getPaper: vi.fn() }))
 vi.mock('@/components/AiChatPanel.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/components/PaperBibliography.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/PaperBibliography.vue', () => ({ default: { template: '<div class="test-bibliography" />' } }))
 vi.mock('@/components/PdfViewer.vue', () => ({ default: { props: ['fileUrl'], template: '<div class="test-reader">{{ fileUrl }}</div>' } }))
 vi.mock('@/api/authors', () => ({ searchAuthors: vi.fn() }))
 vi.mock('@/api/bookmarks', () => ({ getBookmarkStatus: async () => ({ bookmarked: false }), listBookmarks: async () => ({ items: [], total: 0 }), addBookmark: vi.fn(), removeBookmark: vi.fn() }))
@@ -123,6 +123,29 @@ afterEach(() => {
 })
 
 describe('paper reading actions', () => {
+  it('places the byline before the venue and separates upload history from authorship', async () => {
+    vi.mocked(getPaper).mockResolvedValue({
+      ...paper, journal_name: 'Example Journal', paper_type: 0, abstract: 'Example abstract',
+      authors: [{ id: 'author', name: 'Test Author', email: null, order: 1 }],
+      uploadUserName: 'Test Librarian', reviewedAt: '2026-04-13T08:00:00Z'
+    })
+    await mount('/papers/paper-demo')
+    const header = document.querySelector('.detail-header')!
+    expect(header.querySelector('h1 + .publication-facts > :first-child')?.textContent).toContain('Test Author')
+    expect(header.querySelector('.publication-authors + .publication-source')?.textContent).toContain('Example Journal')
+    expect(header.textContent).not.toContain('Test Librarian')
+    const footer = document.querySelector('.test-bibliography + footer')
+    expect(footer?.textContent).toContain('Test Librarian')
+    expect(footer?.textContent).toContain('2026')
+  })
+
+  it('keeps corrections visible above reading actions when changes are requested', async () => {
+    vi.mocked(getPaper).mockResolvedValue({ ...paper, reviewStatus: 'changes_requested', reviewNotes: 'Please check the title' })
+    await mount('/papers/paper-demo')
+    expect(document.querySelector('.detail-header .detail-review-note')?.textContent).toContain('Please check the title')
+    expect(document.querySelector('.detail-record')).toBeNull()
+  })
+
   it('opens the preview in place without turning a preview-only file into a download', async () => {
     vi.mocked(getPaper).mockResolvedValue({ ...paper, preview_url: '/preview', file_url: '/legacy-file', download_url: null })
     await mount('/papers/paper-demo')

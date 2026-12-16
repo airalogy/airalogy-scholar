@@ -1,11 +1,5 @@
 <template>
   <div class="publication-facts">
-    <div class="publication-source">
-      <strong v-if="paper.publish_year">{{ paper.publish_year }}</strong>
-      <span v-if="venue">{{ venue }}</span>
-      <span v-if="locator">{{ locator }}</span>
-      <span v-if="!paper.publish_year || !venue" class="missing">{{ t('publication.incomplete') }}</span>
-    </div>
     <div v-if="paper.authors.length" class="publication-authors">
       <template v-for="(a, i) in shown" :key="a.id">
         <span v-if="i">{{ a.order > shown[i-1].order + 1 ? ', …, ' : ', ' }}</span>
@@ -16,6 +10,12 @@
         {{ expanded ? t('publication.collapse') : t('publication.expand', { n: paper.authors.length }) }}
       </button>
       <span v-if="!verified" class="missing">{{ t('publication.unverified') }}</span>
+    </div>
+    <div class="publication-source">
+      <strong v-if="paper.publish_year">{{ paper.publish_year }}</strong>
+      <span v-if="venue">{{ venue }}</span>
+      <span v-if="locator">{{ locator }}</span>
+      <span v-if="!paper.publish_year || !venue" class="missing">{{ t('publication.incomplete') }}</span>
     </div>
     <div v-if="paper.doi || canCite(paper)" class="publication-tools">
       <span v-if="paper.doi">DOI: {{ paper.doi }}</span>
