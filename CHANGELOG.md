@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [6.10.0] - 2026-12-16
+
+- Scholar profiles now separate the overview, publications and optional AI timeline, with a responsive layout for narrow screens.
+- Display multiple affiliations with primary or joint roles when explicitly provided. Administrators can edit affiliations and review their sources. Directory filters count each scholar once.
+- Bulk imports can add verified affiliations without replacing existing profile fields. Apply the included database migration before starting the new API. Display affiliations do not grant access or change appointments or publication ownership.
+
 ## [6.9.1] - 2026-12-15
 
 - Use short, institution-independent URLs for the paper library, catalogue, member administration and review settings. Links containing the current or a configured former slug preserve filters, tabs and anchors. Permissions and data scope still follow the configured institution.
