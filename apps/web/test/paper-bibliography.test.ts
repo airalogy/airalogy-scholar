@@ -113,9 +113,27 @@ describe('paper bibliography details', () => {
     expect(facts.get('数量')).toBe('0')
     expect(facts.get('来源所报机构数')).toBe('0')
   })
-  it('escapes source strings and clears privileged data immediately when account identity changes', async () => {
+  it('keeps import records out of paper details even when the API returns them', async () => {
     useAuth().login('test-token', 'Example')
-    vi.mocked(api.getPaperBibliography).mockResolvedValue({ ...details, sources: [{ provider: '<img src=x onerror=alert(1)>', external_id: 'private-id', collected_on: '2026-09-01' }] })
+    vi.mocked(api.getPaperBibliography).mockResolvedValue({
+      ...details,
+      identifiers: [{ scheme: 'doi', value: '10.1234/example' }],
+      sources: [{ provider: 'crossref', external_id: 'private-id', collected_on: '2026-09-01' }]
+    })
+    await mount(PaperBibliography)
+    for (const locale of ['zh-CN', 'en-US'] as const) {
+      i18n.global.locale.value = locale
+      await nextTick()
+      expect(document.body.textContent).toContain('10.1234/example')
+      expect(document.body.textContent).not.toMatch(/采集来源|Import sources|crossref|private-id|2026-09-01/i)
+    }
+  })
+  it('escapes metadata and clears privileged data immediately when account identity changes', async () => {
+    useAuth().login('test-token', 'Example')
+    vi.mocked(api.getPaperBibliography).mockResolvedValue({
+      ...details,
+      institution: { ...details.institution!, cooperation_description: '<img src=x onerror=alert(1)> private-id' }
+    })
     await mount(PaperBibliography)
     expect(document.querySelector('img')).toBeNull()
     expect(document.body.textContent).toContain('private-id')

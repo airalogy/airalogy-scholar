@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { Prisma } from '../../../../prisma/generated/client'
 import { resolveScholarScopeInstitutionId } from '../../scholars/filters'
 import { loadDirectoryUnits } from '../../../utils/scholar-directory-units'
+import { pinyinQuery } from '../../../utils/scholar-pinyin'
 import type { ScholarDirectoryData, ScholarDirectoryQuery } from './schema.directory'
 
 const collations = new WeakMap<FastifyInstance, string>()
@@ -33,6 +34,7 @@ export const getScholarDirectory = async (
   // Only a catalog-verified, fixed allowlist identifier enters SQL, never user input.
   const nameCollation = Prisma.raw(`pg_catalog."${collation}"`)
   const keyword = query.q?.trim() ?? ''
+  const phonetic = pinyinQuery(keyword)
   const pattern = `%${keyword.replace(/[\\%_]/gu, '\\$&')}%`
   const limit = query.limit ?? 24
   const page = query.page ?? 1
@@ -53,10 +55,9 @@ export const getScholarDirectory = async (
     visible AS MATERIALIZED (
       SELECT coalesce(s.id,r.id) AS id, coalesce(s.name,r.name) AS name,s.avatar,b.title,b.college,b.bio,b.research_directions,b."unitKeys",
         b.affiliations, r."scholarId" IS NULL AS person_profile,r.labels,
-        CASE WHEN upper(trim(s.letter_index)) ~ '^[A-Z]$' THEN upper(trim(s.letter_index))
-          WHEN upper(left(trim(coalesce(s.name,r.name)), 1)) ~ '^[A-Z]$' THEN upper(left(trim(coalesce(s.name,r.name)), 1))
-          ELSE '#' END AS letter
+        n.letter, n.spelling, n.initials
       FROM roster_display r LEFT JOIN scholars s ON s.id=r."scholarId"
+      JOIN institution_scholar_name_index n ON n."personId"=r.id AND n."institutionId"=r."institutionId"
       LEFT JOIN institution_scholar_public_basics b ON b."scholarId"=s.id AND b."institutionId"=r."institutionId"
       WHERE r."institutionId"=${institutionId}::uuid AND r.listed
         AND (coalesce(r.policy->>'audience','site')='site' OR ${authenticated})
@@ -107,6 +108,7 @@ export const getScholarDirectory = async (
         (${letter} = '' OR s.letter = ${letter}) AS letter_match
       FROM scoped s
       WHERE ${keyword} = '' OR s.name ILIKE ${pattern} OR s.title ILIKE ${pattern} OR s.bio ILIKE ${pattern}
+        OR (${phonetic} <> '' AND (starts_with(s.spelling, ${phonetic}) OR starts_with(s.initials, ${phonetic})))
         OR EXISTS (SELECT 1 FROM affiliations a WHERE a.scholar_id = s.id AND a.name ILIKE ${pattern})
         OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.research_directions) = 'array'
           THEN s.research_directions ELSE '[]'::jsonb END) r
@@ -121,7 +123,10 @@ export const getScholarDirectory = async (
     paged AS (
       SELECT s.*, row_number() OVER (ORDER BY
         CASE WHEN ${ranked} THEN CASE WHEN lower(trim(s.name)) = lower(${keyword}) THEN 0
-          WHEN starts_with(lower(trim(s.name)), lower(${keyword})) THEN 1 ELSE 2 END ELSE 0 END,
+          WHEN ${phonetic} <> '' AND ${phonetic} IN (s.spelling, s.initials) THEN 1
+          WHEN starts_with(lower(trim(s.name)), lower(${keyword})) OR
+            (${phonetic} <> '' AND (starts_with(s.spelling, ${phonetic}) OR starts_with(s.initials, ${phonetic})))
+          THEN 2 ELSE 3 END ELSE 0 END,
         CASE WHEN s.letter = '#' THEN 1 ELSE 0 END, s.letter COLLATE "C",
         s.name COLLATE ${nameCollation}, s.id) AS ordinal
       FROM matching s

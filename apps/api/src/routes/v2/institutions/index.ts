@@ -31,6 +31,7 @@ import {
   ItemResponse,
 } from './schema'
 import type { PaperMetadataInput } from '../../../bibliography/schema'
+import { qualityRoutes } from './quality'
 import { bibliographyFieldRoutes } from './fields'
 
 const routes: FastifyPluginAsyncTypebox = async (fastify) => {
@@ -38,6 +39,7 @@ const routes: FastifyPluginAsyncTypebox = async (fastify) => {
   // appropriate for URL query strings, never for standard import JSON bodies.
   fastify.setValidatorCompiler(TypeBoxValidatorCompiler)
   await bibliographyFieldRoutes(fastify, {})
+  await qualityRoutes(fastify, {})
   const writeConfig = {
     allowIntegrationAuth: true,
     integrationScopes: ['papers:import'] as Array<'papers:import'>,

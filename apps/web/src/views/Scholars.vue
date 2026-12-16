@@ -34,7 +34,7 @@
       </aside>
       <section class="directory-results" :aria-label="t('scholars.results')" :aria-busy="loading">
         <label v-if="compact" class="compact-letter">
-          <span>{{ t('scholars.letterFilter') }}</span>
+          <span>{{ t('scholars.compactLetter') }}</span>
           <select :value="state.letter" @change="changeLetter">
             <option value="">{{ t('common.all') }}</option>
             <option v-for="letter in alphabet" :key="letter" :value="letter">

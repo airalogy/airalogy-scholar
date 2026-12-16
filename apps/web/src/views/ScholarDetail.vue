@@ -53,10 +53,10 @@
           <button
             v-for="section in sections" :key="section.id" type="button"
             :aria-pressed="active === section.id" :aria-controls="'profile-' + section.id"
-            @click="selected = section.id"
+            @click="selectSection(section.id)"
           >
             {{ section.label }}
-            <span v-if="section.id === 'papers' && publications" class="count">{{ publications.total }}</span>
+            <span v-if="section.id === 'papers' && paperCount !== null" class="count">{{ paperCount }}</span>
           </button>
         </div>
       </div>
@@ -87,32 +87,7 @@
       </div>
 
       <section v-show="active === 'papers'" id="profile-papers" :aria-label="t('scholarDetail.papers')">
-        <div v-if="papersFailed" class="profile-state" role="alert">
-          {{ t('scholarDetail.papersFailed') }}
-          <button type="button" class="retry" @click="papersRetry++">{{ t('scholars.retry') }}</button>
-        </div>
-        <div v-else-if="!publications" class="profile-state" role="status">{{ t('common.loading') }}</div>
-        <div v-else-if="!publications.items.length" class="profile-state">{{ t('scholarDetail.noPapers') }}</div>
-        <template v-else>
-          <div class="papers-head">
-            <h2>{{ t('scholarDetail.recentPapers') }}</h2>
-            <router-link :to="papersPath" class="all-papers">
-              {{ t('common.viewAllPapers') }} <IconRight aria-hidden="true" />
-            </router-link>
-          </div>
-          <ul class="publications">
-            <li v-for="paper in publications.items" :key="paper.id">
-              <router-link :to="'/papers/' + encodeURIComponent(paper.id)" class="paper-link">
-                <span v-if="paper.publish_year" class="paper-year">{{ paper.publish_year }}</span>
-                <span class="paper-details">
-                  <strong>{{ paper.title }}</strong>
-                  <span v-if="paper.journal_name">{{ paper.journal_name }}</span>
-                </span>
-                <IconRight aria-hidden="true" />
-              </router-link>
-            </li>
-          </ul>
-        </template>
+        <PaperBrowser :key="scholar.id" :scope="{ scholarId: scholar.id }" @total="paperCount = $event" />
       </section>
       <section v-if="hasTimeline" v-show="active === 'timeline'" id="profile-timeline" :aria-label="t('scholarDetail.achievementsTitle')">
         <ScholarTimelinePanel :scholar="scholar" :can-generate="canGenerate" />
@@ -126,11 +101,11 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
-import { IconLeft, IconRight } from '@arco-design/web-vue/es/icon'
+import { IconLeft } from '@arco-design/web-vue/es/icon'
 import { ApiError } from '@/api/client'
 import { getScholar, type ScholarResponse, type ScholarAffiliation } from '@/api/scholars'
-import { listPapers, type PaperListResponse } from '@/api/papers'
 import ScholarBasicProfileEditor from '@/components/scholars/ScholarBasicProfileEditor.vue'
+import PaperBrowser from '@/components/PaperBrowser.vue'
 import ScholarTimelinePanel from '@/components/scholars/ScholarTimelinePanel.vue'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
@@ -170,7 +145,8 @@ const canGenerate = computed(() => canShowScholarTimelineGeneration(
 ))
 const hasTimeline = computed(() => Boolean(scholar.value?.research_timeline.length ||
   scholar.value?.achievements.length || canGenerate.value))
-const selected = ref('')
+const paperCount = ref<number | null>(null)
+const selected = computed(() => route.name === 'ScholarPapers' ? 'papers' : route.query.tab)
 const sections = computed(() => [
   ...(hasOverview.value ? [{ id: 'overview', label: t('scholarDetail.overview') }] : []),
   { id: 'papers', label: t('scholarDetail.papers') },
@@ -178,13 +154,23 @@ const sections = computed(() => [
 ])
 const active = computed(() => sections.value.find(item => item.id === selected.value)?.id ?? sections.value[0].id)
 
+const selectSection = (section: string): void => {
+  if (active.value === section || !scholar.value) return
+  const profile = '/scholars/' + encodeURIComponent(scholar.value.id)
+  const papers = section === 'papers'
+  void router.replace({
+    path: papers ? profile + '/papers' : profile,
+    query: { ...route.query, tab: papers || section === sections.value[0].id ? undefined : section },
+  })
+}
+
 const refreshKey = ref(0)
 watch([() => route.params.id, refreshKey, token], async ([id], _, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   scholar.value = null
   avatarFailed.value = false
-  selected.value = ''
+  paperCount.value = null
   missing.value = false
   isLoading.value = true
   try {
@@ -197,26 +183,6 @@ watch([() => route.params.id, refreshKey, token], async ([id], _, onCleanup) => 
     if (!controller.signal.aborted) isLoading.value = false
   }
 }, { immediate: true })
-
-const papersPath = computed(() => '/scholars/' + encodeURIComponent(scholar.value?.id ?? '') + '/papers')
-const publications = ref<PaperListResponse | null>(null)
-const papersRetry = ref(0)
-const papersFailed = ref(false)
-watch([scholar, papersRetry], async ([person], _, onCleanup) => {
-  publications.value = null
-  papersFailed.value = false
-  if (!person) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  try {
-    const result = await listPapers({
-      scholar_id: person.id, scope: 'public', sort: 'latest', limit: 5,
-    }, controller.signal)
-    if (!controller.signal.aborted) publications.value = result
-  } catch {
-    if (!controller.signal.aborted) papersFailed.value = true
-  }
-})
 
 const fromDirectory = (): boolean => {
   const back = router.options.history.state.back
@@ -242,7 +208,7 @@ const onProfileSaved = (): void => {
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
-.profile-nav, .section-nav, .profile-sections, .directory-back, .all-papers,
+.profile-nav, .section-nav, .profile-sections, .directory-back,
 .scholar-title-badge, .affiliations, .subjects, .contact-list, .contact-list > div, .education li {
   display: flex;
   align-items: center;
@@ -253,9 +219,9 @@ const onProfileSaved = (): void => {
 .profile-nav { min-height: 38px; margin-bottom: 18px; }
 a, button { color: var(--scholar-primary); font-size: 14px; text-decoration: none; }
 button { padding: 0; cursor: pointer; background: none; border: 0; }
-.directory-back, .all-papers { gap: 6px; padding: 8px 0; font-weight: 600; }
-.directory-back svg, .all-papers svg { font-size: 13px; }
-.directory-back:hover, .all-papers:hover, .lab a:hover, .retry:hover { text-decoration: underline; }
+.directory-back { gap: 6px; padding: 8px 0; font-weight: 600; }
+.directory-back svg { font-size: 13px; }
+.directory-back:hover, .lab a:hover, .retry:hover { text-decoration: underline; }
 :where(a, button):focus-visible { outline: 2px solid var(--scholar-primary); outline-offset: 3px; }
 ul, dl, dd, p, h1, h2 { margin: 0; padding: 0; list-style: none; }
 .profile-header {
@@ -296,16 +262,6 @@ h2 { margin-bottom: 12px; color: #182d48; font-size: 19px; line-height: 1.5; }
 .research > div { margin-top: 14px; }
 .research dt { font-weight: 600; color: var(--scholar-primary); }
 .education li + li { margin-top: 10px; }
-.papers-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; }
-.papers-head h2 { margin-bottom: 0; font-size: 16px; }
-.publications li + li { border-top: 1px solid var(--scholar-divider); }
-.paper-link { display: grid; align-items: baseline; grid-template-columns: auto minmax(0, 1fr) 16px; gap: 6px 18px; color: #1d314e; padding: 19px 0; }
-.paper-year { color: var(--scholar-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.paper-details { display: grid; grid-column: 2; gap: 6px; }
-.paper-details strong { font-size: 17px; font-weight: 600; line-height: 1.5; }
-.paper-details span { line-height: 1.5; color: var(--scholar-text-desc); }
-.paper-link svg { color: var(--scholar-text-3); align-self: center; }
-.paper-link:hover strong, .paper-link:hover svg { color: var(--scholar-primary); }
 .profile-state { text-align: center; color: var(--scholar-text-2); padding: 42px 0; }
 .retry { padding: 10px; }
 @container (max-width: 540px) {
@@ -315,10 +271,5 @@ h2 { margin-bottom: 12px; color: #182d48; font-size: 19px; line-height: 1.5; }
   .profile-sections { gap: 0 16px; }
   .profile-sections button { font-size: 14px; padding: 10px 0; }
   .section-nav { gap: 0; margin: 12px 0 16px; }
-  .all-papers { margin-left: auto; font-weight: 500; font-size: 13px; }
-  .paper-link { grid-template-columns: 1fr 14px; padding: 16px 0; }
-  .paper-details, .paper-year { grid-column: 1; }
-  .paper-link svg { grid-area: 1 / 2; }
-  .paper-details strong { font-size: 16px; }
 }
 </style>

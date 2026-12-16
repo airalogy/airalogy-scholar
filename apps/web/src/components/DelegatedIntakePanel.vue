@@ -41,6 +41,15 @@
           </div>
           <div>DOI: {{ item.row.doi }}</div>
           <div>{{ t('delegate.authors') }}: {{ item.names.join('、') || '—' }}</div>
+          <fieldset v-if="!item.done && !item.issue" :disabled="busy">
+            <label v-if="[0, 1, 2, 6].includes(item.row.paperType)">{{ t('publication.venue') }}
+              <input v-model.trim="item.venue" maxlength="500" />
+            </label>
+            <label>{{ t('publication.authors') }}
+              <textarea v-model="item.byline" :placeholder="t('publication.authorHint')" @input="item.checked = false" />
+            </label>
+            <label><input v-model="item.checked" type="checkbox" />{{ t('publication.confirmed') }}</label>
+          </fieldset>
           <div>PDF: {{ item.row.pdfName || t('delegate.noPdf') }}</div>
           <strong v-if="item.issue" class="row-error"
             >{{ t('delegate.fix') }}: {{ item.issue }}</strong
@@ -69,6 +78,9 @@ interface Unit {
   name: string
 }
 interface Line {
+  byline: string
+  checked: boolean
+  venue: string
   row: IntakeRow
   names: string[]
   key: string
@@ -93,7 +105,8 @@ const started = computed(() => items.value.some((x) => x.done || x.fileId))
 const canSubmit = computed(
   () =>
     items.value.length &&
-    items.value.every((x) => !x.issue && x.names.length) &&
+    items.value.every(x => !x.issue && x.names.length && x.checked && x.byline.trim() &&
+      (![0, 1, 2, 6].includes(x.row.paperType) || x.venue)) &&
     items.value.some((x) => !x.done),
 )
 let files = new Map<string, File>()
@@ -145,7 +158,7 @@ const choose = async (e: Event): Promise<void> => {
     files = batch.pdfs
     for (const row of batch.rows) {
       if (life.signal.aborted) return
-      const line: Line = { row, key: crypto.randomUUID(), names: [], done: false, issue: '' }
+      const line: Line = { row, byline: '', venue: '', checked: false, key: crypto.randomUUID(), names: [], done: false, issue: '' }
       try {
         const result = await apiClient.post<{ data: { names: string[] } }>(
           base + '/preview',
@@ -184,6 +197,9 @@ const submit = async (): Promise<void> => {
           base + '/submit',
           {
             ...payload(item.row),
+            byline: item.byline.split(/\r?\n/u).map(name => name.trim()).filter(Boolean),
+            authorsComplete: item.checked,
+            venue: item.venue || undefined,
             idempotencyKey: item.key,
             ...(item.fileId ? { fileId: item.fileId } : {}),
           },
@@ -242,6 +258,8 @@ const submit = async (): Promise<void> => {
   border: 1px solid var(--scholar-divider);
   border-radius: 8px;
 }
+fieldset { display: grid; gap: 8px; padding: 10px 0; border: 0; min-width: 0; }
+fieldset input:not([type="checkbox"]), fieldset textarea { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px; border: 1px solid var(--scholar-border-input); }
 .line-title {
   display: flex;
   align-items: baseline;

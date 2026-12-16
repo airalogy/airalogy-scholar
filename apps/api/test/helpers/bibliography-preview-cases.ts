@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -81,6 +82,7 @@ export const registerBibliographyPreviewCases = (getClient: () => PrismaClient):
   const fixture = (t: TestContext, managed = false): Promise<Fixture> =>
     createBibliographyFixture(getClient(), t, managed)
   const paper = (): { title: string; doi: string } => ({
+    ...publicationFixture(),
     title: 'Anonymous fixture',
     doi: `10.1234/${randomUUID()}`,
   })
@@ -103,6 +105,7 @@ export const registerBibliographyPreviewCases = (getClient: () => PrismaClient):
         { language: 'zh', title: '匿名论文', is_primary: true },
         { language: 'en', title: 'Anonymous paper' },
       ],
+      ...publicationFixture(),
       identifiers: [{ scheme: 'cnki', value: randomUUID() }],
       authors: [{ name: 'Anonymous A', order: 1, corresponding: false }],
     }
@@ -166,6 +169,38 @@ export const registerBibliographyPreviewCases = (getClient: () => PrismaClient):
     })
     assert.equal(repeat.statusCode, 200, repeat.body)
     assert.equal(await prisma.paper_metadata_events.count({ where: { paperId: saved.id } }), 1)
+  })
+
+  test('incomplete bylines and venues stay outside the catalogue, including on partial apply', async (t) => {
+    const f = await fixture(t)
+    const good = paper()
+    const incomplete = { title: 'Missing facts', doi: '10.1234/' + randomUUID(), paper_type: 1 }
+    const record = await preview(f, [{ paper: good }, { paper: incomplete }])
+    assert.equal(record.items[1].status, 'error')
+    assert.deepEqual(record.items[1].issues.map((i) => i.field).sort(), [
+      'authors',
+      'conference_name',
+      'publish_year',
+    ])
+    const applied = await f.app.inject({
+      method: 'POST',
+      url: f.url + '/' + record.id + '/apply',
+      headers: f.headers,
+      payload: {},
+    })
+    assert.equal(applied.statusCode, 200, applied.body)
+    assert.equal(await getClient().papers.count({ where: { doi: incomplete.doi } }), 0)
+    const saved = await getClient().papers.findUniqueOrThrow({
+      where: { normalized_doi: good.doi },
+    })
+    await getClient().papers.update({ where: { id: saved.id }, data: { publish_year: null } })
+    const url = f.url.replace('/imports', '/publication-quality')
+    const scan = await f.app.inject({ url, headers: f.headers })
+    assert.equal(scan.statusCode, 200, scan.body)
+    assert.equal(scan.json().data.checked, 1)
+    assert.deepEqual(scan.json().data.items[0].fields, ['publish_year'])
+    assert.equal((await f.app.inject({ url })).statusCode, 401)
+    assert.equal(await getClient().papers.count({ where: { doi: good.doi } }), 1)
   })
 
   test('v2 uses strict JSON types, authorization, bounded batches and idempotency', async (t) => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { indexedName } from '../../src/utils/scholar-pinyin'
 import type { FastifyInstance } from 'fastify'
 import type { PrismaClient } from '../../prisma/generated/client'
 
@@ -27,7 +28,7 @@ export const exerciseRoster = async (
   const get = (url: string, u?: string) => app.inject({ url, headers: u ? headers(u) : {} })
   const post = (path: string, payload: object, u = admin) =>
     app.inject({ url: base + path, method: 'POST', headers: headers(u), payload })
-  const person = async (institutionId = inst) => {
+  const person = async (institutionId = inst, name = 'Example doctoral author') => {
     const key = randomUUID()
     return db.institution_people.create({
       data: {
@@ -35,13 +36,13 @@ export const exerciseRoster = async (
         key,
         internalId: key,
         normalizedInternalId: key,
-        name: 'Example doctoral author',
+        ...indexedName(name),
         personnel_category: 'postgraduate',
       },
     })
   }
   const author = await person(),
-    other = await person(),
+    other = await person(inst, '曾明'),
     outside = await person(foreign.id)
   const by = await db.authors.create({
     data: { name: author.name, createdAt: new Date(), updatedAt: new Date() },
@@ -126,6 +127,9 @@ export const exerciseRoster = async (
   assert.equal((await get(dir)).json().data.total, 0)
   assert.equal((await get(dir)).json().data.facets.groups.length, 0)
   assert.equal((await get(dir, reader)).json().data.items[0].personProfile, true)
+  const byReading = dir + '&q=zengming&letter=Z'
+  assert.equal((await get(byReading, reader)).json().data.total, 0)
+  assert.equal((await get(byReading)).json().data.total, 0)
   assert.equal((await get('/v1/scholars/directory/people/' + other.id, reader)).statusCode, 404)
   const selection = (ids: string[], mode: string) => ({ kind: 'selection', target: { ids }, mode })
   assert.equal((await post('/preview', selection([outside.id], 'include'))).statusCode, 400)
@@ -169,6 +173,13 @@ export const exerciseRoster = async (
   await db.paper_authors.deleteMany({ where: { authorId: by.id } })
   assert.equal((await get(raw, reader)).statusCode, 404)
   assert.equal((await get(dir, reader)).json().data.total, 0)
+  await use(selection([other.id], 'include'))
+  assert.equal((await get(byReading)).json().data.total, 0)
+  const pinyinResult = (await get(byReading, reader)).json().data
+  assert.equal(pinyinResult.total, 1)
+  assert.equal(pinyinResult.items[0].id, other.id)
+  assert.equal(pinyinResult.items[0].personProfile, true)
+  assert.equal((await get(dir + '&q=zm', reader)).json().data.items[0].id, other.id)
   assert.equal(before.scholarId, null)
   assert.equal(before.userId, null)
 }

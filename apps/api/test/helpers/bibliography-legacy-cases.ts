@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +15,7 @@ export const registerBibliographyLegacyCases = (getClient: () => PrismaClient): 
     const prisma = getClient()
     const f = await createBibliographyFixture(prisma, t)
     const item = {
+      ...publicationFixture(),
       title: 'Original title',
       doi: `10.1234/${randomUUID()}`,
       publish_year: 2026,
@@ -97,7 +99,12 @@ export const registerBibliographyLegacyCases = (getClient: () => PrismaClient): 
         institutionId: null,
         scopes: [],
       },
-      { title: 'Retained title', doi: `10.1234/${randomUUID()}`, publish_date: '2026-05-01' },
+      {
+        ...publicationFixture(),
+        title: 'Retained title',
+        doi: `10.1234/${randomUUID()}`,
+        publish_date: '2026-05-01',
+      },
       { institutionId: f.institutionId, labId: null, reviewNodeId: null },
     )
     const claim = await prisma.paper_claims.findUniqueOrThrow({ where: { id: result.targetId } })
@@ -177,6 +184,7 @@ export const registerBibliographyLegacyCases = (getClient: () => PrismaClient): 
       },
       {
         doi: `10.1234/${randomUUID()}`,
+        ...publicationFixture(),
         titles: [
           { language: 'en', title: 'Searchable original', is_primary: true },
           { language: 'zh', title: '可检索译名', kind: 'translated' },
@@ -219,6 +227,7 @@ export const registerBibliographyLegacyCases = (getClient: () => PrismaClient): 
         scopes: [],
       },
       {
+        ...publicationFixture(),
         title: 'Edition reference',
         doi: `10.1234/${randomUUID()}`,
         indicators: [

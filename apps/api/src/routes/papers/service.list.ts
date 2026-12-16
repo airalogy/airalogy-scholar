@@ -204,6 +204,8 @@ const buildListQueryContext = (
         OR LOWER(COALESCE(p.abstract, '')) LIKE ${keywordLike} ESCAPE '\'
         OR LOWER(p.doi) LIKE ${keywordLike} ESCAPE '\'
         OR LOWER(COALESCE(p.journal_name, '')) LIKE ${keywordLike} ESCAPE '\'
+        OR LOWER(COALESCE(p.conference_name, '')) LIKE ${keywordLike} ESCAPE '\'
+        OR LOWER(COALESCE(p.preprint_platform, '')) LIKE ${keywordLike} ESCAPE '\'
         ${
           exposeInstitutionContext
             ? Prisma.sql`
@@ -249,6 +251,8 @@ const buildListQueryContext = (
             AND LOWER(a.name) LIKE ${keywordLike} ESCAPE '\'
         ) THEN 70 ELSE 0 END
         + CASE WHEN LOWER(COALESCE(p.journal_name, '')) LIKE ${keywordLike} ESCAPE '\' THEN 40 ELSE 0 END
+        + CASE WHEN LOWER(COALESCE(p.conference_name, '')) LIKE ${keywordLike} ESCAPE '\' THEN 40 ELSE 0 END
+        + CASE WHEN LOWER(COALESCE(p.preprint_platform, '')) LIKE ${keywordLike} ESCAPE '\' THEN 40 ELSE 0 END
         + CASE WHEN LOWER(COALESCE(p.abstract, '')) LIKE ${keywordLike} ESCAPE '\' THEN 30 ELSE 0 END
         ${
           exposeInstitutionContext
@@ -276,18 +280,20 @@ const buildListQueryContext = (
       : Prisma.empty
 
   const orderBySql =
-    sort === 'citations'
-      ? Prisma.sql`
+    sort === 'published'
+      ? Prisma.sql`sr.publish_year DESC NULLS LAST, sr.publish_date DESC NULLS LAST, sr."sortTimestamp" DESC`
+      : sort === 'citations'
+        ? Prisma.sql`
       sr."citationCount" DESC,
-      sr.publish_year DESC,
+      sr.publish_year DESC NULLS LAST,
       sr."sortTimestamp" DESC
     `
-      : sort === 'relevance'
-        ? Prisma.sql`
+        : sort === 'relevance'
+          ? Prisma.sql`
         sr."relevanceScore" DESC,
         sr."sortTimestamp" DESC
       `
-        : Prisma.sql`sr."sortTimestamp" DESC`
+          : Prisma.sql`sr."sortTimestamp" DESC`
 
   const cteSql = Prisma.sql`
     WITH filtered_claims AS (
@@ -345,7 +351,7 @@ const buildListQueryContext = (
         sc."reviewedAt",
         sc."createdAt",
         sc."updatedAt",
-        p.publish_year,
+        p.publish_year, p.publish_date,
         p.paper_type,
         p.language,
         COALESCE(p.citation_count, 0) AS "citationCount",
@@ -409,7 +415,7 @@ export async function listPapers(
         sr."createdAt",
         sr."updatedAt"
       FROM selected_rows sr
-      ORDER BY ${orderBySql}
+      ORDER BY ${orderBySql}, sr."paperId" ASC
       LIMIT ${limit} OFFSET ${offset}
     `),
   ])

@@ -6,8 +6,24 @@ export const PaperReviewStatusSchema = RecordReviewSchema
 export const CreatePaperBodySchema = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 500 }),
   abstract: Type.Optional(Type.String()),
-  doi: Type.String({ minLength: 1, maxLength: 100 }),
-  journal_name: Type.Optional(Type.String({ maxLength: 100 })),
+  doi: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+  pmid: Type.Optional(Type.String({ pattern: '^[1-9][0-9]{0,8}$' })),
+  journal_name: Type.Optional(Type.String({ maxLength: 500 })),
+  conference_name: Type.Optional(Type.String({ maxLength: 500 })),
+  preprint_platform: Type.Optional(Type.String({ maxLength: 500 })),
+  volume: Type.Optional(Type.String({ maxLength: 100 })),
+  issue: Type.Optional(Type.String({ maxLength: 100 })),
+  article_number: Type.Optional(Type.String({ maxLength: 100 })),
+  authors: Type.Optional(
+    Type.Array(
+      Type.Object({
+        name: Type.String({ minLength: 1, maxLength: 500 }),
+        order: Type.Integer({ minimum: 1, maximum: 5000 }),
+      }),
+      { minItems: 1, maxItems: 5000 },
+    ),
+  ),
+  authors_complete: Type.Optional(Type.Boolean()),
   publish_year: Type.Integer(),
   publish_date: Type.Optional(Type.String({ format: 'date' })),
   paper_type: Type.Integer(),
@@ -25,7 +41,13 @@ export const CreatePaperBodySchema = Type.Object({
 export type CreatePaperBody = Static<typeof CreatePaperBodySchema>
 
 export const UpdatePaperBodySchema = Type.Partial(
-  Type.Omit(CreatePaperBodySchema, ['oss_file_id', 'institution_id', 'lab_id', 'review_node_id']),
+  Type.Omit(CreatePaperBodySchema, [
+    'pmid',
+    'oss_file_id',
+    'institution_id',
+    'lab_id',
+    'review_node_id',
+  ]),
 )
 
 export type UpdatePaperBody = Static<typeof UpdatePaperBodySchema>
@@ -47,6 +69,8 @@ export const AuthorSchema = Type.Object({
   name: Type.String(),
   email: Type.Union([Type.String(), Type.Null()]),
   order: Type.Integer(),
+  scholar_id: Type.Optional(Type.String({ format: 'uuid' })),
+  order_verified: Type.Optional(Type.Boolean()),
 })
 
 export const PaperBoundMemberSchema = Type.Object({
@@ -68,6 +92,11 @@ export const PaperResponseSchema = Type.Object({
   abstract: Type.Union([Type.String(), Type.Null()]),
   doi: Type.Union([Type.String(), Type.Null()]),
   journal_name: Type.Union([Type.String(), Type.Null()]),
+  conference_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  preprint_platform: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  volume: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  issue: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  article_number: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   publish_year: Type.Union([Type.Integer(), Type.Null()]),
   publish_date: Type.Union([Type.String(), Type.Null()]),
   paper_type: Type.Union([Type.Integer(), Type.Null()]),
@@ -75,6 +104,7 @@ export const PaperResponseSchema = Type.Object({
   citation_count: Type.Union([Type.Integer(), Type.Null()]),
   pages: Type.Union([Type.String(), Type.Null()]),
   keywords: Type.Array(Type.String()),
+  authors_complete: Type.Optional(Type.Boolean()),
   authors: Type.Array(AuthorSchema),
   boundMembers: Type.Array(PaperBoundMemberSchema),
   has_file: Type.Boolean(),
@@ -140,7 +170,12 @@ export const ListQuerySchema = Type.Object({
   review_status: Type.Optional(PaperReviewStatusSchema),
   scope: Type.Optional(Type.Union([Type.Literal('public'), Type.Literal('institution')])),
   sort: Type.Optional(
-    Type.Union([Type.Literal('latest'), Type.Literal('citations'), Type.Literal('relevance')]),
+    Type.Union([
+      Type.Literal('published'),
+      Type.Literal('latest'),
+      Type.Literal('citations'),
+      Type.Literal('relevance'),
+    ]),
   ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 })),
   offset: Type.Optional(Type.Integer({ minimum: 0, default: 0 })),

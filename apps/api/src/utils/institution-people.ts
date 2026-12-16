@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { indexedName } from './scholar-pinyin'
 import type { Prisma } from '../../prisma/generated/client'
 import { lockMutationScope } from './advisory-lock'
 import {
@@ -183,7 +184,7 @@ export const upsertInstitutionPerson = async (
               key: key || existing.key,
               internalId,
               normalizedInternalId,
-              name: existing.directory_record ? undefined : input.name.trim(),
+              ...(!existing.directory_record && indexedName(input.name.trim())),
               email: input.email?.trim().toLowerCase() || existing.email,
               userId: input.userId ?? existing.userId,
               scholarId: input.scholarId ?? existing.scholarId,
@@ -201,7 +202,7 @@ export const upsertInstitutionPerson = async (
               key: key || buildPersonKey(normalizedInternalId),
               internalId,
               normalizedInternalId,
-              name: input.name.trim(),
+              ...indexedName(input.name.trim()),
               email: input.email?.trim().toLowerCase() || null,
               userId: input.userId ?? null,
               scholarId: input.scholarId ?? null,

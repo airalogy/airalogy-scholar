@@ -5,7 +5,9 @@ export const bibliographyCsvFields = {
   paper_id: 'text', title: 'text', doi: 'text', titles: 'json', identifiers: 'json',
   publish_year: 'number', publish_date: 'text', paper_type: 'number', language: 'number',
   document_type: 'text', publication_status: 'text', language_tags: 'json',
-  abstract: 'text', journal_name: 'text', journal: 'json', citation_count: 'number',
+  abstract: 'text', journal_name: 'text',
+  conference_name: 'text', preprint_platform: 'text', volume: 'text', issue: 'text',
+  article_number: 'text', authors_complete: 'boolean', journal: 'json', citation_count: 'number',
   pages: 'text', link: 'text', keywords: 'json', authors: 'json', affiliations: 'json',
   funding: 'json', sources: 'json', institution_metadata: 'json', rankings: 'json', indicators: 'json',
 } as const

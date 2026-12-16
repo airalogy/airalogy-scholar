@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { exerciseRoster } from './helpers/roster-integration'
+import { backfillDirectoryPinyin } from '../src/directory/backfill-pinyin'
 import { exerciseAccess } from './helpers/resource-access'
 import { after, before, describe, test } from 'node:test'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -293,6 +294,8 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     await app.register(institutionRoutes, { prefix: '/institutions' })
     await app.register(v1Institutions, { prefix: '/v1/institutions' })
     await app.ready()
+    assert.ok((await backfillDirectoryPinyin(prisma)) > 0)
+    assert.equal(await backfillDirectoryPinyin(prisma), 0)
     initialSnapshot = await snapshot()
   })
   after(async () => {
@@ -427,7 +430,11 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
 
   test('initials, empty results and contextual counts remain consistent', async () => {
     assert.equal((await directory({ letter: 'a' })).total, 3)
-    assert.equal((await directory({ letter: '#' })).total, 3)
+    assert.equal((await directory({ letter: '#' })).total, 2)
+    assert.equal((await directory({ q: 'Zhao Ming', letter: 'Z' })).items[0]?.name, '赵明')
+    assert.equal((await directory({ q: 'zm', letter: '#' })).total, 0)
+    assert.equal((await directory({ q: 'zm' })).items[0]?.name, '赵明')
+    assert.equal((await directory({ q: 'wanglin' })).total, 2)
     const empty = await directory({ q: 'not-a-real-person', page: 9 })
     assert.equal(empty.total, 0)
     assert.equal(empty.page, 1)
@@ -646,6 +653,65 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     assert.equal(restored.json().data.title, 'Next title')
     assert.equal(restored.json().data.bio, '')
     assert.deepEqual(restored.json().data.manual.sort(), ['bio', 'research', 'units'])
+  })
+
+  test('import, correction, release and rename share one directory index', async () => {
+    const examples = ['高一帆', '顾冰', '郭成辰', 'Gregory M. Green']
+    for (const [i, name] of examples.entries()) {
+      await applyScholarImportItem(app, institutionId, { external_id: 'example-g-' + i, name })
+    }
+    const g = await directory({ letter: 'g' })
+    assert.deepEqual(g.items.map((s) => s.name).sort(), [...examples].sort())
+    assert.equal(g.facets.letters.find((f) => f.letter === 'G')?.count, 4)
+    for (const q of ['GYF', 'gao yi fan', 'gaoyifan']) {
+      assert.equal((await directory({ letter: 'G', q })).items[0]?.name, '高一帆')
+    }
+    const user = await prisma.users.create({
+      data: { username: 'name-editor', name: 'Editor', email: 'name-editor@example.invalid' },
+    })
+    await prisma.institution_memberships.create({
+      data: { institutionId, userId: user.id, role: 'admin' },
+    })
+    const item = { external_id: 'reading-1', name: '单明' }
+    const { targetId: id } = await applyScholarImportItem(app, institutionId, item)
+    await applyScholarImportItem(app, institutionId, { ...item, external_id: 'reading-2' })
+    const url = '/v1/scholars/' + id + '/basic-profile'
+    const headers = {
+      authorization: 'Bearer ' + app.jwt.sign({ userId: user.id, token_type: 'access' }),
+    }
+    const current = async (): Promise<ProfileData> =>
+      (await app.inject({ url, headers })).json().data
+    const patch = (version: string, pinyin: string | null) =>
+      app.inject({ method: 'PATCH', url, headers, payload: { version, changes: { pinyin } } })
+    const original = await current()
+    assert.equal(original.pinyin, 'shan ming')
+    assert.equal((await directory({ letter: 'S', q: 'sm' })).total, 2)
+    assert.equal((await patch(original.version, 'dan')).statusCode, 400)
+    assert.equal((await patch(original.version, 'Dan Ming')).statusCode, 200)
+    await applyScholarImportItem(app, institutionId, {
+      ...item,
+      title: 'Updated',
+      letter_index: 'X',
+    })
+    const manual = await current()
+    assert.deepEqual(manual.manual, ['pinyin'])
+    assert.equal(manual.letter, 'D')
+    assert.equal((await directory({ letter: 'S', q: 'shanming' })).total, 1)
+    const found = await directory({ q: 'Dàn Míng', letter: 'D' })
+    assert.equal(found.items[0]?.id, id)
+    assert.deepEqual(found.facets.letters, [{ letter: 'D', count: 1 }])
+    assert.equal((await listScholars(app, { q: 'dm', letter: 'd' })).items[0]?.letter_index, 'D')
+    assert.deepEqual((await getScholarFacets(app, { q: 'danming' })).data.letters, ['D'])
+    assert.equal((await getScholar(app, id)).letter_index, 'D')
+    assert.equal((await patch(manual.version, null)).statusCode, 200)
+    assert.equal((await directory({ letter: 'X', q: 'sm' })).items[0]?.id, id)
+    assert.equal((await patch((await current()).version, 'dan ming')).statusCode, 200)
+    const beforeRename = await current()
+    await applyScholarImportItem(app, institutionId, { ...item, name: '高明' })
+    assert.equal((await patch(beforeRename.version, 'dan ming')).statusCode, 409)
+    assert.equal((await directory({ q: 'gaoming', letter: 'G' })).items[0]?.id, id)
+    assert.equal((await directory({ q: 'danming' })).total, 0)
+    assert.deepEqual((await current()).manual, [])
   })
 
   test('display-only affiliations retain evidence without changing a person or creating access', async () => {
@@ -1375,7 +1441,19 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
           authorization: 'Bearer ' + paperKey.access_token,
           'idempotency-key': 'test-intake-' + mode,
         },
-        payload: { items: [{ title: 'Test ' + mode, doi, publish_year: 2025 }] },
+        payload: {
+          items: [
+            {
+              title: 'Test ' + mode,
+              doi,
+              publish_year: 2025,
+              paper_type: 0,
+              journal_name: 'Journal',
+              authors: [{ name: 'Author', order: 1 }],
+              authors_complete: true,
+            },
+          ],
+        },
       })
       assert.equal(result.statusCode, 200, result.body)
       const row = await prisma.paper_claims.findFirst({

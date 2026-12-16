@@ -4,6 +4,22 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-16
+
+### Breaking Changes
+
+- Paper submissions and imports require a title, type, year and confirmed complete byline in publication order. Journal articles, conference papers and preprints require the appropriate venue. Update older integrations and run a new preview; see [Bulk import](./apps/docs/en/integration/bulk-import.md).
+
+### Added
+
+- Institution administrators can check existing catalogue quality. Interactive import previews can opt in to DOI-only Crossref lookups for missing fields. Conflicts require review.
+- Scholar profiles now list all publications. Paper views share publication facts, expandable bylines and citation export. Paper details no longer display collection records.
+- Browse Chinese names by pinyin initial, search by full spelling or initials, and correct exceptional pronunciations.
+
+### Database and Deployment
+
+- Back up and verify recovery before applying the publication and name-index migrations. The API indexes existing names on first start. Upgrading does not delete or unpublish records, contact external metadata services or enable synchronization.
+
 ## [6.10.0] - 2026-12-16
 
 - Scholar profiles now separate the overview, publications and optional AI timeline, with a responsive layout for narrow screens.

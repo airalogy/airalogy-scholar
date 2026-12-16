@@ -24,11 +24,10 @@ export const getScholarFacets = async (fastify: FastifyInstance, query: ScholarF
       distinct: ['college'],
       select: { college: true },
     }),
-    fastify.prisma.scholars.findMany({
-      where: letterScholarWhere,
-      distinct: ['letter_index'],
-      select: { letter_index: true },
-      orderBy: { letter_index: 'asc' },
+    fastify.prisma.institution_scholar_name_index.groupBy({
+      by: ['letter'],
+      where: { institutionId: institutionId!, scholar: { is: letterScholarWhere } },
+      orderBy: { letter: 'asc' },
     }),
   ])
 
@@ -61,9 +60,7 @@ export const getScholarFacets = async (fastify: FastifyInstance, query: ScholarF
       collegeRows.flatMap((row) => row.college.map((college) => college.trim()).filter(Boolean)),
     ),
   ].sort((left, right) => left.localeCompare(right, 'zh-CN'))
-  const letters = letterRows
-    .map((row) => row.letter_index?.trim().toUpperCase() ?? '')
-    .filter(Boolean)
+  const letters = letterRows.map((row) => row.letter)
 
   return {
     code: 0 as const,

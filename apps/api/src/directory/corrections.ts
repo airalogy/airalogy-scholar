@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../prisma/generated/client'
 import { Type, type Static } from 'typebox'
 import { requireIdentityAdmin } from '../identity/service'
+import { indexedName } from '../utils/scholar-pinyin'
 import { lockMutationScope } from '../utils/advisory-lock'
 import { assertPermissionManager, permissionContext } from '../administrators/access'
 
@@ -72,7 +73,7 @@ export const reconcilePersonCorrections = async (
   if (effectiveName !== person.name)
     await tx.institution_people.update({
       where: { id: person.id },
-      data: { name: effectiveName, updatedAt: now },
+      data: { ...indexedName(effectiveName), updatedAt: now },
     })
 }
 

@@ -4,6 +4,24 @@
     :width="'min(620px, 94vw)'" :mask-closable="false" :esc-to-close="!saving" :closable="!saving" @cancel="close">
     <form id="scholar-basic-form" class="profile-form" @submit.prevent="save">
       <p>{{ t('basicProfile.hint') }}</p>
+      <fieldset v-if="canEditReading" :disabled="saving" class="reading">
+        <div class="reading-heading">
+          <label for="basic-pinyin">{{ t('basicProfile.pinyin') }}</label>
+          <span>{{ t('basicProfile.pinyinInitial', { letter: profile.letter }) }}</span>
+        </div>
+        <input id="basic-pinyin" v-model="reading" autocomplete="off" autocapitalize="none"
+          :spellcheck="false" maxlength="800" :disabled="releases.includes('pinyin')"
+          :aria-invalid="invalidReading" aria-describedby="reading-hint">
+        <p id="reading-hint" :class="{ invalid: invalidReading }">
+          {{ t(invalidReading ? 'basicProfile.pinyinInvalid' : 'basicProfile.pinyinHint') }}
+        </p>
+        <label v-if="profile.manual.includes('pinyin')" class="follow-source">
+          <input v-model="releases" type="checkbox" value="pinyin">{{ t('basicProfile.pinyinReset') }}
+        </label>
+        <label v-else-if="differentInitial" class="follow-source">
+          <input v-model="applyInitial" type="checkbox">{{ t('basicProfile.pinyinApply') }}
+        </label>
+      </fieldset>
       <fieldset v-for="field in fields" :key="field" :disabled="saving">
         <label :for="'basic-' + field">{{ t('basicProfile.' + field) }}</label>
         <template v-if="!releases.includes(field)">
@@ -55,7 +73,7 @@
     </form>
     <template #footer>
       <button type="button" class="secondary-action" :disabled="saving" @click="close">{{ t('common.cancel') }}</button>
-      <button class="primary-action" form="scholar-basic-form" type="submit" :disabled="saving || conflict || primaryConflict || !dirty">{{ t('basicProfile.save') }}</button>
+      <button class="primary-action" form="scholar-basic-form" type="submit" :disabled="saving || conflict || primaryConflict || invalidReading || !dirty">{{ t('basicProfile.save') }}</button>
     </template>
   </a-modal>
 </template>
@@ -80,6 +98,18 @@ const conflict = ref(false)
 const errorText = ref('')
 const releases = ref<ProfileField[]>([])
 const title = ref('')
+const reading = ref('')
+const applyInitial = ref(false)
+const canEditReading = computed(() => profile.value?.pinyin !== undefined &&
+  /^\p{Script=Han}[\p{Script=Han}\s·]*$/u.test(props.name.trim()))
+const differentInitial = computed(() => Boolean(profile.value?.pinyin) &&
+  profile.value?.pinyin?.[0]?.toUpperCase() !== profile.value?.letter)
+const invalidReading = computed(() => {
+  if (!canEditReading.value || releases.value.includes('pinyin') || reading.value === profile.value?.pinyin) return false
+  const parts = reading.value.normalize('NFKC').trim().toLowerCase().split(/[\s'’-]+/u)
+  return parts.length !== props.name.match(/\p{Script=Han}/gu)?.length ||
+    parts.some(part => !/^(?:u:|[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]){1,7}$/u.test(part))
+})
 const bio = ref('')
 const units = ref<string[]>([])
 const unitTouched = ref(false)
@@ -114,6 +144,7 @@ const changes = computed((): ProfileChanges => {
   const p = profile.value
   if (!p) return {}
   const result: ProfileChanges = {}
+  if (canEditReading.value && (reading.value !== p.pinyin || applyInitial.value)) result.pinyin = reading.value.trim()
   if (title.value !== p.title) result.title = title.value.trim()
   if (bio.value !== p.bio) result.bio = bio.value.trim()
   if (unitTouched.value && (selected.value.length !== original.value.length ||
@@ -130,6 +161,8 @@ const open = (): void => {
   const p = profile.value
   if (!p) return
   title.value = p.title
+  reading.value = p.pinyin ?? ''
+  applyInitial.value = false
   bio.value = p.bio
   units.value = original.value.map(item => item.id)
   roles.value = Object.fromEntries(options.value.map(option => [option.value,
@@ -155,7 +188,7 @@ const reload = async (): Promise<void> => {
   }
 }
 const save = async (): Promise<void> => {
-  if (!profile.value || saving.value || conflict.value || primaryConflict.value || !dirty.value) return
+  if (!profile.value || saving.value || conflict.value || primaryConflict.value || invalidReading.value || !dirty.value) return
   if (changes.value.research?.some(r => !r.name.trim())) { errorText.value = t('basicProfile.required'); return }
   saving.value = true
   errorText.value = ''
@@ -178,6 +211,9 @@ onBeforeUnmount(() => controller.abort())
 .profile-form fieldset, .research-row { display: grid; gap: 6px; }
 .profile-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .profile-form p { margin: 0; line-height: 1.55; color: var(--color-text-2); }
+.reading-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.reading-heading span, .reading p { font-size: 13px; color: var(--color-text-2); }
+.reading p.invalid { color: rgb(var(--danger-6)); }
 .affiliation-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, auto) 30px; gap: 8px; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
 .affiliation-row select { border: 1px solid var(--scholar-border-input); padding: 6px 8px; border-radius: 7px; color: var(--color-text-1); background: var(--color-bg-1); font: inherit; }
 .profile-form .affiliation-row button { display: grid; place-items: center; padding: 0; border-radius: 6px; width: 30px; height: 32px; color: var(--color-text-2); }

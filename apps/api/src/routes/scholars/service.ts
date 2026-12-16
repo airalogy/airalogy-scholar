@@ -16,6 +16,7 @@ import {
   type AcademicSubjectSummary,
 } from '../../utils/academic-subjects'
 import { buildScholarWhere, resolveScholarScopeInstitutionId } from './filters'
+import { indexedName } from '../../utils/scholar-pinyin'
 
 interface ResearchDirectionItem {
   name: string
@@ -61,6 +62,8 @@ interface ScholarRecord {
   education: unknown
   achievements: unknown
   letter_index: string | null
+  directory_names?: Array<{ letter: string }>
+  name_pinyin?: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -265,7 +268,11 @@ async function formatScholar(
     education: normalizeEducation(p.education),
     achievements: normalizeAchievements(p.achievements),
     research_timeline: researchTimeline,
-    letter_index: p.letter_index,
+    letter_index:
+      p.directory_names?.[0]?.letter ??
+      (/^[A-Za-z]$/u.test(p.letter_index ?? '')
+        ? p.letter_index!.toUpperCase()
+        : ((p.name_pinyin || p.name.trim()).match(/^[A-Za-z]/u)?.[0]?.toUpperCase() ?? '#')),
     subjects: subjectSummaries.map((subject) => subject.nameZh),
     subject_codes: subjectSummaries.map((subject) => subject.code),
     createdAt: p.createdAt.toISOString(),
@@ -286,7 +293,10 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
       take: limit,
       skip: offset,
       orderBy: { name: 'asc' },
-      include: { public_basics: { where: { institutionId: institutionId! } } },
+      include: {
+        public_basics: { where: { institutionId: institutionId! } },
+        directory_names: { where: { institutionId: institutionId! }, select: { letter: true } },
+      },
     }),
     fastify.prisma.scholars.count({ where }),
   ])
@@ -312,13 +322,18 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
 }
 
 export async function getScholar(fastify: FastifyInstance, id: string) {
+  const institutionId = await resolveScholarScopeInstitutionId(fastify)
   const [p, researchTimelines, subjectSummaries] = await Promise.all([
-    fastify.prisma.scholars.findUnique({ where: { id } }),
+    fastify.prisma.scholars.findUnique({
+      where: { id },
+      include: {
+        directory_names: { where: { institutionId: institutionId! }, select: { letter: true } },
+      },
+    }),
     loadScholarResearchTimelines(fastify.prisma, [id]),
     loadScholarSubjectSummaries(fastify.prisma, [id]),
   ])
   if (!p) throw fastify.httpErrors.notFound('Scholar not found')
-  const institutionId = await resolveScholarScopeInstitutionId(fastify)
   const local = await fastify.prisma.institution_scholar_public_basics.findUnique({
     where: { institutionId_scholarId: { institutionId: institutionId!, scholarId: id } },
   })
@@ -342,7 +357,7 @@ export async function createScholar(
     })
     const scholar = await tx.scholars.create({
       data: {
-        name: body.name,
+        ...indexedName(body.name),
         avatar: body.avatar,
         college: normalizeStringArray(body.college),
         title: body.title,
@@ -382,7 +397,10 @@ export async function updateScholar(
   if (!existing) throw fastify.httpErrors.notFound('Scholar not found')
 
   const data: Prisma.scholarsUncheckedUpdateInput = { updatedAt: new Date() }
-  if (body.name !== undefined) data.name = body.name
+  if (body.name !== undefined && body.name !== existing.name) {
+    Object.assign(data, indexedName(body.name))
+    data.letter_index = null
+  }
   if (body.avatar !== undefined) data.avatar = body.avatar
   if (body.college !== undefined) data.college = normalizeStringArray(body.college)
   if (body.title !== undefined) data.title = body.title

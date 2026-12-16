@@ -7,6 +7,7 @@ import { isPendingReviewStatus, normalizeReviewStatus, toClaimRecord } from './s
 import { formatPaper, resolveSubmissionForClaim } from './service.paper'
 import { lockMutationScope } from '../../utils/advisory-lock'
 import { lockLegacyPaperMetadata } from '../../bibliography/legacy'
+import { requireStoredQuality } from '../../bibliography/quality'
 import { writePaperBibliography } from '../../bibliography/write'
 import { enqueuePaperIndex } from '../../bibliography/index-queue'
 import { markReviewApplied } from '../../review/rounds'
@@ -104,6 +105,12 @@ export const reviewPaper = async (
         })
       }
       await enqueuePaperIndex(tx, claim.paperId)
+      if (
+        body.decision === 'approve' &&
+        updated.review_case.status === 'approved' &&
+        claim.institutionId
+      )
+        await requireStoredQuality(tx, claim.paperId, claim.institutionId)
       await markReviewApplied(tx, claim.reviewCaseId)
       return {
         paper: await tx.papers.findUniqueOrThrow({ where: { id: claim.paperId } }),

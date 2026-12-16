@@ -44,12 +44,26 @@ beforeEach(async () => {
   await settle()
   setInput(0, 'Example paper')
   setInput(1, '10.1234/example')
+  setInput(3, 'Example Journal')
+  const authors = document.querySelector<HTMLTextAreaElement>('#upload-authors')!
+  authors.value = 'Example Author'
+  authors.dispatchEvent(new Event('input', { bubbles: true }))
+  document.querySelector<HTMLInputElement>('.meta-form input[type=checkbox]')!.click()
   selectFile()
   await settle()
 })
 afterEach(() => { app?.unmount(); app = undefined; document.body.replaceChildren() })
 
 describe('paper upload', () => {
+  it('requires an actual venue and explicit byline confirmation even without a PDF', async () => {
+    document.querySelector<HTMLButtonElement>('.remove-file-btn')!.click()
+    setInput(3, '')
+    await submit()
+    expect(uploadPaper).not.toHaveBeenCalled()
+    setInput(3, 'New Journal')
+    await submit()
+    expect(uploadPaper).toHaveBeenCalledWith(null, expect.objectContaining({ journal_name: 'New Journal', authors_complete: true }), expect.anything())
+  })
   it('pins the submission to the site without a school field or empty lab picker', async () => {
     expect(document.querySelector('.form-static-value, #upload-lab-id')).toBeNull()
     expect(getInstitution).not.toHaveBeenCalled()
@@ -100,7 +114,7 @@ describe('paper upload', () => {
     selectFile(10, '', 'replacement.PDF')
     vi.mocked(uploadPaper).mockRejectedValue(new TypeError('Failed to fetch'))
     await submit()
-    expect(vi.mocked(uploadPaper).mock.calls[0][0].name).toBe('replacement.PDF')
+    expect(vi.mocked(uploadPaper).mock.calls[0][0]?.name).toBe('replacement.PDF')
   })
 
   it.each([['text/plain', 'replacement.txt'], ['', 'replacement.txt']])('clears old files after an invalid replacement (%s)', async (type, name) => {

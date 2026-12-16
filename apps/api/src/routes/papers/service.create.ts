@@ -73,7 +73,10 @@ export async function createPaper(
   delegation?: Delegation,
 ) {
   const now = new Date()
-  const normalizedDoi = requireNormalizedDoi(body.doi)
+  if (Boolean(body.doi) === Boolean(body.pmid))
+    throw fastify.httpErrors.badRequest('Supply a DOI or a PubMed identifier')
+  const normalizedDoi = body.doi ? requireNormalizedDoi(body.doi) : undefined
+  const identifiers = body.pmid ? [{ scheme: 'pmid', value: body.pmid }] : undefined
   const scope = await resolvePaperScope(
     fastify,
     userId,
@@ -91,7 +94,11 @@ export async function createPaper(
   const result = await fastify.prisma.$transaction(async (tx) => {
     if (idempotencyKey)
       await lockMutationScope(tx, 'paper-submission-request', `${userId}:${idempotencyKey}`)
-    await lockMutationScope(tx, 'paper-claim', `${institutionId}:${normalizedDoi}`)
+    await lockMutationScope(
+      tx,
+      'paper-claim',
+      `${institutionId}:${normalizedDoi ?? 'pmid:' + body.pmid}`,
+    )
     if (delegation) await lockMutationScope(tx, 'institution-identity', institutionId)
     const authors = delegation
       ? await delegatedAuthors(fastify, tx, institutionId, userId, delegation)
@@ -112,7 +119,7 @@ export async function createPaper(
     }
     const paper = await ensureSubmittedPaper(
       tx,
-      legacyPaperMetadata({ ...body, doi: normalizedDoi }),
+      legacyPaperMetadata({ ...body, doi: normalizedDoi, identifiers }),
       {
         institutionId,
         actorUserId: userId,
@@ -154,6 +161,7 @@ export async function createPaper(
         oss_file_id: body.oss_file_id ?? null,
         metadata_snapshot: {
           ...buildSubmissionSnapshot({ ...body, doi: normalizedDoi }),
+          identifiers,
           ...(authors
             ? {
                 delegatedInstitutionAuthors: authors,

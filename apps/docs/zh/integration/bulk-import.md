@@ -37,6 +37,10 @@
 
 ## 预览论文
 
+从 Scholar 7.0 起，普通论文按合并后的题录校验。新记录需要题名、类型、年份和按原署名顺序从 1 编号的完整作者列表，包括校外作者。独著也需确认 `authors_complete: true`。仅更新其他字段时可沿用已经核实的完整署名。期刊论文和综述需提供 `journal_name`，会议论文需提供 `conference_name`，预印本需提供 `preprint_platform`。无全文不影响题录收录。
+
+上述要求也适用于旧版写入入口。升级后先用新版字段重新预览；旧版接口不支持预览，请在测试环境核验。只有网页登录的导入人员可主动选择通过 Crossref 补全，系统凭证不能启用此功能。仅发送 DOI，结果冲突时需人工核对，不自动写入采集来源。
+
 ```bash
 curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university/imports/papers' \
   -H 'Authorization: Bearer YOUR_INTEGRATION_JWT' \
@@ -57,6 +61,8 @@ curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university
           "language_tags": ["en"],
           "document_type": "article",
           "publish_year": 2026,
+          "journal_name": "Example Journal",
+          "authors_complete": true,
           "authors": [
             {"source_key": "author-1", "name": "Example Author", "order": 1, "corresponding": true}
           ],

@@ -2,6 +2,7 @@ import process from 'node:process'
 import { Prisma, PrismaClient } from '../../prisma/generated/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { normalizeDoi } from '../utils/doi'
+import { indexedName } from '../utils/scholar-pinyin'
 import { lockMutationScope } from '../utils/advisory-lock'
 import { writePaperBibliography } from '../bibliography/write'
 import { BibliographyConflict } from '../bibliography/identity'
@@ -734,7 +735,7 @@ const syncScholars = async () => {
     if (!existingScholar) {
       const createData = {
         id: profile.id,
-        name,
+        ...indexedName(name),
         avatar: null,
         college,
         title: null,
@@ -773,7 +774,8 @@ const syncScholars = async () => {
       const updatedScholar = await prisma.scholars.update({
         where: { id: profile.id },
         data: {
-          name,
+          ...indexedName(name),
+          ...(existingScholar.name !== name && { letter_index: null }),
           college,
           updatedAt: runAt,
         },
@@ -1023,7 +1025,7 @@ const syncInstitutionPaperAuthorBindings = async (
           key: `scholar:${profile.id}`,
           internalId: `legacy-scholar:${profile.id}`,
           normalizedInternalId: `legacy-scholar:${profile.id}`,
-          name: profile.name.trim(),
+          ...indexedName(profile.name.trim()),
           userId: matchingUserIds.has(profile.id) ? profile.id : null,
           scholarId: profile.id,
           userLinkedAt: matchingUserIds.has(profile.id) ? runAt : null,

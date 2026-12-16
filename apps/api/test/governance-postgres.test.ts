@@ -2448,6 +2448,10 @@ describe(
       const paper = await prisma.papers.create({
         data: {
           title: 'Synthetic review paper',
+          paper_type: 0,
+          publish_year: 2025,
+          journal_name: 'Journal',
+          authors_complete: true,
           doi: '',
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -2481,9 +2485,18 @@ describe(
           submissionId: submission.id,
         },
       })
-      for (const person of people.slice(0, 2)) {
+      for (const [index, person] of people.slice(0, 2).entries()) {
         const author = await prisma.authors.create({
           data: { name: person.name, createdAt: new Date(), updatedAt: new Date() },
+        })
+        await prisma.paper_authors.create({
+          data: {
+            paperId: paper.id,
+            authorId: author.id,
+            display_name: person.name,
+            order: index + 1,
+            order_verified: true,
+          },
         })
         await prisma.institution_paper_author_bindings.create({
           data: {
@@ -2922,6 +2935,9 @@ describe(
       const f = await fixture(t)
       const input = {
         title: 'Legacy submission',
+        conference_name: 'Example Conference',
+        authors: [{ name: 'Author', order: 1 }],
+        authors_complete: true,
         doi: `10.1234/legacy-${randomUUID()}`,
         institution_id: f.institution.id,
         publish_year: 2026,
@@ -3207,6 +3223,9 @@ describe(
       assert.equal(workflow.statusCode, 200, workflow.body)
       const input = {
         title: 'Original submission',
+        conference_name: 'Example Conference',
+        authors: [{ name: 'Author', order: 1 }],
+        authors_complete: true,
         doi: `10.1234/governance-${randomUUID()}`,
         institution_id: f.institution.id,
         publish_year: 2026,
@@ -3539,7 +3558,14 @@ describe(
           createdAt: new Date(),
         },
       })
-      const body = { ...row, idempotencyKey: randomUUID(), fileId: pdf.id }
+      const body = {
+        ...row,
+        byline: ['Same Name'],
+        authorsComplete: true,
+        venue: 'Journal',
+        idempotencyKey: randomUUID(),
+        fileId: pdf.id,
+      }
       const submitted = await post('submit', body)
       assert.equal(submitted.statusCode, 200, submitted.body)
       assert.equal(submitted.json().data.status, 'pending_review')

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { namePinyin, pinyinQuery, validReading } from '../src/utils/scholar-pinyin'
 import Fastify, { type FastifyInstance } from 'fastify'
 import sensible from '@fastify/sensible'
 import jwtPlugin from '../src/plugins/global/jwt'
@@ -22,6 +23,31 @@ const edge = (from: string, to: string, primary = false): DirectoryEdge => ({
   fromNodeId: from,
   toNodeId: to,
   is_primary: primary,
+})
+
+test('Pinyin respects surname readings, syllable boundaries and literal searches', () => {
+  for (const [name, expected] of Object.entries({
+    高一帆: 'gao yi fan',
+    顾冰: 'gu bing',
+    郭成辰: 'guo cheng chen',
+    曾坚阳: 'zeng jian yang',
+    单老师: 'shan lao shi',
+    区明: 'ou ming',
+    仇英: 'qiu ying',
+    欧阳明: 'ou yang ming',
+    吕明: 'lv ming',
+    'Gregory M. Green': '',
+    '100%_Lab': '',
+    '': '',
+  }))
+    assert.equal(namePinyin(name), expected)
+  for (const q of ['Lǚ Míng', 'LÜMING', 'lv-ming', 'lu:ming'])
+    assert.equal(pinyinQuery(q), 'lvming')
+  for (const q of ['%', 'g_g', '!!!', '中文', ' ']) assert.equal(pinyinQuery(q), '')
+  assert.equal(validReading('单明', 'dan ming'), true)
+  assert.equal(validReading('单明', 'danming'), false)
+  assert.equal(validReading('单明', 'd%n ming'), false)
+  assert.equal(validReading('AB', 'a b'), false)
 })
 
 test('directory projects legacy and synced hierarchies without modifying their direction', () => {

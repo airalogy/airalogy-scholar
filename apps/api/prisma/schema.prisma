@@ -223,6 +223,12 @@ model papers {
   doi                             String?                             @db.VarChar(200)
   normalized_doi                  String?                             @unique(map: "papers_normalized_doi_key") @db.VarChar(200)
   journal_name                    String?                             @db.VarChar(500)
+  conference_name                 String?                             @db.VarChar(500)
+  preprint_platform               String?                             @db.VarChar(500)
+  volume                          String?                             @db.VarChar(100)
+  issue                           String?                             @db.VarChar(100)
+  authors_complete                Boolean                             @default(false)
+  article_number                  String?                             @db.VarChar(100)
   journal_id                      String?                             @db.Uuid
   language_tags                   String[]                            @default([])
   document_type                   String?                             @db.VarChar(64)
@@ -357,7 +363,18 @@ view institution_scholar_public_basics {
   @@unique([institutionId, scholarId])
 }
 
+view institution_scholar_name_index {
+  personId      String    @unique @db.Uuid
+  institutionId String    @db.Uuid
+  scholarId     String?   @db.Uuid
+  scholar       scholars? @relation(fields: [scholarId], references: [id])
+  letter        String
+  spelling      String
+  initials      String
+}
+
 model scholars {
+  directory_names               institution_scholar_name_index[]
   public_basics                 institution_scholar_public_basics[]
   display_affiliations          institution_scholar_affiliations[]
   profile_revisions             institution_scholar_profile_revisions[]
@@ -375,6 +392,7 @@ model scholars {
   education                     Json?
   achievements                  Json?
   letter_index                  String?                                 @db.VarChar(1)
+  name_pinyin                   String?
   createdAt                     DateTime                                @db.Timestamp(6)
   updatedAt                     DateTime                                @db.Timestamp(6)
   college                       String[]                                @default([]) @db.VarChar
@@ -1349,6 +1367,7 @@ model institution_people {
   internalId              String                              @db.VarChar(100)
   normalizedInternalId    String                              @db.VarChar(100)
   name                    String                              @db.VarChar(100)
+  name_pinyin             String?
   email                   String?                             @db.VarChar(100)
   userId                  String?                             @db.Uuid
   scholarId               String?                             @db.Uuid

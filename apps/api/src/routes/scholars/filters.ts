@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../prisma/generated/client'
+import { pinyinQuery } from '../../utils/scholar-pinyin'
 import {
   getAcademicSubjectDescendantIds,
   normalizeAcademicSubjectName,
@@ -52,9 +53,22 @@ export const buildScholarWhere = async (
 
   const keyword = query.q?.trim()
   if (keyword) {
+    const phonetic = pinyinQuery(keyword)
+    const pinyinMatches: Prisma.scholarsWhereInput[] = []
+    if (institutionId && phonetic) {
+      pinyinMatches.push({
+        directory_names: {
+          some: {
+            institutionId,
+            OR: [{ spelling: { startsWith: phonetic } }, { initials: { startsWith: phonetic } }],
+          },
+        },
+      })
+    }
     and.push({
       OR: [
         { name: { contains: keyword, mode: 'insensitive' } },
+        ...pinyinMatches,
         { bio: { contains: keyword, mode: 'insensitive' } },
         {
           subject_links: {
@@ -81,7 +95,12 @@ export const buildScholarWhere = async (
     )
   }
   if (options.omit !== 'letter' && query.letter) {
-    and.push({ letter_index: query.letter.toUpperCase() })
+    const letter = query.letter.toUpperCase()
+    and.push(
+      institutionId
+        ? { directory_names: { some: { institutionId, letter } } }
+        : { letter_index: letter },
+    )
   }
   if (options.omit !== 'subject') {
     if (query.subject_id) {

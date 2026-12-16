@@ -53,6 +53,8 @@ export interface FormattedPaperAuthor {
   name: string
   email: string | null
   order: number
+  order_verified?: boolean
+  scholar_id?: string
 }
 
 export interface FormattedPaper {
@@ -63,6 +65,11 @@ export interface FormattedPaper {
   abstract: string | null
   doi: string | null
   journal_name: string | null
+  conference_name?: string | null
+  preprint_platform?: string | null
+  volume?: string | null
+  issue?: string | null
+  article_number?: string | null
   publish_year: number | null
   publish_date: string | null
   paper_type: number | null
@@ -70,6 +77,7 @@ export interface FormattedPaper {
   citation_count: number | null
   pages: string | null
   keywords: string[]
+  authors_complete?: boolean
   authors: FormattedPaperAuthor[]
   boundMembers: InstitutionPaperBoundMember[]
   oss_file_id: string | null
@@ -104,7 +112,7 @@ export interface ReviewStatusTotals {
   archived: number
 }
 
-export type PaperListSort = 'latest' | 'citations' | 'relevance'
+export type PaperListSort = 'published' | 'latest' | 'citations' | 'relevance'
 export type PaperBrowseScope = 'public' | 'institution'
 
 export interface ResolvedPaperListScope {
@@ -172,6 +180,13 @@ export const buildSubmissionSnapshot = (body: CreatePaperBody | UpdatePaperBody)
     abstract: body.abstract,
     doi: body.doi,
     journal_name: body.journal_name,
+    conference_name: body.conference_name,
+    preprint_platform: body.preprint_platform,
+    volume: body.volume,
+    issue: body.issue,
+    article_number: body.article_number,
+    authors: body.authors,
+    authors_complete: body.authors_complete,
     publish_year: body.publish_year,
     publish_date: body.publish_date ?? null,
     paper_type: body.paper_type,
@@ -202,7 +217,7 @@ export const mergeWhere = (
 }
 
 export const normalizePaperListSort = (sort: unknown): PaperListSort => {
-  if (sort === 'citations' || sort === 'relevance') {
+  if (sort === 'published' || sort === 'citations' || sort === 'relevance') {
     return sort
   }
 
@@ -240,6 +255,8 @@ export const matchesPaperKeyword = (item: FormattedPaper, keyword: string): bool
     item.abstract,
     item.doi,
     item.journal_name,
+    item.conference_name,
+    item.preprint_platform,
     item.institutionName,
     item.labName,
     item.keywords.join(' '),
@@ -264,7 +281,13 @@ export const calculatePaperRelevance = (item: FormattedPaper, keyword: string): 
   if (normalizedDoi.includes(keyword)) score += 120
   if (authorNames.some((name) => name === keyword)) score += 100
   if (authorNames.some((name) => name.includes(keyword))) score += 70
-  if (includesIgnoreCase(item.journal_name, keyword)) score += 40
+  if (
+    includesIgnoreCase(
+      item.journal_name ?? item.conference_name ?? item.preprint_platform ?? null,
+      keyword,
+    )
+  )
+    score += 40
   if (includesIgnoreCase(item.abstract, keyword)) score += 30
   if (includesIgnoreCase(item.institutionName, keyword)) score += 24
   if (includesIgnoreCase(item.labName, keyword)) score += 24

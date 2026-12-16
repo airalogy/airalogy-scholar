@@ -186,7 +186,6 @@ const isPaperRouteActive = (): boolean => {
     'Papers',
     'InstitutionCollegePapers',
     'LabPapers',
-    'ScholarPapers',
     'PaperDetail',
   ].includes(String(route.name ?? '')) || (props.showDegreeTheses === true &&
     ['Theses', 'ThesisSubmit', 'MyTheses', 'ThesisEdit', 'ThesisDetail'].includes(String(route.name ?? '')))

@@ -37,6 +37,10 @@ Do not fabricate a DOI or deduplicate by title or author name. Conflicting IDs a
 
 ## Preview papers
 
+Starting with Scholar 7.0, validation checks the merged bibliographic record. New papers need a title, type, year and full byline in published order, numbered from 1 and including external authors. Confirm `authors_complete: true` even for a sole author. A patch to other fields can reuse an already verified complete byline. Provide `journal_name` for journal articles and reviews, `conference_name` for conference papers, or `preprint_platform` for preprints. Full text is optional.
+
+The same quality requirements apply to legacy writes. Preview updated payloads again after upgrading; test legacy endpoints without a preview in a staging environment. Only an interactive importer may opt in to Crossref completion, not an integration credential. Only DOIs are sent. Conflicts require review and lookups do not add collection sources.
+
 ```bash
 curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university/imports/papers' \
   -H 'Authorization: Bearer YOUR_INTEGRATION_JWT' \
@@ -57,6 +61,8 @@ curl -X POST 'https://scholar.example.edu/api/v2/institutions/example-university
           "language_tags": ["en"],
           "document_type": "article",
           "publish_year": 2026,
+          "journal_name": "Example Journal",
+          "authors_complete": true,
           "authors": [
             {"source_key": "author-1", "name": "Example Author", "order": 1, "corresponding": true}
           ],

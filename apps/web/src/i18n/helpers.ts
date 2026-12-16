@@ -21,6 +21,7 @@ export const PAPER_TYPE_LABEL_KEYS = {
   3: 'common.paperTypes.3',
   4: 'common.paperTypes.4',
   5: 'common.paperTypes.5',
+  6: 'common.paperTypes.6',
 } as const
 
 export const LANGUAGE_LABEL_KEYS = {

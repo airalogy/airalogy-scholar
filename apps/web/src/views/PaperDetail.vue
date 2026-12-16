@@ -32,16 +32,7 @@
             <!-- 论文标题区 -->
             <div class="detail-header">
               <h1 class="detail-title">{{ paper.title }}</h1>
-              <div v-if="paper.authors?.length" class="detail-authors">
-                <span v-for="(author, idx) in paper.authors" :key="author.id" class="detail-author">
-                  {{ author.name }}<span v-if="idx < paper.authors.length - 1" class="detail-author-sep">,&nbsp;</span>
-                </span>
-              </div>
-              <div v-if="paper.journal_name || hasPublishYear(paper.publish_year) || paper.paper_type != null" class="detail-meta">
-                <span v-if="paper.journal_name">{{ paper.journal_name }}</span>
-                <span v-if="hasPublishYear(paper.publish_year)">{{ paper.publish_year }}</span>
-                <span v-if="paper.paper_type != null">{{ getPaperTypeLabel(paper.paper_type) }}</span>
-              </div>
+              <PublicationFacts :paper="paper" />
               <RecordStateFacts v-if="paper.recordState" :state="paper.recordState" />
               <div v-else class="detail-review-row">
                 <span class="detail-review-badge" :class="`detail-review-badge--${paper.reviewStatus}`">
@@ -158,6 +149,7 @@ import RecordStateFacts from '@/components/RecordStateFacts.vue'
 import PaperBibliography from '@/components/PaperBibliography.vue'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { LANGUAGE_LABEL_KEYS, PAPER_STATUS_LABEL_KEYS, PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'
+import PublicationFacts from '@/components/PublicationFacts.vue'
 import { hasPublishYear } from '@/utils/papers'
 import { useFullText } from '@/composables/useFullText'
 import { useAuth } from '@/composables/useAuth'
@@ -238,11 +230,11 @@ const paperInfo = computed(() => {
   const record = paper.value
   if (!record) return undefined
   return {
-    doi: record.doi,
+    doi: null,
     keywords: record.keywords,
     language: record.language != null ? getLanguageLabel(record.language) : undefined,
     type: record.paper_type != null ? getPaperTypeLabel(record.paper_type) : undefined,
-    pages: record.pages,
+    pages: null,
     citations: record.citation_count,
     published: record.publish_date ? formatDate(record.publish_date) : undefined,
   }

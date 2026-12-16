@@ -5,6 +5,7 @@
       <slot name="action" />
     </div>
     <p v-if="subtitle" class="record-subtitle">{{ subtitle }}</p>
+    <slot name="facts" />
     <p v-if="byline.length" class="record-byline">{{ byline.join(' · ') }}</p>
     <p v-if="abstract" class="record-abstract">{{ abstract }}</p>
     <div v-if="details.length || keywords.length" class="record-foot">

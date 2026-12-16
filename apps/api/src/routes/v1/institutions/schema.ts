@@ -53,7 +53,22 @@ export const PaperImportItemSchema = Type.Object({
   paper_type: Type.Optional(Type.Integer()),
   language: Type.Optional(Type.Integer()),
   abstract: Type.Optional(Type.String()),
-  journal_name: Type.Optional(Type.String({ maxLength: 100 })),
+  journal_name: Type.Optional(Type.String({ maxLength: 500 })),
+  conference_name: Type.Optional(Type.String({ maxLength: 500 })),
+  preprint_platform: Type.Optional(Type.String({ maxLength: 500 })),
+  volume: Type.Optional(Type.String({ maxLength: 100 })),
+  issue: Type.Optional(Type.String({ maxLength: 100 })),
+  article_number: Type.Optional(Type.String({ maxLength: 100 })),
+  authors: Type.Optional(
+    Type.Array(
+      Type.Object({
+        name: Type.String({ minLength: 1, maxLength: 500 }),
+        order: Type.Integer({ minimum: 1, maximum: 5000 }),
+      }),
+      { minItems: 1, maxItems: 5000 },
+    ),
+  ),
+  authors_complete: Type.Optional(Type.Boolean()),
   publish_date: Type.Optional(Type.String({ format: 'date' })),
   citation_count: Type.Optional(Type.Integer({ minimum: 0 })),
   pages: Type.Optional(Type.String({ maxLength: 50 })),

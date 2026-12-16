@@ -12,6 +12,7 @@ import {
   type NormalizedPaperMetadata,
 } from './normalize'
 import type { CustomFieldValue } from './schema'
+import { requirePublicationQuality, publicationKind } from './quality'
 import { enqueuePaperIndex } from './index-queue'
 
 export interface BibliographyWriteContext {
@@ -166,6 +167,7 @@ export const writePaperBibliography = async (
       'The paper or institution field rules changed after preview; preview the import again',
     )
   }
+  requirePublicationQuality(item, before)
   const journalId = item.journal
     ? await resolveBibliographyJournal(tx, item.journal)
     : (before?.journal_id ?? null)
@@ -195,10 +197,16 @@ export const writePaperBibliography = async (
     doi: item.doi,
     normalized_doi: item.doi,
     journal_name: item.journal_name,
+    conference_name: item.conference_name,
+    preprint_platform: item.preprint_platform,
+    volume: item.volume,
+    issue: item.issue,
+    article_number: item.article_number,
+    authors_complete: item.authors ? item.authors_complete : undefined,
     journal_id: journalId,
     publish_year: item.publish_year,
     publish_date: item.publish_date ? new Date(`${item.publish_date}T00:00:00Z`) : undefined,
-    paper_type: item.paper_type,
+    paper_type: publicationKind(item),
     document_type: item.document_type,
     publication_status: item.publication_status,
     language: item.language,

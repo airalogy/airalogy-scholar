@@ -1,8 +1,10 @@
 import { apiClient } from './client'
 import type { ResearchDirection, ScholarAffiliation, AffiliationRole } from './scholars'
 
-export type ProfileField = 'title' | 'units' | 'research' | 'bio'
+export type ProfileField = 'title' | 'units' | 'research' | 'bio' | 'pinyin'
 export interface BasicProfile {
+  pinyin?: string
+  letter?: string
   version: string
   title: string
   bio: string
@@ -16,6 +18,7 @@ export interface BasicProfile {
   options: Array<{ id: string; label: string }>
 }
 export interface ProfileChanges {
+  pinyin?: string | null
   title?: string | null
   units?: string[] | Array<{ id: string; role: AffiliationRole }> | null
   research?: ResearchDirection[] | null

@@ -39,6 +39,8 @@
               <IconUpload class="drop-icon" />
               <p class="drop-text">{{ $t('upload.dropText') }}</p>
               <p class="drop-hint">{{ $t('upload.dropHint') }}</p>
+              <p class="drop-hint">{{ t('publication.pdfOptional') }}</p>
+              <button v-if="fileRejected" type="button" @click.stop="fileRejected = false; errorMsg = ''">{{ t('publication.metadataOnly') }}</button>
             </template>
             <template v-else>
               <IconFile class="file-icon" />
@@ -57,8 +59,13 @@
             </div>
 
             <div class="form-row">
-              <label class="form-label" for="upload-doi">DOI <span class="required">*</span></label>
-              <input id="upload-doi" v-model="form.doi" class="form-input" type="text" :placeholder="$t('upload.doiExample')" />
+              <label class="form-label" for="upload-identifier">{{ t('publication.reference') }} *</label>
+              <select id="upload-identifier" v-model="identifier" class="form-select" @change="form.doi = ''">
+                <option value="doi">DOI</option>
+                <option value="pmid">{{ t('publication.alternate') }}</option>
+              </select>
+              <label for="upload-doi">{{ identifier === 'doi' ? 'DOI' : 'PMID' }}</label>
+              <input id="upload-doi" v-model.trim="form.doi" class="form-input" :aria-label="identifier" :placeholder="identifier === 'doi' ? t('upload.doiExample') : 'PMID'" />
             </div>
 
             <div class="form-row-2col">
@@ -76,7 +83,7 @@
 
             <div class="form-row">
               <label class="form-label" for="upload-paper-type">{{ $t('upload.paperTypeLabel') }} <span class="required">*</span></label>
-              <select id="upload-paper-type" v-model.number="form.paper_type" class="form-select">
+              <select id="upload-paper-type" v-model.number="form.paper_type" @change="form.journal_name = ''" class="form-select">
                 <option v-for="(label, val) in PAPER_TYPE_MAP" :key="val" :value="Number(val)">{{ label }}</option>
               </select>
             </div>
@@ -96,9 +103,14 @@
               <div class="form-hint">{{ $t('upload.labPlaceholder') }}</div>
             </div>
 
+            <div v-if="venueLabel" class="form-row">
+              <label class="form-label" for="upload-journal-name">{{ t(venueLabel) }} *</label>
+              <input id="upload-journal-name" v-model.trim="form.journal_name" class="form-input" type="text" maxlength="500" />
+            </div>
             <div class="form-row">
-              <label class="form-label" for="upload-journal-name">{{ $t('upload.journalLabel') }}</label>
-              <input id="upload-journal-name" v-model="form.journal_name" class="form-input" type="text" :placeholder="$t('upload.optional')" />
+              <label class="form-label" for="upload-authors">{{ t('publication.authors') }} *</label>
+              <textarea id="upload-authors" v-model="byline" rows="4" class="form-input" :placeholder="t('publication.authorHint')" @input="checked = false" />
+              <label class="form-hint"><input v-model="checked" type="checkbox" /> {{ t('publication.confirmed') }}</label>
             </div>
 
             <div class="form-row-2col">
@@ -215,11 +227,24 @@ const form = ref({
   abstract: '',
 })
 
+const identifier = ref('doi')
+const byline = ref('')
+const checked = ref(false)
+const fileRejected = ref(false)
+const authors = computed(() => byline.value.split(/\r?\n/u).map(name => name.trim()).filter(Boolean).map((name, index) => ({ name, order: index + 1 })))
+const venueLabel = computed(() => {
+  if (form.value.paper_type === 1) return 'publication.conference'
+  if (form.value.paper_type === 6) return 'publication.platform'
+  return [0, 2].includes(form.value.paper_type) ? 'publication.journal' : ''
+})
 const canSubmit = computed(() =>
-  selectedFile.value !== null &&
+  !fileRejected.value && checked.value && authors.value.length > 0 &&
+  (!venueLabel.value || !!form.value.journal_name.trim()) &&
   form.value.title.trim() !== '' &&
   form.value.doi.trim() !== '' &&
-  form.value.publish_year > 0 &&
+  (identifier.value === 'doi' || /^[1-9]\d{0,8}$/u.test(form.value.doi)) &&
+  Number.isInteger(form.value.publish_year) && form.value.publish_year >= 1000 &&
+  form.value.publish_year <= new Date().getFullYear() + 1 &&
   !isScopeLoading.value && institutionId.value !== '',
 )
 
@@ -255,15 +280,18 @@ function setFile(file: File) {
   if (isUploading.value) return
   if (file.type !== 'application/pdf' && !(file.type === '' && /\.pdf$/iu.test(file.name))) {
     removeFile()
+    fileRejected.value = true
     errorMsg.value = t('upload.pdfOnly')
     return
   }
   if (file.size > MAX_DOCUMENT_BYTES) {
     removeFile()
+    fileRejected.value = true
     errorMsg.value = t('upload.fileTooLarge')
     return
   }
   selectedFile.value = file
+  fileRejected.value = false
   errorMsg.value = ''
 }
 
@@ -314,7 +342,7 @@ async function handleSubmit() {
   existingPaperId.value = null
   if (!canSubmit.value || isUploading.value) return
   const doi = form.value.doi.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//iu, '').replace(/^doi:\s*/iu, '').trim().toLowerCase()
-  if (!/^10\.\d{4,9}\/\S+$/u.test(doi) || doi.length > 100) {
+  if (identifier.value === 'doi' && (!/^10\.\d{4,9}\/\S+$/u.test(doi) || doi.length > 100)) {
     errorMsg.value = t('upload.invalidDoi')
     return
   }
@@ -324,15 +352,19 @@ async function handleSubmit() {
   uploadController = new AbortController()
   try {
     const labId = form.value.lab_id
-    const paper = await uploadPaper(selectedFile.value!, {
+    const paper = await uploadPaper(selectedFile.value, {
       title: form.value.title.trim(),
-      doi,
+      ...(identifier.value === 'doi' ? { doi } : { pmid: form.value.doi }),
+      authors: authors.value,
+      authors_complete: checked.value,
       publish_year: form.value.publish_year,
       paper_type: form.value.paper_type,
       language: form.value.language,
       institution_id: institutionId.value,
       abstract: form.value.abstract.trim() || undefined,
-      journal_name: form.value.journal_name.trim() || undefined,
+      journal_name: [0, 2].includes(form.value.paper_type) ? form.value.journal_name : undefined,
+      conference_name: form.value.paper_type === 1 ? form.value.journal_name : undefined,
+      preprint_platform: form.value.paper_type === 6 ? form.value.journal_name : undefined,
       citation_count: form.value.citation_count,
       pages: form.value.pages.trim() || undefined,
       keywords: keywords.value.length ? keywords.value : undefined,
@@ -340,6 +372,9 @@ async function handleSubmit() {
     }, uploadController.signal)
     if (disposed) return
     uploadedPaper.value = paper
+    byline.value = ''
+    checked.value = false
+    identifier.value = 'doi'
     // 重置表单
     selectedFile.value = null
     if (fileInput.value) fileInput.value.value = ''

@@ -16,6 +16,7 @@ export const ImportHeaders = Type.Object({
 export const PreviewBody = Type.Object(
   {
     schema_version: Type.Literal(2),
+    lookup_crossref: Type.Optional(Type.Boolean()),
     source: Type.String({ minLength: 1, maxLength: 255 }),
     items: Type.Array(
       Type.Object(

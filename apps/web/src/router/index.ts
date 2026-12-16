@@ -209,7 +209,7 @@ export const appRoutes: RouteRecordRaw[] = [
   {
     path: '/scholars/:id/papers',
     name: 'ScholarPapers',
-    component: () => import('../views/Papers.vue'),
+    component: () => import('../views/ScholarDetail.vue'),
     meta: { allowAnonymous: true, publicContent: true },
   },
   {

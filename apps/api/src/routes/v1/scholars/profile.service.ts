@@ -1,5 +1,6 @@
 import type { Affiliation } from '../../../utils/scholar-affiliations'
 import { createHash } from 'node:crypto'
+import { normalizePinyin, validReading } from '../../../utils/scholar-pinyin'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../../prisma/generated/client'
 import { activeAppointmentWhere, userAdmitted } from '../../../directory/policy'
@@ -14,12 +15,18 @@ interface UnitSnapshot extends Affiliation {
   id: string | null
 }
 interface Overrides {
+  pinyin?: string
+  pinyinFor?: string
   title?: string
   bio?: string
   units?: UnitSnapshot[]
   research?: Research
 }
 interface Basics {
+  name: string
+  sourcePinyin: string
+  sourceLetter: string | null
+  letter: string
   title: string | null
   bio: string | null
   college: string[]
@@ -62,9 +69,17 @@ const readBasics = async (
   id: string,
 ): Promise<Basics | undefined> => {
   const [row] = await tx.$queryRaw<Basics[]>`
-    SELECT b.*, s.title AS "sourceTitle", s.bio AS "sourceBio",
+    SELECT b.*, s.name, coalesce(s.name_pinyin, '') AS "sourcePinyin",
+      s.letter_index AS "sourceLetter", n.letter,
+      s.title AS "sourceTitle", s.bio AS "sourceBio",
       s.research_directions AS "sourceResearch" FROM institution_scholar_public_basics b
-      JOIN scholars s ON s.id=b."scholarId" WHERE b."institutionId"=${institutionId}::uuid AND b."scholarId"=${id}::uuid`
+      JOIN scholars s ON s.id=b."scholarId"
+      JOIN institution_scholar_name_index n USING ("institutionId","scholarId")
+      WHERE b."institutionId"=${institutionId}::uuid AND b."scholarId"=${id}::uuid`
+  if (row && row.overrides.pinyinFor !== row.name) {
+    delete row.overrides.pinyin
+    delete row.overrides.pinyinFor
+  }
   return (
     row && {
       ...row,
@@ -137,6 +152,10 @@ const buildEditor = (
     .update(
       JSON.stringify([
         row.revision,
+        row.name,
+        row.sourcePinyin,
+        row.sourceLetter,
+        row.letter,
         row.title,
         row.bio,
         row.college,
@@ -151,6 +170,8 @@ const buildEditor = (
     )
     .digest('hex')
   return {
+    pinyin: row.overrides.pinyin ?? row.sourcePinyin,
+    letter: row.letter,
     title: row.title ?? '',
     bio: row.bio ?? '',
     research: row.research_directions,
@@ -159,7 +180,7 @@ const buildEditor = (
     displayUnits,
     importedUnits,
     unitIds,
-    manual: Object.keys(row.overrides),
+    manual: profileFields.filter((key) => key in row.overrides),
     officialUnits,
     options: catalog
       .map((u) => ({
@@ -206,12 +227,14 @@ export const basicProfile = async (
     const changes: Record<string, Prisma.InputJsonValue> = {}
     const byId = new Map(catalog.map((u) => [u.id.slice(4), u.name]))
     const effective = {
+      pinyin: current.pinyin,
       title: current.title,
       bio: current.bio,
       research: current.research,
       units: current.unitNames,
     }
     const source = {
+      pinyin: row.sourcePinyin,
       title: row.sourceTitle ?? '',
       bio: row.sourceBio ?? '',
       research: row.sourceResearch,
@@ -223,6 +246,14 @@ export const basicProfile = async (
       if (value === null) {
         if (!(key in next)) continue
         delete next[key]
+        if (key === 'pinyin') delete next.pinyinFor
+      } else if (key === 'pinyin' && typeof value === 'string') {
+        const reading = normalizePinyin(value)
+        if (!validReading(row.name, reading))
+          throw app.httpErrors.badRequest('Provide one pinyin syllable per Chinese character')
+        if (reading === current.pinyin && current.letter === reading[0]?.toUpperCase()) continue
+        next.pinyin = reading
+        next.pinyinFor = row.name
       } else if (key === 'units' && body.changes.units) {
         const items: UnitSnapshot[] = body.changes.units.map((input) => {
           const id = typeof input === 'string' ? input : input.id

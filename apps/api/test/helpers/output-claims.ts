@@ -86,12 +86,29 @@ export const exerciseOutputClaims = async (
       const now = new Date(),
         claimId = randomUUID()
       const work = await db.papers.create({
-        data: { title: 'Synthetic private title', doi: '', createdAt: now, updatedAt: now },
+        data: {
+          title: 'Synthetic private title',
+          doi: '',
+          paper_type: 0,
+          publish_year: 2025,
+          journal_name: 'Journal',
+          authors_complete: true,
+          createdAt: now,
+          updatedAt: now,
+        },
       })
       const signer = await db.authors.create({
         data: { name: 'Example Person', createdAt: now, updatedAt: now },
       })
-      await db.paper_authors.create({ data: { paperId: work.id, authorId: signer.id, order: 1 } })
+      await db.paper_authors.create({
+        data: {
+          paperId: work.id,
+          authorId: signer.id,
+          order: 1,
+          order_verified: true,
+          display_name: signer.name,
+        },
+      })
       const sub = await db.paper_submissions.create({
         data: {
           institutionId,

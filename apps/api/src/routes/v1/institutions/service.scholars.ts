@@ -3,6 +3,7 @@ import { lockMutationScope } from '../../../utils/advisory-lock'
 import type { Prisma } from '../../../../prisma/generated/client'
 import type { ScholarImportItem } from './schema'
 import { normalizeDoi } from '../../../utils/doi'
+import { indexedName, namePinyin } from '../../../utils/scholar-pinyin'
 import type { ImportAction } from './service.shared'
 import { normalizeAffiliations, saveAffiliations } from '../../../utils/scholar-affiliations'
 import {
@@ -194,7 +195,7 @@ export const applyScholarImportItem = async (
         )
       const scholar = await tx.scholars.create({
         data: {
-          name: item.name.trim(),
+          ...indexedName(item.name.trim()),
           avatar: item.avatar ?? null,
           college: college ?? [],
           title: item.title ?? null,
@@ -295,6 +296,10 @@ export const applyScholarImportItem = async (
     const updateData: Prisma.scholarsUpdateInput = {}
     const nextName = item.name.trim()
     let changed = setIfChanged(updateData, 'name', scholar.name, nextName)
+    if (changed) {
+      updateData.name_pinyin = namePinyin(nextName)
+      updateData.letter_index = item.letter_index?.toUpperCase() ?? null
+    }
 
     const optionalFields: Array<{
       key: keyof Prisma.scholarsUpdateInput

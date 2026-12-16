@@ -17,7 +17,7 @@ const direction = Type.Object(
   },
   strict,
 )
-export const profileFields = ['title', 'units', 'research', 'bio'] as const
+export const profileFields = ['title', 'units', 'research', 'bio', 'pinyin'] as const
 export const profileParams = Type.Object({ id: uuid }, strict)
 export const profileBody = Type.Object(
   {
@@ -25,6 +25,9 @@ export const profileBody = Type.Object(
     changes: Type.Object(
       {
         title: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+        pinyin: Type.Optional(
+          Type.Union([Type.String({ minLength: 1, maxLength: 800 }), Type.Null()]),
+        ),
         units: Type.Optional(
           Type.Union([
             Type.Array(uuid, { maxItems: 50, uniqueItems: true }),
@@ -46,6 +49,8 @@ export const profileResponse = Type.Object({
   code: Type.Literal(0),
   data: Type.Object({
     version: Type.String(),
+    pinyin: Type.String(),
+    letter: Type.String(),
     title: Type.String(),
     bio: Type.String(),
     research: Type.Array(Type.Object({ name: Type.String(), description: Type.String() })),

@@ -7,6 +7,8 @@ export interface PaperAuthor {
   name: string
   email: string | null
   order: number
+  order_verified?: boolean
+  scholar_id?: string
 }
 
 export interface PaperBoundMember {
@@ -30,6 +32,11 @@ export interface PaperResponse {
   abstract: string | null
   doi: string | null
   journal_name: string | null
+  conference_name?: string | null
+  preprint_platform?: string | null
+  volume?: string | null
+  issue?: string | null
+  article_number?: string | null
   publish_year: number | null
   publish_date: string | null
   paper_type: number | null
@@ -37,6 +44,7 @@ export interface PaperResponse {
   citation_count: number | null
   pages: string | null
   keywords: string[]
+  authors_complete?: boolean
   authors: PaperAuthor[]
   boundMembers: PaperBoundMember[]
   has_file?: boolean
@@ -98,7 +106,7 @@ export interface ListPapersParams {
   language?: number
   review_status?: PaperReviewStatus
   scope?: 'public' | 'institution'
-  sort?: 'latest' | 'citations' | 'relevance'
+  sort?: 'published' | 'latest' | 'citations' | 'relevance'
   limit?: number
   offset?: number
 }
@@ -154,20 +162,29 @@ export function reviewPaper(
 
 export interface UploadPaperFields {
   title: string
-  doi: string
+  doi?: string
+  pmid?: string
   publish_year: number
   paper_type: number
   language: number
   institution_id: string
   abstract?: string
   journal_name?: string
+  conference_name?: string
+  preprint_platform?: string
+  volume?: string
+  issue?: string
+  article_number?: string
+  authors?: Array<{ name: string; order: number }>
+  authors_complete?: boolean
   citation_count?: number
   pages?: string
   keywords?: string[]
   lab_id?: string
 }
 
-const submissionAttempts = new WeakMap<File, Map<string, { key: string; fileId?: string }>>()
+const metadataOnly = {}
+const submissionAttempts = new WeakMap<object, Map<string, { key: string; fileId?: string }>>()
 export class PaperSubmissionConflict extends Error {
   constructor (readonly action: string, readonly paperId: string | null) {
     super('Paper already exists in this institution')
@@ -175,22 +192,22 @@ export class PaperSubmissionConflict extends Error {
 }
 
 export const uploadPaper = async (
-  file: File,
+  file: File | null,
   fields: UploadPaperFields,
   signal?: AbortSignal
 ): Promise<PaperResponse> => {
   const fingerprint = JSON.stringify(fields)
-  let attempts = submissionAttempts.get(file)
+  let attempts = submissionAttempts.get(file ?? metadataOnly)
   if (!attempts) {
     attempts = new Map()
-    submissionAttempts.set(file, attempts)
+    submissionAttempts.set(file ?? metadataOnly, attempts)
   }
   let attempt = attempts.get(fingerprint)
   if (!attempt) {
     attempt = { key: crypto.randomUUID() }
     attempts.set(fingerprint, attempt)
   }
-  if (!attempt.fileId) {
+  if (!attempt.fileId && fields.doi) {
     const check = await apiClient.post<{
       code: number
       data: { action: string; paperId: string | null }
@@ -202,6 +219,8 @@ export const uploadPaper = async (
     if (!['new', 'resubmit'].includes(check.data.data.action)) {
       throw new PaperSubmissionConflict(check.data.data.action, check.data.data.paperId)
     }
+  }
+  if (file && !attempt.fileId) {
     attempt.fileId = (await uploadFile(file, 'paper', fields.institution_id, signal)).id
   }
 

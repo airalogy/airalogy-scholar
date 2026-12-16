@@ -7,6 +7,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import bcrypt from 'bcrypt'
 import { buildPaperEmbeddingText, buildTsvText, splitText } from '../src/utils/document'
 import { requireNormalizedDoi } from '../src/utils/doi'
+import { indexedName } from '../src/utils/scholar-pinyin'
 import { assertDestructiveSeedAllowed } from '../src/utils/seed-safety'
 import { createDegreeThesisRecordCode } from '../src/routes/v1/theses/record-code'
 import { replaceScholarSubjectLinks, resolveAcademicSubjects } from '../src/utils/academic-subjects'
@@ -611,7 +612,7 @@ const main = async () => {
     })
     const scholar = await prisma.scholars.create({
       data: {
-        name: p.name,
+        ...indexedName(p.name),
         avatar: p.avatar,
         college: p.college,
         title: p.title,

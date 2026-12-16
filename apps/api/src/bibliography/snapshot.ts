@@ -21,6 +21,12 @@ export const loadBibliographySnapshot = async (
       doi: true,
       normalized_doi: true,
       journal_name: true,
+      conference_name: true,
+      preprint_platform: true,
+      volume: true,
+      issue: true,
+      article_number: true,
+      authors_complete: true,
       journal_id: true,
       journal: {
         select: {

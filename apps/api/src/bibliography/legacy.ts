@@ -1,5 +1,6 @@
 import type { papers, Prisma } from '../../prisma/generated/client'
 import { BibliographyConflict, resolveBibliographyIdentity } from './identity'
+import { requirePublicationQuality } from './quality'
 import { normalizePaperMetadata } from './normalize'
 import { writePaperBibliography, type BibliographyWriteContext } from './write'
 
@@ -12,6 +13,14 @@ export const legacyPaperMetadata = (value: Record<string, unknown>): Record<stri
     'abstract',
     'doi',
     'journal_name',
+    'conference_name',
+    'preprint_platform',
+    'volume',
+    'issue',
+    'article_number',
+    'authors',
+    'authors_complete',
+    'identifiers',
     'publish_year',
     'publish_date',
     'paper_type',
@@ -38,6 +47,7 @@ export const ensureSubmittedPaper = async (
   const checked = normalizePaperMetadata(input)
   if (!checked.item)
     throw new BibliographyConflict('invalid_metadata', '', 'Invalid paper metadata')
+  requirePublicationQuality(checked.item, null)
   const existingId = await resolveBibliographyIdentity(tx, checked.item)
   const id = existingId ?? (await writePaperBibliography(tx, input, context)).paperId
   return tx.papers.findUniqueOrThrow({ where: { id } })

@@ -1,4 +1,5 @@
 import { buildApp } from './app'
+import { backfillDirectoryPinyin } from './directory/backfill-pinyin'
 
 const app = buildApp()
 let shuttingDown = false
@@ -29,6 +30,8 @@ process.once('SIGINT', () => {
 
 try {
   await app.ready()
+  const indexed = await backfillDirectoryPinyin(app.prisma)
+  if (indexed) app.log.info({ indexed }, 'Directory name index updated')
   await app.listen({ port: app.config.PORT, host: app.config.HOST })
   app.log.info(
     {

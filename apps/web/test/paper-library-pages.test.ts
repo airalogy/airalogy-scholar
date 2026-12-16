@@ -281,7 +281,7 @@ describe('paper library pages', () => {
     browse.querySelector('summary')!.click()
     expect(browse.open).toBe(true)
     expect([...browse.querySelectorAll('a')].map((a) => a.textContent.trim())).toEqual(['示例学院', '示例实验室'])
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ institution_id: 'demo' }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ institution_id: 'demo' }), expect.any(AbortSignal))
   })
 
   it('applies the visible sort to the committed search and supports browser Back', async (): Promise<void> => {
@@ -292,11 +292,11 @@ describe('paper library pages', () => {
     sort.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
     expect(router.currentRoute.value.query).toEqual({ q: 'history', sort: 'citations' })
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', sort: 'citations', offset: 0 }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', sort: 'citations', offset: 0 }), expect.any(AbortSignal))
     router.back()
     await settle()
     expect(sort.value).toBe('relevance')
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', offset: 10 }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', offset: 10 }), expect.any(AbortSignal))
   })
 
   it('keeps bookmarking separate from reading and does not bypass login', async (): Promise<void> => {
@@ -381,7 +381,7 @@ describe('paper library pages', () => {
 
   it('retains historical thesis bibliography records and publication filter URLs', async (): Promise<void> => {
     await mount('/papers?q=history&type=3&author=author-demo&sort=citations&from=2019&to=2026&page=2')
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', paper_type: 3, author_id: 'author-demo', sort: 'citations', year_from: 2019, year_to: 2026, offset: 10 }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'history', paper_type: 3, author_id: 'author-demo', sort: 'citations', year_from: 2019, year_to: 2026, offset: 10 }), expect.any(AbortSignal))
     expect(document.body.textContent).toContain(paper.title)
     expect(document.querySelector('a[href="/papers/paper-demo"]')).not.toBeNull()
     expect(document.querySelector('.library-sections a[href="/theses?q=history"]')).not.toBeNull()
@@ -389,14 +389,14 @@ describe('paper library pages', () => {
     document.querySelector<HTMLButtonElement>('.next-publications')!.click()
     await settle()
     expect(router.currentRoute.value.query.q).toBe('history')
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 20, paper_type: 3 }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 20, paper_type: 3 }), expect.any(AbortSignal))
   })
 
   it('does not imply that an institution-wide thesis list is scoped to a laboratory', async (): Promise<void> => {
     vi.mocked(getLab).mockResolvedValue({ id: 'lab-demo', name: '示例实验室' } as Awaited<ReturnType<typeof getLab>>)
     await mount('/labs/example/papers')
     expect(document.querySelector('.paper-library-navigation')).toBeNull()
-    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ lab_id: 'lab-demo' }))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({ lab_id: 'lab-demo' }), expect.any(AbortSignal))
   })
 
   it('keeps existing personal submission and edit eligibility', async (): Promise<void> => {

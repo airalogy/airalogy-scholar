@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -17,7 +18,7 @@ export const registerBibliographyAccessCases = (getClient: () => PrismaClient): 
       payload: {
         schema_version: 2,
         source: 'fixture',
-        items: [{ paper: { title: 'Fixture', doi } }],
+        items: [{ paper: { ...publicationFixture(), title: 'Fixture', doi } }],
       },
     })
     assert.equal(preview.statusCode, 200, preview.body)
@@ -134,7 +135,7 @@ export const registerBibliographyAccessCases = (getClient: () => PrismaClient): 
     const request = {
       schema_version: 2,
       source: 'fixture',
-      items: [{ paper: { title: 'Fixture', doi } }],
+      items: [{ paper: { ...publicationFixture(), title: 'Fixture', doi } }],
     }
     const preview = await f.app.inject({
       method: 'POST',
@@ -191,7 +192,9 @@ export const registerBibliographyAccessCases = (getClient: () => PrismaClient): 
     const payload = {
       schema_version: 2,
       source: 'fixture',
-      items: [{ paper: { title: 'Fixture', doi: `10.1234/${randomUUID()}` } }],
+      items: [
+        { paper: { ...publicationFixture(), title: 'Fixture', doi: `10.1234/${randomUUID()}` } },
+      ],
     }
     const preview = await f.app.inject({ method: 'POST', url: `${f.url}/papers`, headers, payload })
     assert.equal(preview.statusCode, 200, preview.body)
@@ -304,7 +307,9 @@ export const registerBibliographyAccessCases = (getClient: () => PrismaClient): 
     const payload = {
       schema_version: 2,
       source: 'fixture',
-      items: [1, 2].map(() => ({ paper: { title: 'Fixture', doi: `10.1234/${randomUUID()}` } })),
+      items: [1, 2].map(() => ({
+        paper: { ...publicationFixture(), title: 'Fixture', doi: `10.1234/${randomUUID()}` },
+      })),
     }
     const preview = await f.app.inject({
       method: 'POST',

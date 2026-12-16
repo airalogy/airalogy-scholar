@@ -1,3 +1,4 @@
+import { requireStoredQuality } from '../../../bibliography/quality'
 import { Type } from 'typebox'
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import type { Prisma } from '../../../../prisma/generated/client'
@@ -155,6 +156,12 @@ export const intakeQueueRoutes: FastifyPluginAsyncTypebox = async (app) => {
         if (!current || current.status !== 'not_submitted')
           throw app.httpErrors.conflict('Import record changed. Refresh the list')
         const kind = current.content_type === 'paper' ? 'paper' : 'degree_thesis'
+        if (kind === 'paper') {
+          const claim = await tx.paper_claims.findFirstOrThrow({
+            where: { reviewCaseId: caseId, institutionId: id },
+          })
+          await requireStoredQuality(tx, claim.paperId, id)
+        }
         if (action === 'collect') {
           if (current.collectedAt || (await requiresReview(app, tx, id, kind)))
             throw app.httpErrors.conflict('Already collected or approval required')

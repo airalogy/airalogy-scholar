@@ -18,7 +18,7 @@ const request = Type.Object(
     title: Type.String({ minLength: 1, maxLength: 500, pattern: '\\S' }),
     doi: Type.String({ minLength: 1, maxLength: 100, pattern: '^10\\.\\d{4,9}/\\S+$' }),
     publishYear: Type.Integer({ minimum: 1000, maximum: 9999 }),
-    paperType: Type.Integer({ minimum: 0, maximum: 5 }),
+    paperType: Type.Integer({ minimum: 0, maximum: 6 }),
     language: Type.Integer({ minimum: 0, maximum: 5 }),
   },
   { additionalProperties: false },
@@ -105,6 +105,12 @@ export const delegatedRoutes: FastifyPluginAsyncTypebox = async (app) => {
         body: Type.Object(
           {
             ...request.properties,
+            byline: Type.Array(Type.String({ minLength: 1, maxLength: 500 }), {
+              minItems: 1,
+              maxItems: 5000,
+            }),
+            venue: Type.Optional(Type.String({ maxLength: 500 })),
+            authorsComplete: Type.Literal(true),
             idempotencyKey: Type.String({ format: 'uuid' }),
             fileId: Type.Optional(Type.String({ format: 'uuid' })),
           },
@@ -124,6 +130,11 @@ export const delegatedRoutes: FastifyPluginAsyncTypebox = async (app) => {
           doi: b.doi,
           publish_year: b.publishYear,
           paper_type: b.paperType,
+          authors: b.byline.map((name, index) => ({ name, order: index + 1 })),
+          authors_complete: b.authorsComplete,
+          journal_name: [0, 2].includes(b.paperType) ? b.venue : undefined,
+          conference_name: b.paperType === 1 ? b.venue : undefined,
+          preprint_platform: b.paperType === 6 ? b.venue : undefined,
           language: b.language,
           institution_id: institution.id,
           review_node_id: b.unitId,

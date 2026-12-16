@@ -37,10 +37,6 @@
         <h2>{{ $t('paperBibliography.funding') }}</h2>
         <ul><li v-for="fund in data.funding" :key="fund.id">{{ fund.raw_text }}<span v-if="fund.award_number && !fund.raw_text.includes(fund.award_number)" class="fact-note"> · {{ fund.award_number }}</span></li></ul>
       </section>
-      <section v-if="data.sources.length">
-        <h2>{{ $t('paperBibliography.provenance') }}</h2>
-        <ul><li v-for="source in data.sources" :key="source.provider">{{ source.provider }}<span v-if="source.external_id"> · {{ source.external_id }}</span><span v-if="source.collected_on"> · {{ $t('paperBibliography.collectedOn', { date: source.collected_on }) }}</span></li></ul>
-      </section>
     </template>
     <PaperBibliometrics :paper-id="paperId" />
   </section>

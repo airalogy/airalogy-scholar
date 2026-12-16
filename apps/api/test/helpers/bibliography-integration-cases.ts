@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -49,7 +50,11 @@ export const registerBibliographyIntegrationCases = (getClient: () => PrismaClie
     })
     const app = await appFor(institution.slug, true)
     t.after(() => app.close())
-    const item = { title: 'Original title', doi: `10.1234/${randomUUID()}` }
+    const item = {
+      ...publicationFixture(),
+      title: 'Original title',
+      doi: `10.1234/${randomUUID()}`,
+    }
     const original = await syncDirectPaperImportItem(
       app,
       institution.id,
@@ -156,7 +161,11 @@ export const registerBibliographyIntegrationCases = (getClient: () => PrismaClie
       'idempotency-key': randomUUID(),
     }
     const url = `/v1/institutions/${institution.slug}/imports/papers`
-    const item = { title: 'Anonymous API fixture', doi: `10.1234/${randomUUID()}` }
+    const item = {
+      ...publicationFixture(),
+      title: 'Anonymous API fixture',
+      doi: `10.1234/${randomUUID()}`,
+    }
     const payload = { items: [item, { title: 'Invalid DOI', doi: 'invalid' }] }
     assert.equal((await app.inject({ method: 'POST', url, headers, payload })).statusCode, 403)
     await prisma.institution_memberships.update({

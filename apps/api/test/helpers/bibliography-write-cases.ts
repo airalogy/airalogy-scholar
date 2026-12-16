@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +19,7 @@ export const registerBibliographyWriteCases = (getClient: () => PrismaClient): v
     return { institutionId: institution.id, actorUserId: null, source: 'anonymous-test' }
   }
   const identity = (): { title: string; doi: string } => ({
+    ...publicationFixture(),
     title: 'Anonymous paper',
     doi: `10.1234/${randomUUID()}`,
   })
@@ -52,6 +54,7 @@ export const registerBibliographyWriteCases = (getClient: () => PrismaClient): v
   test('structured writes persist multilingual titles and bibliographic relations without fabricating a DOI', async () => {
     const context = await scope()
     const item = {
+      ...publicationFixture(),
       identifiers: [{ scheme: 'cnki', value: randomUUID() }],
       language_tags: ['zh'],
       titles: [
@@ -257,7 +260,10 @@ export const registerBibliographyWriteCases = (getClient: () => PrismaClient): v
       author.authorId,
     )
     await conflict(
-      write({ ...item, title: 'Must roll back', authors: [] }, context),
+      write(
+        { ...item, title: 'Must roll back', authors: [{ name: 'Other Author', order: 1 }] },
+        context,
+      ),
       'authorship_conflict',
     )
     assert.equal(

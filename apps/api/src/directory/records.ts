@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { indexedName } from '../utils/scholar-pinyin'
 import type { Prisma, institution_directory_sources } from '../../prisma/generated/client'
 import {
   normalizeInstitutionInternalId,
@@ -127,7 +128,6 @@ const writePerson = async (
     throw new Error('An authoritative source is required to adopt an existing person')
   const now = new Date()
   const data = {
-    name: row.name.trim(),
     email: row.email === undefined ? undefined : (row.email?.toLowerCase() ?? null),
     lifecycle_status: row.status,
     personnel_category: row.category,
@@ -137,11 +137,12 @@ const writePerson = async (
   const person = existing
     ? await tx.institution_people.update({
         where: { id: existing.id },
-        data: { ...data, name: record ? undefined : data.name },
+        data: { ...data, ...(!record && indexedName(row.name.trim())) },
       })
     : await tx.institution_people.create({
         data: {
           ...data,
+          ...indexedName(row.name.trim()),
           institutionId: source.institutionId,
           key: `directory:${randomUUID()}`,
           internalId: ids[0]!.value,

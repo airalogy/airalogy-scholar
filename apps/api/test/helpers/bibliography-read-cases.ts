@@ -1,3 +1,4 @@
+import { publicationFixture } from './bibliography-fixture'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -37,6 +38,7 @@ export const registerBibliographyReadCases = (getClient: () => PrismaClient): vo
         ],
         doi: `10.1234/${randomUUID()}`,
         language_tags: ['en'],
+        ...publicationFixture(),
         document_type: 'article',
         authors: [
           {
@@ -157,6 +159,7 @@ export const registerBibliographyReadCases = (getClient: () => PrismaClient): vo
       f.institutionId,
       { type: 'user', userId: f.memberId, credentialId: null, institutionId: null, scopes: [] },
       {
+        ...publicationFixture(),
         title: 'Paper',
         doi: `10.1234/${randomUUID()}`,
         journal: { id: journal.id, name: journal.name },
@@ -245,6 +248,7 @@ export const registerBibliographyReadCases = (getClient: () => PrismaClient): vo
     const journal = await prisma.journals.create({ data: { name: `Journal ${randomUUID()}` } })
     const context = { institutionId: f.institutionId, actorUserId: f.adminId, source: 'test' }
     const original = {
+      ...publicationFixture(),
       title: 'Paper',
       doi: `10.1234/${randomUUID()}`,
       journal: { id: journal.id, name: journal.name },

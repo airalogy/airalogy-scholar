@@ -393,7 +393,13 @@ const buildFormattedPaper = (
   viewerUserId: string | null,
   resolvedSubmission: SubmissionRecord | null,
   boundMembers: InstitutionPaperBoundMember[],
-  paperAuthors: Array<{ authorId: string; order: number; display_name?: string | null }>,
+  paperAuthors: Array<{
+    authorId: string
+    order: number
+    display_name?: string | null
+    order_verified: boolean
+  }>,
+  profiles: Map<string, string>,
   authorMap: Map<string, { name: string; email: string | null }>,
   uploaderMap: Map<string, { name: string | null }>,
   institutionMap: Map<string, { name: string | null }>,
@@ -424,6 +430,12 @@ const buildFormattedPaper = (
     abstract: paper.abstract,
     doi: paper.doi,
     journal_name: paper.journal_name,
+    conference_name: paper.conference_name,
+    preprint_platform: paper.preprint_platform,
+    volume: paper.volume,
+    issue: paper.issue,
+    article_number: paper.article_number,
+    authors_complete: paper.authors_complete,
     publish_year: paper.publish_year,
     publish_date: paper.publish_date ? paper.publish_date.toISOString().split('T')[0] : null,
     paper_type: paper.paper_type,
@@ -438,6 +450,8 @@ const buildFormattedPaper = (
         name: paperAuthor.display_name ?? author?.name ?? '',
         email: viewerUserId ? (author?.email ?? null) : null,
         order: paperAuthor.order,
+        order_verified: paperAuthor.order_verified,
+        scholar_id: profiles.get([institutionId, paper.id, paperAuthor.authorId].join(':')),
       }
     }),
     boundMembers,
@@ -580,9 +594,51 @@ export async function formatPapers(
         })
       : []
 
+  // An authorship occurrence is not an account. Only link an explicit binding
+  // within this claim's institution to an active, public scholar profile.
+  const profiles = new Map<string, string>()
+  if (paperAuthors.length && institutionIds.length) {
+    const bindings = await fastify.prisma.institution_paper_author_bindings.findMany({
+      where: {
+        paperId: { in: paperIds },
+        institutionId: { in: institutionIds },
+        person: {
+          is_active: true,
+          lifecycle_status: 'active',
+          manually_suspended: false,
+          scholarId: { not: null },
+        },
+      },
+      select: {
+        paperId: true,
+        institutionId: true,
+        authorId: true,
+        person: {
+          select: {
+            institutionId: true,
+            scholarId: true,
+            scholar: { select: { public_basics: { select: { institutionId: true } } } },
+          },
+        },
+      },
+    })
+    for (const b of bindings) {
+      if (
+        b.person.institutionId === b.institutionId &&
+        b.person.scholarId &&
+        b.person.scholar?.public_basics.some((v) => v.institutionId === b.institutionId)
+      )
+        profiles.set([b.institutionId, b.paperId, b.authorId].join(':'), b.person.scholarId)
+    }
+  }
   const paperAuthorsByPaperId = new Map<
     string,
-    Array<{ authorId: string; order: number; display_name?: string | null }>
+    Array<{
+      authorId: string
+      order: number
+      display_name?: string | null
+      order_verified: boolean
+    }>
   >()
   for (const paperAuthor of paperAuthors) {
     const current = paperAuthorsByPaperId.get(paperAuthor.paperId) ?? []
@@ -590,6 +646,7 @@ export async function formatPapers(
       authorId: paperAuthor.authorId,
       order: paperAuthor.order,
       display_name: paperAuthor.display_name,
+      order_verified: paperAuthor.order_verified,
     })
     paperAuthorsByPaperId.set(paperAuthor.paperId, current)
   }
@@ -638,6 +695,7 @@ export async function formatPapers(
       resolvedSubmissions[index] ?? null,
       item.boundMembers ?? [],
       paperAuthorsByPaperId.get(item.paper.id) ?? [],
+      profiles,
       authorMap,
       uploaderMap,
       institutionMap,

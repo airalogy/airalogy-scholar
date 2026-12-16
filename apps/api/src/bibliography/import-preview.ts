@@ -8,6 +8,7 @@ import {
 } from '../routes/v1/institutions/service.shared'
 import { previewPaperBibliography, bibliographyChanges } from './preview'
 import { fingerprint, normalizePaperMetadata, stableStringify } from './normalize'
+import { lookupWorks, supplement } from './crossref'
 import { BibliographyConflict } from './identity'
 import {
   acquireBibliographyLease,
@@ -29,6 +30,8 @@ export const createBibliographyPreview = async (
 ): Promise<ImportView> => {
   const institution = await loadImportInstitution(fastify, slug)
   await assertImportAccess(fastify, context, institution.id, 'papers:import')
+  if (input.lookup_crossref && context.actor.type === 'integration')
+    throw fastify.httpErrors.forbidden('External metadata lookup requires an interactive importer')
   if (!input.source.trim()) throw fastify.httpErrors.badRequest('Source must not be blank')
   const identity = { institutionId: institution.id, kind: 'papers', idempotencyKey: key }
   const digest = fingerprint(input)
@@ -36,6 +39,13 @@ export const createBibliographyPreview = async (
     where: { institutionId_kind_idempotencyKey: identity },
   })
   if (!record) {
+    const requested = input.lookup_crossref
+      ? input.items.flatMap(({ paper }) => {
+          const normalized = normalizePaperMetadata(paper).item
+          return normalized?.doi ? [normalized.doi] : []
+        })
+      : []
+    const works = await lookupWorks(requested)
     try {
       record = await fastify.prisma.institution_data_imports.create({
         data: {
@@ -53,11 +63,33 @@ export const createBibliographyPreview = async (
           userAgent: context.userAgent?.slice(0, 1000),
           totalRows: input.items.length,
           items: {
-            create: input.items.map((row, index) => ({
-              rowIndex: index,
-              sourceRow: row.source_row,
-              payload: row.paper as Prisma.InputJsonValue,
-            })),
+            create: input.items.map((row, index) => {
+              const base = {
+                rowIndex: index,
+                sourceRow: row.source_row,
+                payload: row.paper as Prisma.InputJsonValue,
+              }
+              if (!input.lookup_crossref) return base
+              const doi = normalizePaperMetadata(row.paper).item?.doi
+              if (!doi) return base
+              const work = works.get(doi)
+              if (!work) return { ...base, message: 'lookup_unavailable' }
+              try {
+                const enriched = supplement({ ...row.paper, doi }, work)
+                return {
+                  ...base,
+                  payload: enriched as Prisma.InputJsonValue,
+                  message: 'lookup_complete',
+                }
+              } catch (error) {
+                return {
+                  ...base,
+                  message:
+                    'lookup_conflict:' +
+                    (error instanceof BibliographyConflict ? error.issues[0].field : 'doi'),
+                }
+              }
+            }),
           },
         },
       })
@@ -106,11 +138,53 @@ export const createBibliographyPreview = async (
             'identifiers',
             'Another row in this batch already declares the same paper identity',
           )
+        if (row.message?.startsWith('lookup_conflict:'))
+          throw new BibliographyConflict(
+            'quality_conflict',
+            row.message.slice(16),
+            'Crossref mismatch; verify the source',
+          )
+        if (row.message === 'lookup_unavailable')
+          throw new BibliographyConflict(
+            'lookup_unavailable',
+            'doi',
+            'Unable to verify this DOI; retry or preview without lookup',
+          )
         const preview = await previewPaperBibliography(fastify.prisma, row.payload, {
           institutionId: institution.id,
           actorUserId: context.actor.userId,
           source: record.sourceName!,
         })
+        // Never apply external changes over an existing catalog record. A reviewed
+        // manual patch can still be submitted without opting into lookup.
+        if (row.message === 'lookup_complete' && preview.before) {
+          const before = preview.before
+          for (const field of [
+            'title',
+            'publish_year',
+            'journal_name',
+            'conference_name',
+            'preprint_platform',
+            'paper_type',
+            'volume',
+            'issue',
+            'pages',
+            'article_number',
+            'author_links',
+          ]) {
+            const prior = before[field]
+            if (
+              prior != null &&
+              (!Array.isArray(prior) || prior.length) &&
+              stableStringify(prior) !== stableStringify(preview.after[field])
+            )
+              throw new BibliographyConflict(
+                'quality_conflict',
+                field,
+                'Crossref would replace existing data; verify manually',
+              )
+          }
+        }
         if (
           preview.existingPaperId &&
           !identities.includes(`paper:${preview.existingPaperId}`) &&
@@ -136,7 +210,7 @@ export const createBibliographyPreview = async (
               previewChanges: JSON.parse(
                 stableStringify(bibliographyChanges(preview)),
               ) as Prisma.InputJsonValue,
-              message: null,
+              message: row.message === 'lookup_complete' ? row.message : null,
               updatedAt: new Date(),
             },
           })

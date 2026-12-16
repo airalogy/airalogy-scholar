@@ -1,5 +1,6 @@
 <template>
   <section class="bibliography-panel" :aria-busy="busy">
+    <CatalogueQuality :key="slug" :slug="slug" />
     <InstitutionPaperFields v-if="canManageFields" :slug="slug" :fields="definitions" :disabled="busy" @saved="fieldSaved" />
     <div class="panel-heading">
       <h3>{{ t('bibliography.title') }}</h3>
@@ -7,6 +8,7 @@
     </div>
     <div class="file-actions">
       <label>{{ t('bibliography.chooseFile') }}<input type="file" accept=".json,.csv,application/json,text/csv" :disabled="busy" @change="chooseFile"></label>
+      <label><input v-model="lookup" type="checkbox" :disabled="busy" />{{ t('publication.lookup') }}</label>
       <button type="button" :disabled="busy || !fileName" @click="preview">{{ t('bibliography.preview') }}</button>
     </div>
     <p v-if="fileName" class="file-name">{{ fileName }}</p>
@@ -38,6 +40,10 @@
     <div v-if="record" class="preview-result">
       <div class="panel-heading"><h4>{{ record.source }}</h4><span>{{ statusLabel(record.status) }}</span></div>
       <p>{{ t('bibliography.summary', record.summary) }}</p>
+      <div v-if="record.items.length" class="quality" role="status">
+        <strong>{{ t('publication.quality') }}</strong>
+        <span v-for="(count, key) in counts" :key="key">{{ t('publication.' + key) }} <b>{{ count }}</b></span>
+      </div>
       <p v-if="record.status === 'previewing'" role="status">{{ t('bibliography.preparing') }}</p>
       <div v-if="record.items.some(item => item.status === 'ready' || item.status === 'pending_review')" class="confirmation">
         <label><input type="checkbox" :checked="allSelected" :disabled="busy" @change="toggleAll">{{ t('bibliography.selectAll') }}</label>
@@ -80,6 +86,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePublicConfig } from '@/composables/usePublicConfig'
+import CatalogueQuality from './CatalogueQuality.vue'
 import InstitutionPaperFields from './InstitutionPaperFields.vue'
 import { createBibliographyPreview, getBibliographyImport, listBibliographyImports, getBibliographyItem, applyBibliographyImport, reviewBibliographyImport, getBibliographyFields, type BibliographyImport, type BibliographySummary, type BibliographyDetail, type BibliographyItem, type BibliographyInput, type BibliographyField, type JsonValue } from '@/api/bibliography'
 import { bibliographyCsvFields, parseBibliographyCsv, defaultBibliographyMapping, mapBibliographyCsv, parseBibliographyJson, type BibliographyCsv, type BibliographyColumnMapping } from '@/utils/bibliography-csv'
@@ -95,6 +102,19 @@ const jsonInput = shallowRef<BibliographyInput | null>(null)
 const mappings = ref<BibliographyColumnMapping[]>([])
 const definitions = ref<BibliographyField[]>([])
 const record = ref<BibliographyImport | null>(null)
+const lookup = ref(false)
+const counts = computed(() => {
+  const result = { ok: 0, enriched: 0, missing: 0, conflict: 0, duplicate: 0 }
+  for (const item of record.value?.items ?? []) {
+    if (item.message === 'lookup_complete') result.enriched++
+    if (item.status === 'ready') result.ok++
+    if (item.status !== 'error') continue
+    if (item.issues.some(issue => issue.code === 'duplicate_batch_identity')) result.duplicate++
+    else if (item.issues.length && item.issues.every(issue => issue.code === 'quality_missing')) result.missing++
+    else result.conflict++
+  }
+  return result
+})
 const detail = shallowRef<BibliographyDetail | null>(null)
 const history = ref<BibliographySummary[]>([])
 const historyOffset = ref(0)
@@ -164,6 +184,7 @@ const chooseFile = async (event: Event): Promise<void> => run(async signal => {
   csv.value = null; jsonInput.value = null; mappings.value = []; record.value = null; fileName.value = ''
   if (!file) return
   if (file.size > 10 * 1024 * 1024) throw new Error(t('bibliography.fileTooLarge'))
+  lookup.value = false
   const text = await file.text()
   if (signal.aborted) return
   if (file.name.toLowerCase().endsWith('.csv')) {
@@ -174,9 +195,11 @@ const chooseFile = async (event: Event): Promise<void> => run(async signal => {
 const preview = async (): Promise<void> => run(async signal => {
   const body = csv.value ? mapBibliographyCsv(csv.value, mappings.value, definitions.value, fileName.value) : jsonInput.value
   if (!body) return
-  const serialized = JSON.stringify(body)
+  // Never accept consent to an external request from an imported JSON file.
+  const request: BibliographyInput = { schema_version: 2, source: body.source, items: body.items, ...(lookup.value ? { lookup_crossref: true } : {}) }
+  const serialized = JSON.stringify(request)
   if (serialized !== lastPayload) { idempotencyKey = crypto.randomUUID(); lastPayload = serialized }
-  const result = await createBibliographyPreview(props.slug, body, idempotencyKey, signal)
+  const result = await createBibliographyPreview(props.slug, request, idempotencyKey, signal)
   if (signal.aborted) return
   setRecord(result); schedulePoll(); await loadHistory(signal)
 })
@@ -211,7 +234,7 @@ const download = (name: string, value: unknown): void => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url)
 }
-const downloadTemplate = (): void => download('scholar-papers-v2.json', { schema_version: 2, source: 'example-catalog', items: [{ paper: { titles: [{ language: 'en', title: 'Example paper', is_primary: true }], doi: '10.1234/example', language_tags: ['en'], authors: [{ name: 'Example Author', order: 1 }], publish_year: 2026 } }] })
+const downloadTemplate = (): void => download('scholar-papers-v2.json', { schema_version: 2, source: 'example-catalog', items: [{ paper: { titles: [{ language: 'en', title: 'Example paper', is_primary: true }], doi: '10.1234/example', language_tags: ['en'], authors: [{ name: 'Example Author', order: 1 }], authors_complete: true, paper_type: 0, journal_name: 'Example Journal', publish_year: 2026 } }] })
 const saveMapping = (): void => download('scholar-private-column-mapping.json', { version: 1, columns: mappings.value })
 const loadMapping = async (event: Event): Promise<void> => run(async signal => {
   const file = (event.target as HTMLInputElement).files?.[0]
@@ -251,6 +274,8 @@ label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } input[t
 .mapping-table-wrap, .result-table-wrap { overflow-x: auto; margin-top: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; } th, td { padding: 10px; text-align: start; border-bottom: 1px solid var(--color-border-2); vertical-align: top; }
 .mapping-table select { min-width: 145px; } .result-table { min-width: 540px; } .result-table td:nth-child(3) { min-width: 170px; max-width: 400px; overflow-wrap: anywhere; }
+.quality { padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; background: var(--color-fill-1); border-radius: 10px; }
+.quality b { color: var(--scholar-primary); font-variant-numeric: tabular-nums; }
 .issue-list { margin: 8px 0 0; padding-left: 16px; max-width: 440px; overflow-wrap: anywhere; }
 .review-notes { flex: 1; min-width: 220px; } .review-notes input { flex: 1; }
 .field-change { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) minmax(0, 2fr); gap: 12px; margin: 12px 0; }

@@ -63,6 +63,15 @@ it('previews without upload, and retries the same submission without uploading t
   expect(node.textContent).toContain('Author A')
   expect(upload).not.toHaveBeenCalled()
   expect(post.mock.calls.map((c) => c[0])).toEqual(['/v1/papers/delegated/preview'])
+  expect(node.querySelector('button')!.disabled).toBe(true)
+  for (const el of node.querySelectorAll<HTMLInputElement>('fieldset input:not([type=checkbox]), fieldset textarea')) {
+    el.value = el.tagName === 'INPUT' ? 'Example venue' : 'Author A\nAuthor B'
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const confirm = node.querySelector<HTMLInputElement>('fieldset input[type=checkbox]')!
+  confirm.checked = true
+  confirm.dispatchEvent(new Event('change', { bubbles: true }))
+  await vi.waitFor(() => expect(node.querySelector('button')!.disabled).toBe(false))
   node.querySelector('button')!.click()
   await vi.waitFor(() =>
     expect(node.querySelector('[role=alert]')?.textContent).toContain('temporarily unavailable'),

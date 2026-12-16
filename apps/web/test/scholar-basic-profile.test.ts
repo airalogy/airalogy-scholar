@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createRouter, createWebHistory, RouterView, type Router } from 'vue-router'
-import { Modal, Select, Message } from '@arco-design/web-vue'
+import { Button, InputNumber, Modal, Pagination, Select, Message } from '@arco-design/web-vue'
 import i18n from '@/i18n'
 import Scholars from '@/views/Scholars.vue'
 import ScholarDetail from '@/views/ScholarDetail.vue'
@@ -13,6 +13,8 @@ import { getBasicProfile, saveBasicProfile, type BasicProfile } from '@/api/scho
 
 vi.mock('@/api/scholars', () => ({ getScholar: vi.fn(), getScholarDirectory: vi.fn() }))
 vi.mock('@/api/scholarBasicProfile', () => ({ getBasicProfile: vi.fn(), saveBasicProfile: vi.fn() }))
+vi.mock('@/api/bookmarks', () => ({ listBookmarks: async () => ({ items: [], total: 0 }) }))
+vi.mock('@/api/authors', () => ({ searchAuthors: async () => ({ items: [], total: 0 }) }))
 vi.mock('@/api/papers', () => ({ listPapers: vi.fn() }))
 vi.mock('@/components/RagChatFloat.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/composables/usePublicConfig', () => ({ usePublicConfig: () => ({ features: ref({ aiChat: false }), paperLibrary: ref({}), scholarTimeline: ref({ generationMode: 'disabled' }) }) }))
@@ -31,18 +33,36 @@ const details: ScholarResponse = {
   email: null, phone: null, bio: '', join_year: null, research_directions: [], education: [], achievements: [],
   research_timeline: [], letter_index: 'E', subjects: [], subject_codes: [], createdAt: '', updatedAt: '',
 }
+const publication: PaperListResponse['items'][number] = {
+  id: 'abc', claimId: null, submissionId: null, title: 'Visible publication', abstract: null,
+  doi: null, journal_name: 'Example Journal', publish_year: 2024, publish_date: null, paper_type: 0, language: null,
+  authors: [{ id: 'a', name: 'Example Author', order: 1, email: null, scholar_id: id }],
+  citation_count: null, pages: null, keywords: [], boundMembers: [], oss_file_id: null,
+  preview_url: null, download_url: null, file_url: null, link: null, uploadUserId: 'test', uploadUserName: null,
+  institutionId: null, institutionName: null, labId: null, labName: null, reviewStatus: 'approved', reviewNotes: null,
+  reviewedAt: null, createdAt: '', updatedAt: '',
+}
+const pageOf = (items: PaperListResponse['items'], total = items.length): PaperListResponse => ({
+  items, total,
+  statusTotals: { draft: 0, not_submitted: 0, pending_review: 0, changes_requested: 0, approved: total, archived: 0 },
+})
 let app: App
 let router: Router
 let edited: boolean
 const mount = async (path: string): Promise<void> => {
   window.history.replaceState(null, '', path)
-  router = createRouter({ history: createWebHistory(), routes: [{ path: '/scholars', component: Scholars }, { path: '/scholars/:id', component: ScholarDetail }] })
+  router = createRouter({ history: createWebHistory(), routes: [
+    { path: '/scholars', component: Scholars },
+    { path: '/scholars/:id', name: 'ScholarDetail', component: ScholarDetail },
+    { path: '/scholars/:id/papers', name: 'ScholarPapers', component: ScholarDetail },
+    { path: '/papers/:id', component: { render: () => h('main', 'Reading') } },
+  ] })
   await router.push(path)
   await router.isReady()
   const root = document.createElement('div')
   document.body.append(root)
   app = createApp({ render: () => h(RouterView) })
-  app.use(Modal).use(Select).use(router).use(i18n).mount(root)
+  app.use(Button).use(InputNumber).use(Pagination).use(Modal).use(Select).use(router).use(i18n).mount(root)
   await nextTick()
 }
 const el = <T extends HTMLElement>(selector: string): T => {
@@ -63,10 +83,7 @@ beforeEach(() => {
   role.value.manage_institutions = true
   edited = false
   vi.mocked(getBasicProfile).mockResolvedValue(base)
-  vi.mocked(listPapers).mockResolvedValue({
-    items: [], total: 0,
-    statusTotals: { draft: 0, not_submitted: 0, pending_review: 0, changes_requested: 0, approved: 0, archived: 0 },
-  })
+  vi.mocked(listPapers).mockResolvedValue(pageOf([]))
   vi.mocked(getScholar).mockImplementation(async () => ({ ...details, title: edited ? 'New title' : 'Professor' }))
   vi.mocked(getScholarDirectory).mockImplementation(async () => ({
     items: (edited ? ['Other'] : ['Example','Other']).map((name,i) => ({ id: i === 0 && !edited ? id : unitId, name, avatar: null, title:null, units:[], research:[], summary:'', letter:'E' })),
@@ -107,26 +124,88 @@ describe('scholar basic information inspection workflow', () => {
         source_papers: [{ title: 'Source', year: 2020, doi: null, has_abstract: true, source_status: 'ok' }],
       }],
     })
-    vi.mocked(listPapers).mockResolvedValueOnce({
-      total: 1, items: [{ id: 'abc', title: 'Visible publication', publish_year: 2024 }],
-    } as PaperListResponse)
+    vi.mocked(listPapers).mockResolvedValueOnce(pageOf([publication]))
     await mount('/scholars/' + id)
-    await vi.waitFor(() => expect(el('.paper-link').textContent).toContain('Visible publication'))
-    expect(listPapers).toHaveBeenCalledWith({ scholar_id: id, scope: 'public', limit: 5, sort: 'latest' }, expect.any(AbortSignal))
+    await vi.waitFor(() => expect(el('.record-heading a').textContent).toContain('Visible publication'))
+    expect(listPapers).toHaveBeenCalledWith(expect.objectContaining({ scholar_id: id, scope: 'public', limit: 10, offset: 0, sort: 'published' }), expect.any(AbortSignal))
     expect(document.querySelector('#profile-overview')).toBeNull()
     expect(el('.count').textContent).toBe('1')
-    expect(el('.all-papers').getAttribute('href')).toBe('/scholars/' + id + '/papers')
-    expect(el('.paper-link').getAttribute('href')).toBe('/papers/abc')
+    expect(document.querySelector('.all-papers')).toBeNull()
+    expect(el('#profile-papers').textContent).toContain('Example Journal')
+    expect(el('#profile-papers').textContent).toContain('Example Author')
+    expect(el('.record-heading a').getAttribute('href')).toBe('/papers/abc')
     expect(el('#profile-timeline').style.display).toBe('none')
     el('[aria-controls="profile-timeline"]').click()
-    await nextTick()
-    expect(el('#profile-papers').style.display).toBe('none')
+    await vi.waitFor(() => expect(el('#profile-papers').style.display).toBe('none'))
     el('#profile-timeline summary').click()
     expect(el<HTMLDetailsElement>('#profile-timeline details').open).toBe(true)
     await router.push('/scholars/' + unitId)
     await vi.waitFor(() => expect(el('#profile-papers').textContent).toContain('暂无可查看'))
     expect(document.querySelector('#profile-timeline')).toBeNull()
-    expect(document.querySelector('.paper-link')).toBeNull()
+    expect(document.querySelector('.record-heading a')).toBeNull()
+  })
+
+  it('pages through every linked publication in the profile and returns from a paper at the same page', async () => {
+    vi.mocked(getScholar).mockResolvedValue({ ...details, bio: 'Biography' })
+    const works = Array.from({ length: 21 }, (_, i) => ({
+      ...publication, id: 'p' + i, title: 'Result ' + (i + 1), publish_year: 2025 - i,
+    }))
+    vi.mocked(listPapers).mockImplementation(async ({ offset = 0, limit = 10 } = {}) =>
+      pageOf(works.slice(offset, offset + limit), works.length))
+    await mount('/scholars/' + id)
+    await vi.waitFor(() => expect(el('.count').textContent).toBe('21'))
+    el('[aria-controls="profile-papers"]').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('ScholarPapers'))
+    expect(el('#profile-papers').style.display).not.toBe('none')
+    expect(document.querySelectorAll('.record-heading')).toHaveLength(10)
+    for (const page of [2, 3]) {
+      const link = Array.from(document.querySelectorAll<HTMLElement>('.arco-pagination-item'))
+        .find(item => item.textContent?.trim() === String(page))
+      expect(link).toBeDefined()
+      link!.click()
+      const offset = (page - 1) * 10
+      await vi.waitFor(() => expect(el('.record-heading a').textContent).toBe('Result ' + (offset + 1)))
+      expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({
+        scholar_id: id, scope: 'public', sort: 'published', offset, limit: 10,
+      }), expect.any(AbortSignal))
+    }
+    expect(document.querySelectorAll('.record-heading')).toHaveLength(1)
+    expect(listPapers).toHaveBeenCalledTimes(3)
+    expect(getScholar).toHaveBeenCalledTimes(1)
+    el('.record-heading a').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/papers/p20'))
+    router.back()
+    await vi.waitFor(() => expect(el('.record-heading a').textContent).toBe('Result 21'))
+    expect(el('#profile-papers').style.display).not.toBe('none')
+    expect(router.currentRoute.value.query.page).toBe('3')
+  })
+
+  it('preserves the full scholar count on a filtered link and resets within that scholar', async () => {
+    vi.mocked(getScholar).mockResolvedValue({ ...details, bio: 'Biography' })
+    vi.mocked(listPapers).mockImplementation(async params => params?.q ? pageOf([]) : pageOf([publication], 21))
+    await mount('/scholars/' + id + '/papers?q=missing&type=6&sort=citations')
+    await vi.waitFor(() => expect(el('.count').textContent).toBe('21'))
+    expect(el('#profile-papers').style.display).not.toBe('none')
+    expect(el('.results-toolbar [role=status]').textContent).toContain('0')
+    expect(listPapers).toHaveBeenCalledWith(expect.objectContaining({
+      q: 'missing', paper_type: 6, sort: 'citations', scholar_id: id, scope: 'public',
+    }), expect.any(AbortSignal))
+    el('.reset-btn').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({}))
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({
+      scholar_id: id, scope: 'public', sort: 'published', offset: 0, q: undefined, paper_type: undefined,
+    }), expect.any(AbortSignal))
+  })
+
+  it('recovers a stale publications page without dropping the scholar or sort', async () => {
+    vi.mocked(listPapers).mockResolvedValueOnce(pageOf([], 1)).mockResolvedValueOnce(pageOf([publication]))
+    await mount('/scholars/' + id + '/papers?sort=latest&page=9')
+    await vi.waitFor(() => expect(el('.record-heading a').textContent).toBe(publication.title))
+    expect(router.currentRoute.value.query).toEqual({ sort: 'latest' })
+    expect(listPapers).toHaveBeenCalledTimes(2)
+    expect(listPapers).toHaveBeenLastCalledWith(expect.objectContaining({
+      offset: 0, scholar_id: id, scope: 'public', sort: 'latest',
+    }), expect.any(AbortSignal))
   })
 
   it('distinguishes a paper loading failure from an empty publication list', async () => {
@@ -187,9 +266,37 @@ describe('scholar basic information inspection workflow', () => {
     expect(el('.directory-card').textContent).toContain('Other')
     expect(getScholarDirectory).toHaveBeenCalledTimes(2)
   })
+  it('edits a Chinese reading in the existing profile form without submitting other fields', async () => {
+    vi.mocked(getScholar).mockResolvedValue({ ...details, name: '单明' })
+    vi.mocked(getBasicProfile).mockResolvedValue({ ...base, pinyin: 'shan ming', letter: 'S' })
+    await mount('/scholars/' + id)
+    await opened()
+    const field = el<HTMLInputElement>('#basic-pinyin')
+    expect(field.value).toBe('shan ming')
+    field.value = 'danming'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(el<HTMLButtonElement>('.primary-action').disabled).toBe(true)
+    field.value = 'dan ming'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    el('.primary-action').click()
+    await vi.waitFor(() => expect(saveBasicProfile).toHaveBeenCalledWith(id, base.version, { pinyin: 'dan ming' }))
+  })
+  it('restores automatic spelling without clearing other edits', async () => {
+    vi.mocked(getScholar).mockResolvedValue({ ...details, name: '单明' })
+    vi.mocked(getBasicProfile).mockResolvedValue({ ...base, pinyin: 'dan ming', letter: 'D', manual: ['pinyin', 'title'] })
+    await mount('/scholars/' + id)
+    await opened()
+    el('.reading .follow-source input').click()
+    await nextTick()
+    el('.primary-action').click()
+    await vi.waitFor(() => expect(saveBasicProfile).toHaveBeenCalledWith(id, base.version, { pinyin: null }))
+  })
   it('keeps a direct visitor on the detail page and does not overwrite newer edits', async () => {
     await mount('/scholars/' + id)
     await opened()
+    expect(document.querySelector('#basic-pinyin')).toBeNull()
     vi.mocked(saveBasicProfile).mockRejectedValueOnce(new ApiError('Conflict', 409, {}))
     const changeTitle = async (): Promise<void> => {
       const input = el<HTMLInputElement>('#basic-title')
