@@ -294,15 +294,15 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
       skip: offset,
       orderBy: { name: 'asc' },
       include: {
-        public_basics: { where: { institutionId: institutionId! } },
-        directory_names: { where: { institutionId: institutionId! }, select: { letter: true } },
+        public_basics: { where: { institutionId } },
+        directory_names: { where: { institutionId }, select: { letter: true } },
       },
     }),
     fastify.prisma.scholars.count({ where }),
   ])
   const scholarIds = items.map((item) => item.id)
   const [researchTimelines, subjectSummaries] = await Promise.all([
-    loadScholarResearchTimelines(fastify.prisma, scholarIds),
+    loadScholarResearchTimelines(fastify.prisma, scholarIds, institutionId),
     loadScholarSubjectSummaries(fastify.prisma, scholarIds),
   ])
 
@@ -327,15 +327,15 @@ export async function getScholar(fastify: FastifyInstance, id: string) {
     fastify.prisma.scholars.findUnique({
       where: { id },
       include: {
-        directory_names: { where: { institutionId: institutionId! }, select: { letter: true } },
+        directory_names: { where: { institutionId }, select: { letter: true } },
       },
     }),
-    loadScholarResearchTimelines(fastify.prisma, [id]),
+    loadScholarResearchTimelines(fastify.prisma, [id], institutionId),
     loadScholarSubjectSummaries(fastify.prisma, [id]),
   ])
   if (!p) throw fastify.httpErrors.notFound('Scholar not found')
   const local = await fastify.prisma.institution_scholar_public_basics.findUnique({
-    where: { institutionId_scholarId: { institutionId: institutionId!, scholarId: id } },
+    where: { institutionId_scholarId: { institutionId, scholarId: id } },
   })
   return formatScholar(
     fastify,
@@ -350,6 +350,7 @@ export async function createScholar(
   body: CreateScholarBody,
   actorId: string,
 ) {
+  const institutionId = await resolveScholarScopeInstitutionId(fastify)
   const now = new Date()
   const result = await fastify.prisma.$transaction(async (tx) => {
     const subjects = await resolveAcademicSubjects(tx, {
@@ -376,12 +377,15 @@ export async function createScholar(
       },
     })
     await replaceScholarSubjectLinks(tx, scholar.id, subjects, 'manual')
-    const researchTimeline = await replaceScholarResearchTimeline(
-      tx,
-      scholar.id,
-      body.research_timeline,
-      { sourceType: 'manual', actorId },
-    )
+    if (body.research_timeline !== undefined) {
+      await replaceScholarResearchTimeline(tx, scholar.id, body.research_timeline, {
+        sourceType: 'manual',
+        actorId,
+        institutionId,
+      })
+    }
+    const researchTimeline =
+      (await loadScholarResearchTimelines(tx, [scholar.id], institutionId)).get(scholar.id) ?? []
     return { scholar, researchTimeline, subjects }
   })
   return formatScholar(fastify, result.scholar, result.researchTimeline, result.subjects)
@@ -416,6 +420,7 @@ export async function updateScholar(
   if (body.education !== undefined) data.education = body.education
   if (body.achievements !== undefined) data.achievements = body.achievements
   if (body.letter_index !== undefined) data.letter_index = body.letter_index
+  const institutionId = await resolveScholarScopeInstitutionId(fastify)
   const shouldUpdateSubjects = body.subject_codes !== undefined
 
   const result = await fastify.prisma.$transaction(async (tx) => {
@@ -428,13 +433,15 @@ export async function updateScholar(
     if (shouldUpdateSubjects) {
       await replaceScholarSubjectLinks(tx, id, subjects, 'manual')
     }
+    if (body.research_timeline !== undefined) {
+      await replaceScholarResearchTimeline(tx, id, body.research_timeline, {
+        sourceType: 'manual',
+        actorId,
+        institutionId,
+      })
+    }
     const researchTimeline =
-      body.research_timeline === undefined
-        ? ((await loadScholarResearchTimelines(tx, [id])).get(id) ?? [])
-        : await replaceScholarResearchTimeline(tx, id, body.research_timeline, {
-            sourceType: 'manual',
-            actorId,
-          })
+      (await loadScholarResearchTimelines(tx, [id], institutionId)).get(id) ?? []
     return { scholar, researchTimeline, subjects }
   })
   return formatScholar(fastify, result.scholar, result.researchTimeline, result.subjects)

@@ -1,24 +1,15 @@
 <template>
   <div class="scholar-timeline">
     <p v-if="periods.length || groups.length" class="timeline-note">{{ t('scholarDetail.timelineDisclaimer') }}</p>
-    <ol v-if="periods.length" class="periods">
+    <ol v-if="periods.length" ref="timeline" class="periods" @click.capture="rememberReadingPosition">
       <li v-for="period in periods" :key="period.period_start_year + ':' + period.period_end_year">
         <header>
           <h3>{{ period.period_start_year === period.period_end_year ? period.period_start_year : t('scholarDetail.periodLabel', { start: period.period_start_year, end: period.period_end_year }) }}</h3>
-          <span>{{ t('scholarDetail.paperCountLabel', { count: period.paper_count }) }}</span>
+          <span v-if="period.paper_count">{{ t('scholarDetail.paperCountLabel', { count: period.paper_count }) }}</span>
+          <span v-else>{{ t('scholarDetail.noVisiblePapers') }}</span>
         </header>
         <p>{{ period.focus_summary }}</p>
-        <details v-if="period.source_papers.length">
-          <summary>
-            <span class="expand">{{ t('scholarDetail.expandPapers') }}</span>
-            <span class="collapse">{{ t('scholarDetail.collapsePapers') }}</span>
-          </summary>
-          <ul>
-            <li v-for="paper in period.source_papers" :key="paper.doi || paper.title">
-              <time>{{ paper.year }}</time> {{ paper.title }}
-            </li>
-          </ul>
-        </details>
+        <TimelinePapers :period="period.period_start_year + ':' + period.period_end_year" :sources="period.source_papers" />
       </li>
     </ol>
     <section v-for="group in groups" :key="group.phase + group.label" class="legacy-group">
@@ -65,13 +56,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import { createTimelineGeneration, getTimelineGeneration, type ScholarResponse, type TimelineGeneration } from '@/api/scholars'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { getTimelinePollingDelay, isActiveTimelineGeneration } from '@/utils/scholarTimeline'
+import TimelinePapers from './TimelinePapers.vue'
 import ScholarTimelineGeneration from './ScholarTimelineGeneration.vue'
 
 const props = defineProps<{ scholar: ScholarResponse; canGenerate: boolean }>()
@@ -82,6 +74,35 @@ const periods = computed(() => props.scholar.research_timeline)
 const groups = computed(() => props.scholar.achievements.filter(
   group => !periods.value.length || group.label !== '代表成果',
 ))
+const timeline = ref<HTMLOListElement | null>(null)
+
+// Store UI state on this history entry only. Never persist the scholar's paper data.
+const rememberReadingPosition = (event: MouseEvent): void => {
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-paper-id]') : null
+  const root = timeline.value
+  if (!root || !link) return
+  const open = Array.from(root.querySelectorAll<HTMLDetailsElement>('details[open]'), item => item.dataset.period)
+  const scroll = root.closest('.app-main')?.scrollTop ?? 0
+  const returnToTimeline = { scholar: props.scholar.id, open, scroll, paper: link.dataset.paperId }
+  window.history.replaceState({ ...window.history.state, returnToTimeline }, '')
+}
+
+onMounted(() => {
+  const root = timeline.value
+  const saved = window.history.state?.returnToTimeline
+  if (!root || saved?.scholar !== props.scholar.id || !Array.isArray(saved.open)) return
+  window.history.replaceState({ ...window.history.state, returnToTimeline: null }, '')
+  for (const item of root.querySelectorAll<HTMLDetailsElement>('details[data-period]')) {
+    item.open = saved.open.includes(item.dataset.period)
+  }
+  const link = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[data-paper-id]'))
+    .find(item => item.dataset.paperId === saved.paper)
+  link?.focus({ preventScroll: true })
+  const scroller = root.closest('.app-main')
+  if (scroller && Number.isFinite(saved.scroll)) scroller.scrollTop = saved.scroll
+})
+
 let disposed = false
 const timelineGeneration = ref<TimelineGeneration | null>(null)
 const isCreatingGeneration = ref(false)
@@ -194,16 +215,11 @@ onBeforeUnmount(() => {
 .periods > li:last-child { border-left-color: transparent; padding-bottom: 0; }
 .periods > li::before { content: ''; position: absolute; top: 8px; left: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--scholar-primary); box-shadow: 0 0 0 4px white; }
 header, .scholar-generation-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
-header span, time { font-size: 14px; color: var(--scholar-text-desc); }
+header span { font-size: 14px; color: var(--scholar-text-desc); }
 h3, h4 { color: var(--scholar-primary); font-size: 17px; margin: 0; line-height: 1.5; }
 .periods p { margin: 8px 0; white-space: pre-line; }
 .legacy-group, .scholar-generation-preview { margin-top: 22px; }
 .legacy-group h3 { margin-bottom: 16px; color: var(--scholar-text-1); }
-summary { cursor: pointer; color: var(--scholar-primary); font-size: 14px; padding: 4px 0; }
-details[open] .expand, details:not([open]) .collapse { display: none; }
-ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }
-ul li { padding: 8px 0; border-top: 1px solid var(--scholar-divider); }
-time { margin-right: 6px; }
 .scholar-generation-section:not(:first-child) { border-top: 1px solid var(--scholar-divider); padding-top: 24px; margin-top: 28px; }
 .scholar-generation-head > div { flex: 1 1 280px; }
 .scholar-generation-description, .scholar-generation-cache-note { font-size: 14px; margin: 6px 0; }

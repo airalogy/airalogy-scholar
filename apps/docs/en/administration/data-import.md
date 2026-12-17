@@ -48,14 +48,14 @@ Paper details show only published editions and let readers select the edition. T
 
 Scholar CSV files require the exact headers in the downloadable template. Each row requires `external_id` (the institution's canonical student/staff identifier) and `name`; this identifier is not a Scholar UUID, email or name.
 
-Fields such as `college`, `research_directions`, `education`, `achievements`, `research_timeline`, `subject_codes` and `paper_dois` contain JSON arrays. For example, research directions are objects, not bare strings:
+Fields such as `college`, `research_directions`, `education`, `achievements`, `research_timeline`, `subject_codes`, `paper_ids` and `paper_dois` contain JSON arrays. For example, research directions are objects, not bare strings:
 
 ```csv
 external_id,name,research_directions,paper_dois
 HR-00042,Example Scholar,"[{""name"":""synthetic biology""}]","[""10.1000/example.1""]"
 ```
 
-This excerpt shows the cell syntax, not the full upload template. Keep all template headers when uploading. Import the referenced papers before using `paper_dois`.
+This excerpt shows the cell syntax, not the full upload template. Keep all template headers when uploading. Import the referenced papers first. Fill in either `paper_ids` (Scholar UUIDs) or `paper_dois` and leave the other cell blank. The list replaces existing links. Use `[]` to clear them or leave both cells blank to preserve them.
 
 ## Review, retry and history
 

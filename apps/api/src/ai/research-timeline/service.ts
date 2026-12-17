@@ -1,3 +1,5 @@
+import { getConfiguredInstitution } from '../../utils/institution-scope'
+import { loadTimelineInputs } from '../../utils/timeline-papers'
 import type { FastifyInstance } from 'fastify'
 import {
   buildResearchTimelineFingerprint,
@@ -52,39 +54,8 @@ export const loadTimelineSourceData = async (
     throw fastify.httpErrors.notFound('Scholar not found')
   }
 
-  const links = await fastify.prisma.scholar_papers.findMany({
-    where: { scholarId },
-    orderBy: [{ display_order: 'asc' }, { id: 'asc' }],
-    select: { paperId: true },
-  })
-  const paperIds = links.map((link) => link.paperId)
-  const papers = await fastify.prisma.papers.findMany({
-    where: { id: { in: paperIds } },
-  })
-  const paperById = new Map(papers.map((paper) => [paper.id, paper]))
-
-  return {
-    scholar,
-    papers: paperIds.flatMap((paperId) => {
-      const paper = paperById.get(paperId)
-      if (!paper) {
-        return []
-      }
-      return [
-        {
-          id: paper.id,
-          doi: paper.doi,
-          normalizedDoi: paper.normalized_doi,
-          title: paper.title,
-          abstract: paper.abstract,
-          year: paper.publish_year,
-          publicationDate: paper.publish_date,
-          updatedAt: paper.updatedAt,
-          sourceStatus: 'database_year',
-        },
-      ]
-    }),
-  }
+  const institution = await getConfiguredInstitution(fastify)
+  return { scholar, papers: await loadTimelineInputs(fastify.prisma, institution.id, scholarId) }
 }
 
 export const resolveTimelinePaperMetadata = async (

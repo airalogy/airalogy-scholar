@@ -261,16 +261,24 @@ export interface ScholarImportItem {
   research_timeline?: Array<{
     period_start_year: number
     period_end_year: number
-    paper_count: number
-    papers_with_abstract: number
-    papers_without_abstract: number
+    paper_count?: number
+    papers_with_abstract?: number
+    papers_without_abstract?: number
     focus_summary: string
-    focus_tags?: unknown
-    source_papers?: unknown
+    focus_tags?: string[]
+    source_papers?: Array<{
+      paper_id?: string | null
+      year?: number
+      title?: string
+      doi?: string | null
+      has_abstract?: boolean
+      source_status?: string
+    }>
   }>
   letter_index?: string
   subjects?: string[]
   subject_codes?: string[]
+  paper_ids?: string[]
   paper_dois?: string[]
 }
 

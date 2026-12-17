@@ -5,16 +5,17 @@ import process from 'node:process'
 import { PrismaClient } from '../../prisma/generated/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import {
-  loadScholarResearchTimelines,
-  normalizeScholarResearchTimeline,
+  loadScholarTimelineSnapshots,
+  prepareScholarTimeline,
   replaceScholarResearchTimeline,
-  type ScholarResearchPeriod,
 } from '../utils/scholarResearchPeriod'
+
+import { timelineInstitution } from '../utils/timeline-papers'
 
 interface ScholarTimelineProfile {
   scholar_name: string
   scholar_id: string
-  research_timeline: ScholarResearchPeriod[]
+  research_timeline: unknown[]
 }
 
 const APPLY_FLAG = '--apply'
@@ -67,23 +68,12 @@ const parseProfiles = (value: unknown): ScholarTimelineProfile[] => {
     }
 
     const rawTimeline = item.research_timeline
-    const researchTimeline = normalizeScholarResearchTimeline(rawTimeline)
-    if (!Array.isArray(rawTimeline) || researchTimeline.length !== rawTimeline.length) {
-      throw new Error(`Timeline profile "${scholarId}" contains invalid period data`)
-    }
-
-    const periodKeys = researchTimeline.map((period) => {
-      return `${period.period_start_year}:${period.period_end_year}`
-    })
-    if (new Set(periodKeys).size !== periodKeys.length) {
-      throw new Error(`Timeline profile "${scholarId}" contains duplicated periods`)
-    }
-
+    if (!Array.isArray(rawTimeline)) throw new Error('Expected a timeline array')
     seenScholarIds.add(scholarId)
     profiles.push({
       scholar_name: scholarName,
       scholar_id: scholarId,
-      research_timeline: researchTimeline,
+      research_timeline: rawTimeline,
     })
   }
 
@@ -112,8 +102,9 @@ const main = async (): Promise<void> => {
   const prisma = new PrismaClient({ adapter })
 
   try {
+    const institutionId = await timelineInstitution(prisma)
     const scholars = await prisma.scholars.findMany({
-      where: { id: { in: scholarIds } },
+      where: { id: { in: scholarIds }, institution_people: { some: { institutionId } } },
       select: { id: true },
     })
     const existingScholarIds = new Set(scholars.map((scholar) => scholar.id))
@@ -121,7 +112,7 @@ const main = async (): Promise<void> => {
       (profile) => !existingScholarIds.has(profile.scholar_id),
     )
     const matchedProfiles = profiles.filter((profile) => existingScholarIds.has(profile.scholar_id))
-    const existingResearchTimelines = await loadScholarResearchTimelines(
+    const existingResearchTimelines = await loadScholarTimelineSnapshots(
       prisma,
       matchedProfiles.map((profile) => profile.scholar_id),
     )
@@ -132,12 +123,20 @@ const main = async (): Promise<void> => {
       )
     }
 
-    const changedProfiles = matchedProfiles.filter((profile) => {
-      return (
-        JSON.stringify(existingResearchTimelines.get(profile.scholar_id) ?? []) !==
-        JSON.stringify(profile.research_timeline)
+    const changedProfiles: ScholarTimelineProfile[] = []
+    for (const profile of matchedProfiles) {
+      const resolved = await prepareScholarTimeline(
+        prisma,
+        profile.scholar_id,
+        profile.research_timeline,
+        { institutionId },
       )
-    })
+      if (
+        JSON.stringify(existingResearchTimelines.get(profile.scholar_id) ?? []) !==
+        JSON.stringify(resolved)
+      )
+        changedProfiles.push(profile)
+    }
     const inputPeriodCount = profiles.reduce((total, profile) => {
       return total + profile.research_timeline.length
     }, 0)
@@ -175,6 +174,7 @@ const main = async (): Promise<void> => {
       await prisma.$transaction(async (tx) => {
         await replaceScholarResearchTimeline(tx, profile.scholar_id, profile.research_timeline, {
           sourceType: 'migration',
+          institutionId,
         })
       })
     }

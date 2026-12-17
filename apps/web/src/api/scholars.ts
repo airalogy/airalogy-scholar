@@ -92,6 +92,15 @@ export interface AchievementGroup {
 }
 
 export interface ScholarResearchSourcePaper {
+  paper_id?: string | null
+  paper_type?: number | null
+  journal_name?: string | null
+  conference_name?: string | null
+  preprint_platform?: string | null
+  volume?: string | null
+  issue?: string | null
+  pages?: string | null
+  article_number?: string | null
   year: number
   title: string
   doi: string | null

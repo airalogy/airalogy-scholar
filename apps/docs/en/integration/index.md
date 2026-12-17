@@ -15,7 +15,7 @@ For bulk paper and scholar content imports, both paths below call the correspond
 2. Enable “Allow data import” for a human operator, or let the owner create a least-privilege system credential.
 3. Submit a small sample in a test environment and inspect row-level results and review states.
 4. Reuse a stable `Idempotency-Key` after a network failure to prevent duplicate writes.
-5. Import papers before scholars that reference them through `paper_dois`.
+5. Import papers before scholars that reference them through `paper_ids` or `paper_dois`.
 6. Rotate system credentials regularly and revoke credentials as soon as they are no longer used.
 
 ## When data becomes effective

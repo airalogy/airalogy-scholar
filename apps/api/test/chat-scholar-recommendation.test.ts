@@ -12,6 +12,7 @@ import {
 
 const SEARCH_RESULTS: ScholarSearchResult[] = [
   {
+    paperId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     doi: '10.1000/example',
     scholarIds: ['11111111-1111-4111-8111-111111111111'],
     scholarNames: ['示例学者'],
@@ -52,7 +53,9 @@ test('scholar recommendation prompt includes database evidence and ignores clien
 test('scholar vector search uses parameterized pgvector input and a bounded result count', async () => {
   const calls: unknown[][] = []
   const fastify = {
+    deployment: { institution: { slug: 'test' } },
     prisma: {
+      institutions: { findUnique: async () => ({ id: 'local' }) },
       $queryRawUnsafe: async (...args: unknown[]) => {
         calls.push(args)
         return SEARCH_RESULTS
@@ -67,6 +70,7 @@ test('scholar vector search uses parameterized pgvector input and a bounded resu
   assert.equal(String(calls[0][0]).includes('$1::vector'), true)
   assert.equal(calls[0][1], '[0.25,0.75]')
   assert.equal(calls[0][2], 3)
+  assert.equal(calls[0][3], 'local')
 })
 
 test('chat endpoint persists scholar recommendation mode and rejects unknown modes', async (t) => {

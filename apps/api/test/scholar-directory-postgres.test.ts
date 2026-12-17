@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import scholarRoutes from '../src/routes/scholars'
+import { exerciseTimelinePapers } from './helpers/timeline-papers'
 import { exerciseRoster } from './helpers/roster-integration'
 import { backfillDirectoryPinyin } from '../src/directory/backfill-pinyin'
 import { exerciseAccess } from './helpers/resource-access'
@@ -283,6 +285,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       contentAccess: 'public',
       managementMode: 'self_hosted',
       features: { degreeTheses: true },
+      scholarTimeline: { generationMode: 'admin' },
     } as DeploymentRuntimeConfig)
     app.decorate('config', {
       JWT_SECRET: randomBytes(48).toString('hex'),
@@ -290,6 +293,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     await app.register(jwtPlugin)
     await app.register(paperRoutes, { prefix: '/papers' })
     await app.register(thesisRoutes, { prefix: '/v1/theses' })
+    await app.register(scholarRoutes, { prefix: '/scholars' })
     await app.register(directoryRoutes, { prefix: '/v1/scholars' })
     await app.register(institutionRoutes, { prefix: '/institutions' })
     await app.register(v1Institutions, { prefix: '/v1/institutions' })
@@ -1585,4 +1589,6 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
     exerciseAccess(app, institutionId))
   test('roster: preview, scope, verified works, batch selection and no source writes', async () =>
     exerciseRoster(app, prisma, institutionId))
+  test('timeline: UUID ingestion, current metadata and scoped visibility', async () =>
+    exerciseTimelinePapers(app, prisma, institutionId, aliceId))
 })

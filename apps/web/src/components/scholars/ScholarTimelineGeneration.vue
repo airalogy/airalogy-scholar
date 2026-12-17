@@ -48,30 +48,14 @@
       >
         <div class="timeline-preview-period-head">
           <strong>{{ period.period_start_year }}–{{ period.period_end_year }}</strong>
-          <span>{{ $t('scholarDetail.paperCountLabel', { count: period.paper_count }) }}</span>
+          <span v-if="period.paper_count">{{ $t('scholarDetail.paperCountLabel', { count: period.paper_count }) }}</span>
+          <span v-else>{{ $t('scholarDetail.noVisiblePapers') }}</span>
         </div>
         <p>{{ period.focus_summary }}</p>
         <div v-if="period.focus_tags.length" class="timeline-preview-tags">
           <span v-for="tag in period.focus_tags" :key="tag">{{ tag }}</span>
         </div>
-        <button
-          v-if="period.source_papers.length"
-          type="button"
-          class="timeline-preview-toggle"
-          @click="togglePeriod(period.period_start_year)"
-        >
-          {{
-            isExpanded(period.period_start_year)
-              ? $t('scholarDetail.collapsePapers')
-              : $t('scholarDetail.expandPapers')
-          }}
-        </button>
-        <ul v-if="isExpanded(period.period_start_year)" class="timeline-preview-papers">
-          <li v-for="paper in period.source_papers" :key="paper.doi || paper.title">
-            <span>{{ paper.year }}</span>
-            {{ paper.title }}
-          </li>
-        </ul>
+        <TimelinePapers preview :period="period.period_start_year + ':' + period.period_end_year" :sources="period.source_papers" />
       </section>
     </div>
 
@@ -87,7 +71,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+import TimelinePapers from './TimelinePapers.vue'
 import { useI18n } from 'vue-i18n'
 import type { TimelineGeneration } from '@/api/scholars'
 
@@ -101,7 +86,6 @@ const props = withDefaults(defineProps<{
 })
 
 const { t, locale } = useI18n()
-const expandedPeriods = ref<number[]>([])
 
 const title = computed(() => props.title || props.generation.scholarName)
 const eyebrow = computed(() => props.eyebrow || t('scholarTimeline.previewEyebrow'))
@@ -125,14 +109,6 @@ const generatedAt = computed(() => {
     timeStyle: 'short',
   }).format(new Date(value))
 })
-
-const isExpanded = (startYear: number): boolean => expandedPeriods.value.includes(startYear)
-
-const togglePeriod = (startYear: number): void => {
-  expandedPeriods.value = isExpanded(startYear)
-    ? expandedPeriods.value.filter((year) => year !== startYear)
-    : [...expandedPeriods.value, startYear]
-}
 </script>
 
 <style lang="sass" scoped>
@@ -266,30 +242,6 @@ const togglePeriod = (startYear: number): void => {
   background: #eef4ff
   color: var(--scholar-primary)
   font-size: 11px
-
-.timeline-preview-toggle
-  margin-top: 12px
-  padding: 0
-  border: 0
-  background: transparent
-  color: var(--scholar-primary)
-  font-size: 12px
-  cursor: pointer
-
-.timeline-preview-papers
-  display: flex
-  flex-direction: column
-  gap: 8px
-  margin: 10px 0 0
-  padding: 10px 0 0 18px
-  border-top: 1px dashed #cbd5e1
-  color: #475569
-  font-size: 12px
-  line-height: 1.55
-
-.timeline-preview-papers span
-  color: #94a3b8
-  margin-right: 5px
 
 .timeline-preview-issues
   margin-top: 16px

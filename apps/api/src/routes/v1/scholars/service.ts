@@ -1,3 +1,6 @@
+import { visibleTimelinePaper } from '../../../utils/timeline-papers'
+import { loadScholarResearchTimelines } from '../../../utils/scholarResearchPeriod'
+import { getConfiguredInstitution } from '../../../utils/institution-scope'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../../../prisma/generated/client'
 import { getAiRuntime } from '../../../ai/client'
@@ -103,35 +106,32 @@ const assertModeAllowsCreate = (
   return 'queued'
 }
 
-const loadGenerationPeriods = async (fastify: FastifyInstance, generationId: string) => {
-  const periods = await fastify.prisma.scholar_research_periods.findMany({
-    where: { generation_id: generationId },
-    orderBy: [{ period_start_year: 'asc' }, { period_end_year: 'asc' }, { id: 'asc' }],
-  })
-  const sourcePapers = await fastify.prisma.scholar_research_period_papers.findMany({
-    where: { period_id: { in: periods.map((period) => period.id) } },
-    orderBy: [{ period_id: 'asc' }, { display_order: 'asc' }, { id: 'asc' }],
-  })
-  const sourceByPeriod = new Map<bigint, typeof sourcePapers>()
-  for (const paper of sourcePapers) {
-    sourceByPeriod.set(paper.period_id, [...(sourceByPeriod.get(paper.period_id) ?? []), paper])
-  }
-  return periods.map((period) => ({
-    period_start_year: period.period_start_year,
-    period_end_year: period.period_end_year,
-    paper_count: period.paper_count,
-    papers_with_abstract: period.papers_with_abstract,
-    papers_without_abstract: period.papers_without_abstract,
-    focus_summary: period.focus_summary,
-    focus_tags: period.focus_tags,
-    source_papers: (sourceByPeriod.get(period.id) ?? []).map((paper) => ({
-      year: paper.year,
-      title: paper.title_snapshot,
-      doi: paper.doi_snapshot,
-      has_abstract: paper.has_abstract,
-      source_status: paper.source_status,
-    })),
-  }))
+const loadGenerationDetails = async (
+  fastify: FastifyInstance,
+  scholarId: string,
+  generationId: string,
+) => {
+  const { id: institutionId } = await getConfiguredInstitution(fastify)
+  const [timelines, issues] = await Promise.all([
+    loadScholarResearchTimelines(fastify.prisma, [scholarId], institutionId, generationId),
+    fastify.prisma.scholar_research_timeline_issues.findMany({
+      where: {
+        generation_id: generationId,
+        OR: [
+          {
+            paper: {
+              ...visibleTimelinePaper(institutionId),
+              scholar_links: { some: { scholarId } },
+            },
+          },
+          // Explicit import diagnostics, not dangling references to a deleted paper.
+          { paper_id: null, issue_type: 'paper_not_matched' },
+        ],
+      },
+      orderBy: { id: 'asc' },
+    }),
+  ])
+  return { periods: timelines.get(scholarId) ?? [], issues }
 }
 
 const formatGeneration = async (
@@ -153,15 +153,9 @@ const formatGeneration = async (
   if (!scholar) {
     throw fastify.httpErrors.notFound('Scholar not found')
   }
-  const [periods, issues] = includeDetails
-    ? await Promise.all([
-        loadGenerationPeriods(fastify, generationId),
-        fastify.prisma.scholar_research_timeline_issues.findMany({
-          where: { generation_id: generationId },
-          orderBy: { id: 'asc' },
-        }),
-      ])
-    : [[], []]
+  const { periods, issues } = includeDetails
+    ? await loadGenerationDetails(fastify, generation.scholar_id, generationId)
+    : { periods: [], issues: [] }
 
   return {
     id: generation.id,
@@ -273,10 +267,7 @@ export const createTimelineGeneration = async (
     where: { user_id_idempotency_key: { user_id: userId, idempotency_key: idempotencyKey } },
   })
   if (existingRequest) {
-    return {
-      code: 0 as const,
-      data: await formatGeneration(fastify, existingRequest.generation_id),
-    }
+    return getTimelineGeneration(fastify, scholarId, existingRequest.generation_id, userId)
   }
 
   const access = await getTimelineAccess(fastify, userId, scholarId)

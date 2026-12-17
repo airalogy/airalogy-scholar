@@ -276,7 +276,7 @@ export const importScholars = async (
     resolveKey: (item) => item.external_id.trim(),
     process: async (item, importItemId) => {
       if (!appliesDirectly) {
-        await validateScholarImportItem(fastify, item)
+        await validateScholarImportItem(fastify, institution.id, item)
         return {
           targetId: null,
           action: 'pending' as const,

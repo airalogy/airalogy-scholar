@@ -48,14 +48,14 @@ JCR 学科与 JIF/JCI 分区必须明确对应，中科院大类和小类分别�
 
 学者 CSV 需保留下载模板的完整表头。每行必填 `external_id`（机构的规范学号/工号）与 `name`，该编号不是 Scholar UUID、邮箱或姓名。
 
-`college`、`research_directions`、`education`、`achievements`、`research_timeline`、`subject_codes`、`paper_dois` 等字段填写 JSON 数组。例如研究方向使用对象而非纯字符串：
+`college`、`research_directions`、`education`、`achievements`、`research_timeline`、`subject_codes`、`paper_ids`、`paper_dois` 等字段填写 JSON 数组。例如研究方向使用对象而非纯字符串：
 
 ```csv
 external_id,name,research_directions,paper_dois
 HR-00042,示例学者,"[{""name"":""合成生物学""}]","[""10.1000/example.1""]"
 ```
 
-此片段仅说明单元格语法，不是完整上传模板。上传时需保留完整表头。使用 `paper_dois` 前请先导入相应论文。
+此片段仅说明单元格语法，不是完整上传模板。上传时需保留完整表头。先导入论文，再选填 `paper_ids`（站内论文 UUID）或 `paper_dois`，另一列留空。填写列表会替换原关联；填 `[]` 清空，两列留空则保留原关联。
 
 ## 审核、重试与历史
 

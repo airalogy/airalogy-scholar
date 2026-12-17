@@ -253,6 +253,7 @@ const SCHOLAR_HEADERS = [
   'subjects',
   'subject_codes',
   'paper_dois',
+  'paper_ids',
 ]
 const PAPER_TEMPLATE = [
   'Example Paper Title',
@@ -290,6 +291,7 @@ const SCHOLAR_TEMPLATE = [
   '',
   '["computer-science"]',
   '["10.48550/example.paper"]',
+  '',
 ]
 
 const createState = (): ImportPanelState => ({
@@ -442,6 +444,7 @@ const toScholar = ({ rowNumber, record }: ParsedCsvRecord): ScholarImportItem =>
     letter_index: optionalString(record.letter_index),
     subjects: parseJsonArray<string>(rowNumber, 'subjects', record.subjects),
     subject_codes: parseJsonArray<string>(rowNumber, 'subject_codes', record.subject_codes),
+    paper_ids: parseJsonArray<string>(rowNumber, 'paper_ids', record.paper_ids ?? ''),
     paper_dois: parseJsonArray<string>(rowNumber, 'paper_dois', record.paper_dois),
   }
 }
@@ -491,7 +494,10 @@ const handleFileChange = async (
     const rows = parseStrictCsvRecords(
       await file.text(),
       kind === 'papers' ? PAPER_HEADERS : SCHOLAR_HEADERS,
-      kind === 'scholars' ? [SCHOLAR_HEADERS.filter(field => !['affiliations', 'affiliations_only'].includes(field))] : [],
+      kind === 'scholars' ? [
+        SCHOLAR_HEADERS.filter(field => field !== 'paper_ids'),
+        SCHOLAR_HEADERS.filter(field => !['affiliations', 'affiliations_only', 'paper_ids'].includes(field)),
+      ] : [],
     )
     if (rows.length === 0) {
       throw new Error(t('adminInstitutionContent.csvNoRows'))

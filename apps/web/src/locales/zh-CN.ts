@@ -1764,6 +1764,7 @@ const zhCN = {
     timelineDisclaimer: '年谱由 AI 整理，可能有误。请以原始文献为准。',
     periodLabel: '{start}–{end}',
     paperCountLabel: '{count} 篇论文',
+    noVisiblePapers: '暂无可查看的关联论文',
     expandPapers: '展开相关论文',
     collapsePapers: '收起相关论文',
   },

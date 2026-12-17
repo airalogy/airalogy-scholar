@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../prisma/generated/client'
+import { visibleTimelines } from './timeline-papers'
+import { invalidLink, paperUuid, resolveTimelineReferences } from './scholar-paper-links'
 import { normalizeDoi } from './doi'
 
 export interface ScholarResearchSourcePaper {
+  paper_id: string | null
   year: number
   title: string
   doi: string | null
@@ -24,6 +27,8 @@ export interface ScholarResearchPeriod {
 export type TimelineSourceType = 'ai' | 'institution_import' | 'migration' | 'manual'
 
 export interface ReplaceTimelineOptions {
+  institutionId: string
+  linkedPaperIds?: string[]
   sourceType?: TimelineSourceType
   actorId?: string | null
   model?: string
@@ -33,6 +38,7 @@ export interface ReplaceTimelineOptions {
 type ResearchPeriodClient = Pick<
   Prisma.TransactionClient,
   | 'papers'
+  | 'scholar_papers'
   | 'scholar_research_period_papers'
   | 'scholar_research_periods'
   | 'scholar_research_timeline_generations'
@@ -62,11 +68,15 @@ const normalizeSourcePapers = (value: unknown): ScholarResearchSourcePaper[] => 
       }
 
       return {
+        paper_id: item.paper_id == null ? null : paperUuid(item.paper_id),
         year,
         title,
         doi,
         has_abstract: item.has_abstract === true,
-        source_status: typeof item.source_status === 'string' ? item.source_status : '',
+        source_status:
+          typeof item.source_status === 'string' && item.source_status
+            ? item.source_status
+            : 'manual',
       }
     })
     .filter((item): item is ScholarResearchSourcePaper => item !== null)
@@ -141,19 +151,19 @@ export const assertValidScholarResearchTimeline = (
   timeline: ScholarResearchPeriod[] = normalizeScholarResearchTimeline(value),
 ): void => {
   if (!Array.isArray(value) || timeline.length !== value.length) {
-    throw new Error('research_timeline contains an invalid period')
+    throw invalidLink('research_timeline contains an invalid period')
   }
 
   let previousEndYear: number | null = null
   for (const period of timeline) {
     if (period.period_start_year > period.period_end_year) {
-      throw new Error('research_timeline period_start_year must not exceed period_end_year')
+      throw invalidLink('research_timeline period_start_year must not exceed period_end_year')
     }
     if (previousEndYear !== null && period.period_start_year <= previousEndYear) {
-      throw new Error('research_timeline periods must not overlap')
+      throw invalidLink('research_timeline periods must not overlap')
     }
     if (period.paper_count !== period.source_papers.length) {
-      throw new Error('research_timeline paper_count must match source_papers length')
+      throw invalidLink('research_timeline paper_count must match source_papers length')
     }
 
     const papersWithAbstract = period.source_papers.filter((paper) => paper.has_abstract).length
@@ -162,14 +172,14 @@ export const assertValidScholarResearchTimeline = (
       period.papers_with_abstract !== papersWithAbstract ||
       period.papers_without_abstract !== papersWithoutAbstract
     ) {
-      throw new Error('research_timeline abstract counts must match source_papers')
+      throw invalidLink('research_timeline abstract counts must match source_papers')
     }
     if (
       period.source_papers.some(
         (paper) => paper.year < period.period_start_year || paper.year > period.period_end_year,
       )
     ) {
-      throw new Error('research_timeline paper years must fall inside their period')
+      throw invalidLink('research_timeline paper years must fall inside their period')
     }
 
     previousEndYear = period.period_end_year
@@ -183,6 +193,18 @@ const timelineFingerprint = (timeline: ScholarResearchPeriod[]): string => {
 export const loadScholarResearchTimelines = async (
   client: ResearchPeriodClient,
   scholarIds: string[],
+  institutionId: string,
+  generationId?: string,
+): Promise<Map<string, ScholarResearchPeriod[]>> => {
+  const snapshots = await loadScholarTimelineSnapshots(client, scholarIds, generationId)
+  return visibleTimelines(client, institutionId, snapshots)
+}
+
+// Only for internal comparisons and building the visibility-filtered response.
+export const loadScholarTimelineSnapshots = async (
+  client: ResearchPeriodClient,
+  scholarIds: string[],
+  generationId?: string,
 ): Promise<Map<string, ScholarResearchPeriod[]>> => {
   if (scholarIds.length === 0) {
     return new Map()
@@ -191,7 +213,7 @@ export const loadScholarResearchTimelines = async (
   const generations = await client.scholar_research_timeline_generations.findMany({
     where: {
       scholar_id: { in: scholarIds },
-      status: 'published',
+      ...(generationId ? { id: generationId } : { status: 'published' }),
     },
     select: { id: true, scholar_id: true },
   })
@@ -219,16 +241,16 @@ export const loadScholarResearchTimelines = async (
 
   for (const row of sourceRows) {
     const sourcePaper: ScholarResearchSourcePaper = {
+      paper_id: row.paper_id,
       year: row.year,
       title: row.title_snapshot,
       doi: row.doi_snapshot,
       has_abstract: row.has_abstract,
       source_status: row.source_status,
     }
-    sourcePapersByPeriodId.set(row.period_id, [
-      ...(sourcePapersByPeriodId.get(row.period_id) ?? []),
-      sourcePaper,
-    ])
+    const list = sourcePapersByPeriodId.get(row.period_id) ?? []
+    list.push(sourcePaper)
+    sourcePapersByPeriodId.set(row.period_id, list)
   }
 
   const researchTimelines = new Map<string, ScholarResearchPeriod[]>()
@@ -254,27 +276,26 @@ export const loadScholarResearchTimelines = async (
   return researchTimelines
 }
 
+export const prepareScholarTimeline = async (
+  client: ResearchPeriodClient,
+  scholarId: string | null,
+  value: unknown,
+  options: ReplaceTimelineOptions,
+): Promise<ScholarResearchPeriod[]> => {
+  const resolved = await resolveTimelineReferences(client, { ...options, scholarId }, value)
+  const timeline = normalizeScholarResearchTimeline(resolved)
+  assertValidScholarResearchTimeline(resolved, timeline)
+  return timeline
+}
+
 export const replaceScholarResearchTimeline = async (
   client: ResearchPeriodClient,
   scholarId: string,
   value: unknown,
-  options: ReplaceTimelineOptions = {},
+  options: ReplaceTimelineOptions,
 ): Promise<ScholarResearchPeriod[]> => {
-  const researchTimeline = normalizeScholarResearchTimeline(value)
-  assertValidScholarResearchTimeline(value, researchTimeline)
+  const researchTimeline = await prepareScholarTimeline(client, scholarId, value, options)
   const now = new Date()
-  const sourceDois = [
-    ...new Set(
-      researchTimeline.flatMap((period) => {
-        return period.source_papers.flatMap((paper) => (paper.doi ? [normalizeDoi(paper.doi)] : []))
-      }),
-    ),
-  ]
-  const papers = await client.papers.findMany({
-    where: { normalized_doi: { in: sourceDois } },
-    select: { id: true, normalized_doi: true },
-  })
-  const paperIdByDoi = new Map(papers.map((paper) => [paper.normalized_doi, paper.id]))
   const sourcePaperCount = researchTimeline.reduce((total, period) => {
     return total + period.source_papers.length
   }, 0)
@@ -282,7 +303,7 @@ export const replaceScholarResearchTimeline = async (
     return (
       total +
       period.source_papers.filter((paper) => {
-        return paper.doi !== null && paperIdByDoi.has(normalizeDoi(paper.doi))
+        return paper.paper_id !== null
       }).length
     )
   }, 0)
@@ -337,7 +358,7 @@ export const replaceScholarResearchTimeline = async (
       await client.scholar_research_period_papers.createMany({
         data: period.source_papers.map((paper, index) => ({
           period_id: createdPeriod.id,
-          paper_id: paper.doi ? (paperIdByDoi.get(normalizeDoi(paper.doi)) ?? null) : null,
+          paper_id: paper.paper_id,
           year: paper.year,
           title_snapshot: paper.title,
           doi_snapshot: paper.doi ? normalizeDoi(paper.doi) : null,
@@ -347,7 +368,7 @@ export const replaceScholarResearchTimeline = async (
         })),
       })
       const unmatchedPapers = period.source_papers.filter((paper) => {
-        return !paper.doi || !paperIdByDoi.has(normalizeDoi(paper.doi))
+        return paper.paper_id === null
       })
       if (unmatchedPapers.length > 0) {
         await client.scholar_research_timeline_issues.createMany({
@@ -359,7 +380,7 @@ export const replaceScholarResearchTimeline = async (
             existing_year: paper.year,
             candidate_year: null,
             metadata_source: null,
-            message: `Timeline paper snapshot could not be matched by DOI: ${paper.title}`,
+            message: `No approved scholar paper matched this timeline reference: ${paper.title}`,
           })),
         })
       }

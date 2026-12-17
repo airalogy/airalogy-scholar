@@ -4,6 +4,18 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-17
+
+### Added
+
+- Scholar timelines now link to paper details and show the year, venue and publication information. Returning restores the expanded periods and reading position.
+- Scholar profile imports accept ordered `paper_ids` as an alternative to `paper_dois`. Timeline references can use `paper_id` without a DOI, title or duplicate counts.
+
+### Changed
+
+- Timelines, generation previews and scholar recommendations use current institutional paper links and approved records. Removing a link or archiving a paper removes it from the visible list without rewriting the historical summary.
+- A database migration adds a nullable paper UUID to the scholar recommendation index. Unambiguous older DOI references are linked; unresolved rows are retained but excluded from retrieval. New index writers must supply `paper_id`.
+
 ## [7.0.2] - 2026-12-17
 
 ### Fixed

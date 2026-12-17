@@ -157,7 +157,11 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
   }'
 ```
 
-Every DOI in `paper_dois` must already exist in the database, so import papers first during initial synchronization. Scholar profile changes in an Airalogy Managed tenant become effective only after managed review; self-hosted changes apply directly.
+Import papers first. Use `paper_ids` for ordered Scholar paper UUIDs in this institution, or `paper_dois` for DOI matching, never both on one row. Either list replaces the scholar’s links. An empty list clears them; omitting both leaves them intact.
+
+For each timeline period, prefer `source_papers` entries like `[{"paper_id":"paper UUID"}]`. Papers must be approved at this institution and linked to this scholar, including links provided in the same row. Titles, publication years and counts are derived; explicit counts must agree. Legacy snapshots with title, year and DOI are matched by DOI only at ingestion, never by title. Unmatched snapshots do not produce public links. Archiving or unlinking a paper removes it from the visible list without rewriting the summary.
+
+Scholar profile changes in an Airalogy Managed tenant become effective only after managed review; self-hosted changes apply directly.
 
 **Display affiliations** (requires a server supporting `affiliations`). Send one item per unit with `role` set to `unspecified`, `primary` (at most one) or `joint`. Do not infer a primary role from order or add annotations to unit names. Names are combined with the base `college` list and scholars are counted once per filter. Display labels never grant appointments, account access, permissions or authorship.
 

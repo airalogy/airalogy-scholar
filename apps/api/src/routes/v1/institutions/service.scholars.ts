@@ -2,14 +2,13 @@ import type { FastifyInstance } from 'fastify'
 import { lockMutationScope } from '../../../utils/advisory-lock'
 import type { Prisma } from '../../../../prisma/generated/client'
 import type { ScholarImportItem } from './schema'
-import { normalizeDoi } from '../../../utils/doi'
+import { resolveScholarPaperIds } from '../../../utils/scholar-paper-links'
 import { indexedName, namePinyin } from '../../../utils/scholar-pinyin'
 import type { ImportAction } from './service.shared'
 import { normalizeAffiliations, saveAffiliations } from '../../../utils/scholar-affiliations'
 import {
-  assertValidScholarResearchTimeline,
-  loadScholarResearchTimelines,
-  normalizeScholarResearchTimeline,
+  prepareScholarTimeline,
+  loadScholarTimelineSnapshots,
   replaceScholarResearchTimeline,
 } from '../../../utils/scholarResearchPeriod'
 import {
@@ -38,44 +37,6 @@ const normalizeJsonValue = (value: unknown): Prisma.InputJsonValue => {
   return value as Prisma.InputJsonValue
 }
 
-const resolveScholarPaperIds = async (
-  tx: Prisma.TransactionClient,
-  paperDois: string[],
-): Promise<string[]> => {
-  const normalizedDois = paperDois.map(normalizeDoi)
-  if (normalizedDois.some((doi) => !doi)) {
-    throw new Error('paper_dois must not contain empty DOI values')
-  }
-  if (new Set(normalizedDois).size !== normalizedDois.length) {
-    throw new Error('paper_dois must not contain duplicated DOI values')
-  }
-  if (normalizedDois.length === 0) {
-    return []
-  }
-
-  const papers = await tx.papers.findMany({
-    where: {
-      normalized_doi: { in: normalizedDois },
-    },
-    select: {
-      id: true,
-      normalized_doi: true,
-    },
-  })
-  const idsByDoi = new Map<string, string>()
-  for (const paper of papers) {
-    if (paper.normalized_doi) idsByDoi.set(paper.normalized_doi, paper.id)
-  }
-
-  for (const doi of normalizedDois) {
-    if (!idsByDoi.has(doi)) {
-      throw new Error(`paper_dois references missing DOI "${doi}"`)
-    }
-  }
-
-  return normalizedDois.map((doi) => idsByDoi.get(doi) as string)
-}
-
 const checkAffiliationInput = (item: ScholarImportItem): void => {
   if (item.affiliations) normalizeAffiliations(item.affiliations)
   if (!item.affiliations_only) return
@@ -90,17 +51,22 @@ const checkAffiliationInput = (item: ScholarImportItem): void => {
 
 export const validateScholarImportItem = async (
   fastify: FastifyInstance,
+  institutionId: string,
   item: ScholarImportItem,
 ): Promise<void> => {
   checkAffiliationInput(item)
-  if (item.research_timeline !== undefined) {
-    assertValidScholarResearchTimeline(item.research_timeline)
-  }
-  if (item.paper_dois === undefined) {
-    return
-  }
+  if (!item.research_timeline && !item.paper_ids && !item.paper_dois) return
   await fastify.prisma.$transaction(async (tx) => {
-    await resolveScholarPaperIds(tx, item.paper_dois ?? [])
+    const linkedPaperIds = await resolveScholarPaperIds(tx, institutionId, item)
+    if (item.research_timeline) {
+      const person = await resolveInstitutionPerson(tx, institutionId, {
+        institutionInternalId: item.external_id.trim(),
+      })
+      await prepareScholarTimeline(tx, person?.scholarId ?? null, item.research_timeline, {
+        institutionId,
+        linkedPaperIds,
+      })
+    }
   })
 }
 
@@ -128,9 +94,6 @@ export const applyScholarImportItem = async (
   const externalId = item.external_id.trim()
   if (!externalId) {
     throw new Error('external_id must not be empty')
-  }
-  if (item.research_timeline !== undefined) {
-    assertValidScholarResearchTimeline(item.research_timeline)
   }
 
   return fastify.prisma.$transaction(async (tx) => {
@@ -167,8 +130,13 @@ export const applyScholarImportItem = async (
         })
       return result
     }
-    const linkedPaperIds =
-      item.paper_dois === undefined ? undefined : await resolveScholarPaperIds(tx, item.paper_dois)
+    const linkedPaperIds = await resolveScholarPaperIds(tx, institutionId, item)
+    const options = {
+      institutionId,
+      linkedPaperIds,
+      actorId,
+      sourceType: 'institution_import' as const,
+    }
     const college = normalizeStringArray(item.college)
     const hasSubjectInput = item.subject_codes !== undefined
     const resolvedSubjects = hasSubjectInput
@@ -221,10 +189,7 @@ export const applyScholarImportItem = async (
       }
 
       if (item.research_timeline !== undefined) {
-        await replaceScholarResearchTimeline(tx, scholar.id, item.research_timeline, {
-          sourceType: 'institution_import',
-          actorId,
-        })
+        await replaceScholarResearchTimeline(tx, scholar.id, item.research_timeline, options)
       }
 
       if (governed && person) {
@@ -394,15 +359,17 @@ export const applyScholarImportItem = async (
     let researchTimelineChanged = false
     if (item.research_timeline !== undefined) {
       const currentResearchTimeline =
-        (await loadScholarResearchTimelines(tx, [scholar.id])).get(scholar.id) ?? []
-      const nextResearchTimeline = normalizeScholarResearchTimeline(item.research_timeline)
+        (await loadScholarTimelineSnapshots(tx, [scholar.id])).get(scholar.id) ?? []
+      const nextResearchTimeline = await prepareScholarTimeline(
+        tx,
+        scholar.id,
+        item.research_timeline,
+        options,
+      )
       researchTimelineChanged =
         JSON.stringify(currentResearchTimeline) !== JSON.stringify(nextResearchTimeline)
       if (researchTimelineChanged) {
-        await replaceScholarResearchTimeline(tx, scholar.id, nextResearchTimeline, {
-          sourceType: 'institution_import',
-          actorId,
-        })
+        await replaceScholarResearchTimeline(tx, scholar.id, item.research_timeline, options)
       }
     }
 

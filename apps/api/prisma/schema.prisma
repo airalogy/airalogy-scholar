@@ -259,6 +259,7 @@ model papers {
   research_timeline_period_papers scholar_research_period_papers[]
   research_timeline_issues        scholar_research_timeline_issues[]
   embeddings                      embeddings[]
+  scholar_embeddings              scholar_embeddings[]
   author_links                    paper_authors[]
   scholar_links                   scholar_papers[]
   bookmarks                       user_bookmarks[]
@@ -2145,7 +2146,9 @@ model forum_likes {
 
 model scholar_embeddings {
   id            BigInt                 @id @default(autoincrement())
-  doi           String                 @db.VarChar(200)
+  paper_id      String?                @db.Uuid
+  paper         papers?                @relation(fields: [paper_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  doi           String?                @db.VarChar(200)
   scholar_ids   String[]               @default([]) @db.Uuid
   scholar_names String[]               @default([]) @db.VarChar
   title         String?
@@ -2153,6 +2156,7 @@ model scholar_embeddings {
   embedding     Unsupported("vector")?
   createdAt     DateTime               @default(now()) @db.Timestamp(6)
 
+  @@index([paper_id])
   @@index([doi], map: "scholar_embeddings_doi_idx")
   @@index([embedding], map: "scholar_embeddings_vector_idx")
 }

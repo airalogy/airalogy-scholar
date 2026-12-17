@@ -1,3 +1,4 @@
+import { ScholarResearchPeriodInputSchema } from '../../scholars/schema'
 import { Type, type Static } from 'typebox'
 import { inputAffiliation } from '../../../utils/scholar-affiliations'
 
@@ -105,27 +106,6 @@ export const AchievementGroupInputSchema = Type.Object({
   years: Type.Array(AchievementYearInputSchema),
 })
 
-export const ScholarResearchPeriodInputSchema = Type.Object({
-  period_start_year: Type.Integer(),
-  period_end_year: Type.Integer(),
-  paper_count: Type.Integer({ minimum: 0 }),
-  papers_with_abstract: Type.Integer({ minimum: 0 }),
-  papers_without_abstract: Type.Integer({ minimum: 0 }),
-  focus_summary: Type.String({ minLength: 1 }),
-  focus_tags: Type.Optional(Type.Array(Type.String())),
-  source_papers: Type.Optional(
-    Type.Array(
-      Type.Object({
-        year: Type.Integer(),
-        title: Type.String({ minLength: 1 }),
-        doi: Type.Union([Type.String(), Type.Null()]),
-        has_abstract: Type.Boolean(),
-        source_status: Type.String(),
-      }),
-    ),
-  ),
-})
-
 export const ScholarImportItemSchema = Type.Object({
   external_id: Type.String({ minLength: 1, maxLength: 100 }),
   name: Type.String({ minLength: 1, maxLength: 100 }),
@@ -146,6 +126,7 @@ export const ScholarImportItemSchema = Type.Object({
   research_timeline: Type.Optional(Type.Array(ScholarResearchPeriodInputSchema)),
   letter_index: Type.Optional(Type.String({ minLength: 1, maxLength: 1 })),
   subject_codes: Type.Optional(Type.Array(Type.String({ maxLength: 100 }), { maxItems: 100 })),
+  paper_ids: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 1000 })),
   paper_dois: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
       maxItems: 1000,

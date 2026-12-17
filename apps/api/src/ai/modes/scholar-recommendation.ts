@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
+import { getConfiguredInstitution } from '../../utils/institution-scope'
 import { getAiRuntime } from '../client'
 import { embedTexts } from '../embeddings'
 import {
@@ -9,6 +10,7 @@ import {
 import type { AiMessage, AiModeHandler } from '../types'
 
 export interface ScholarSearchResult {
+  paperId: string
   doi: string | null
   scholarIds: string[]
   scholarNames: string[]
@@ -94,20 +96,37 @@ export const searchScholarEmbeddingsByVector = async (
   queryEmbedding: number[],
   limit = 5,
 ): Promise<ScholarSearchResult[]> => {
+  const institution = await getConfiguredInstitution(fastify)
   const vector = `[${queryEmbedding.join(',')}]`
   return fastify.prisma.$queryRawUnsafe<ScholarSearchResult[]>(
-    `SELECT doi,
-            scholar_ids AS "scholarIds",
-            scholar_names AS "scholarNames",
-            title,
-            abstract,
-            1 - (embedding <=> $1::vector) AS score
-     FROM scholar_embeddings
-     WHERE embedding IS NOT NULL
-     ORDER BY embedding <=> $1::vector
+    `WITH candidates AS (
+       SELECT paper_id, min(embedding <=> $1::vector) AS distance
+       FROM scholar_embeddings
+       WHERE embedding IS NOT NULL AND paper_id IS NOT NULL
+       GROUP BY paper_id
+     ), listed AS (
+       SELECT DISTINCT "scholarId" FROM roster_display
+       WHERE "institutionId" = $3::uuid AND listed AND "scholarId" IS NOT NULL
+     )
+     SELECT p.id AS "paperId", p.doi, p.title, p.abstract,
+            array_agg(s.id ORDER BY s.id) AS "scholarIds",
+            array_agg(s.name ORDER BY s.id) AS "scholarNames",
+            1 - c.distance AS score
+     FROM candidates c
+     JOIN papers p ON p.id = c.paper_id
+     JOIN scholar_papers sp ON sp."paperId" = p.id
+     JOIN listed l ON l."scholarId" = sp."scholarId"
+     JOIN scholars s ON s.id = l."scholarId"
+     WHERE EXISTS (
+       SELECT FROM paper_claims pc JOIN content_review_cases rc ON rc.id = pc."reviewCaseId"
+       WHERE pc."paperId" = p.id AND pc."institutionId" = $3::uuid AND rc.status = 'approved'
+     )
+     GROUP BY p.id, c.distance
+     ORDER BY c.distance, p.id
      LIMIT $2`,
     vector,
     limit,
+    institution.id,
   )
 }
 

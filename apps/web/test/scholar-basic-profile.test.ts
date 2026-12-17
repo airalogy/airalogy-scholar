@@ -145,6 +145,36 @@ describe('scholar basic information inspection workflow', () => {
     expect(document.querySelector('.record-heading a')).toBeNull()
   })
 
+  it('opens related papers by ID, never by title, and restores reading position on return', async () => {
+    const source = { title: 'Same title', year: 2022, doi: null, has_abstract: false, source_status: 'ok' }
+    vi.mocked(getScholar).mockResolvedValue({
+      ...details, research_timeline: [{
+        period_start_year: 2020, period_end_year: 2024, focus_summary: 'Original summary', focus_tags: [],
+        paper_count: 2, papers_with_abstract: 0, papers_without_abstract: 2,
+        source_papers: [
+          { ...source, paper_id: unitId, journal_name: 'Example Journal', volume: '21', issue: '4' },
+          { ...source, paper_id: null },
+        ],
+      }],
+    })
+    await mount('/scholars/' + id + '?tab=timeline')
+    await vi.waitFor(() => expect(el('#profile-timeline summary')).toBeTruthy())
+    el('#profile-timeline summary').click()
+    const main = el('.scholar-detail-page').parentElement!
+    main.classList.add('app-main')
+    main.scrollTop = 196
+    expect(document.querySelectorAll('a.source-row')).toHaveLength(1)
+    expect(el('a.source-row').textContent).toContain('Example Journal')
+    expect(el('a.source-row').getAttribute('href')).toBe('/papers/' + unitId)
+    el('a.source-row').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/papers/' + unitId))
+    main.scrollTop = 0
+    router.back()
+    await vi.waitFor(() => expect(el<HTMLDetailsElement>('#profile-timeline details').open).toBe(true))
+    expect(main.scrollTop).toBe(196)
+    expect(document.activeElement).toBe(el('a.source-row'))
+  })
+
   it('pages through every linked publication in the profile and returns from a paper at the same page', async () => {
     vi.mocked(getScholar).mockResolvedValue({ ...details, bio: 'Biography' })
     const works = Array.from({ length: 21 }, (_, i) => ({

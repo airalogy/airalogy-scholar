@@ -28,7 +28,37 @@ export const AchievementGroupSchema = Type.Object({
   years: Type.Array(AchievementYearSchema),
 })
 
+const TimelineReferenceInput = Type.Object({
+  paper_id: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+  year: Type.Optional(Type.Integer()),
+  title: Type.Optional(Type.String()),
+  doi: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  has_abstract: Type.Optional(Type.Boolean()),
+  source_status: Type.Optional(Type.String({ maxLength: 32 })),
+})
+
+export const ScholarResearchPeriodInputSchema = Type.Object({
+  period_start_year: Type.Integer(),
+  period_end_year: Type.Integer(),
+  paper_count: Type.Optional(Type.Integer({ minimum: 0 })),
+  papers_with_abstract: Type.Optional(Type.Integer({ minimum: 0 })),
+  papers_without_abstract: Type.Optional(Type.Integer({ minimum: 0 })),
+  focus_summary: Type.String({ minLength: 1 }),
+  focus_tags: Type.Optional(Type.Array(Type.String())),
+  source_papers: Type.Optional(Type.Array(TimelineReferenceInput)),
+})
+
+const optionalText = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 export const ScholarResearchSourcePaperSchema = Type.Object({
+  paper_id: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+  paper_type: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+  journal_name: optionalText,
+  conference_name: optionalText,
+  preprint_platform: optionalText,
+  volume: optionalText,
+  issue: optionalText,
+  pages: optionalText,
+  article_number: optionalText,
   year: Type.Integer(),
   title: Type.String(),
   doi: Type.Union([Type.String(), Type.Null()]),
@@ -108,7 +138,7 @@ export const CreateScholarBodySchema = Type.Object({
   research_directions: Type.Optional(Type.Array(ResearchDirectionSchema)),
   education: Type.Optional(Type.Array(EducationSchema)),
   achievements: Type.Optional(Type.Array(AchievementGroupSchema)),
-  research_timeline: Type.Optional(Type.Array(ScholarResearchPeriodSchema)),
+  research_timeline: Type.Optional(Type.Array(ScholarResearchPeriodInputSchema)),
   letter_index: Type.Optional(Type.String({ maxLength: 1 })),
   subject_codes: Type.Optional(Type.Array(Type.String({ maxLength: 100 }), { maxItems: 100 })),
 })

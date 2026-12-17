@@ -1,10 +1,10 @@
 import type { PaperAuthor, PaperResponse } from '@/api/papers'
 
-export const publicationVenue = (paper: PaperResponse): string =>
+export const publicationVenue = (paper: Partial<Pick<PaperResponse, 'paper_type' | 'conference_name' | 'preprint_platform' | 'journal_name'>>): string =>
   (paper.paper_type === 1 ? paper.conference_name : paper.paper_type === 6
     ? paper.preprint_platform : paper.journal_name)?.trim() || ''
 
-export const publicationLocator = (p: PaperResponse): string => [
+export const publicationLocator = (p: Partial<Pick<PaperResponse, 'volume' | 'issue' | 'pages' | 'article_number'>>): string => [
   [p.volume, p.issue ? '(' + p.issue + ')' : ''].filter(Boolean).join(''),
   p.pages || p.article_number
 ].filter(Boolean).join(': ')

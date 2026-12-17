@@ -1764,6 +1764,7 @@ const enUS = {
     timelineDisclaimer: 'This AI-generated timeline may contain errors. Check the original publications for accuracy.',
     periodLabel: '{start}–{end}',
     paperCountLabel: '{count} papers',
+    noVisiblePapers: 'No related papers available to view',
     expandPapers: 'Show related papers',
     collapsePapers: 'Hide related papers',
   },

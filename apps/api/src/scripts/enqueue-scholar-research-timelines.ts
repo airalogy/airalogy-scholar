@@ -1,3 +1,4 @@
+import { loadTimelineInputs, timelineInstitution } from '../utils/timeline-papers'
 import process from 'node:process'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../../prisma/generated/client'
@@ -6,7 +7,6 @@ import {
   TIMELINE_POLICY,
   TIMELINE_PROMPT_VERSION,
   TIMELINE_WINDOW_SIZE_YEARS,
-  type TimelinePaperInput,
 } from '../ai/research-timeline/types'
 
 const APPLY_FLAG = '--apply'
@@ -49,39 +49,6 @@ const parseOptions = (): CliOptions => {
   return options
 }
 
-const loadPaperInputs = async (
-  prisma: PrismaClient,
-  scholarId: string,
-): Promise<TimelinePaperInput[]> => {
-  const links = await prisma.scholar_papers.findMany({
-    where: { scholarId },
-    orderBy: [{ display_order: 'asc' }, { id: 'asc' }],
-    select: { paperId: true },
-  })
-  const papers = await prisma.papers.findMany({
-    where: { id: { in: links.map((link) => link.paperId) } },
-  })
-  const paperById = new Map(papers.map((paper) => [paper.id, paper]))
-  return links.flatMap((link) => {
-    const paper = paperById.get(link.paperId)
-    return paper
-      ? [
-          {
-            id: paper.id,
-            doi: paper.doi,
-            normalizedDoi: paper.normalized_doi,
-            title: paper.title,
-            abstract: paper.abstract,
-            year: paper.publish_year,
-            publicationDate: paper.publish_date,
-            updatedAt: paper.updatedAt,
-            sourceStatus: 'database_year',
-          },
-        ]
-      : []
-  })
-}
-
 const main = async (): Promise<void> => {
   if (process.argv.includes(HELP_FLAG)) {
     console.log(
@@ -104,6 +71,7 @@ const main = async (): Promise<void> => {
   const options = parseOptions()
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
   try {
+    const institutionId = await timelineInstitution(prisma)
     const staleBefore =
       options.staleDays === null
         ? null
@@ -141,7 +109,10 @@ const main = async (): Promise<void> => {
       selectedScholarIds.add(scholarId)
     }
     const selected = await prisma.scholars.findMany({
-      where: { id: { in: [...selectedScholarIds] } },
+      where: {
+        id: { in: [...selectedScholarIds] },
+        institution_people: { some: { institutionId } },
+      },
       select: { id: true, name: true },
       orderBy: { id: 'asc' },
     })
@@ -161,7 +132,8 @@ const main = async (): Promise<void> => {
     let skippedCached = 0
 
     for (const scholar of selected) {
-      const papers = await loadPaperInputs(prisma, scholar.id)
+      const papers = await loadTimelineInputs(prisma, institutionId, scholar.id)
+      if (!papers.length) continue
       const fingerprint = buildResearchTimelineFingerprint(
         scholar.id,
         papers,

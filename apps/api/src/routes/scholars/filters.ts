@@ -20,7 +20,7 @@ export type ScholarFilterDimension = 'college' | 'subject' | 'letter'
 export const resolveScholarScopeInstitutionId = async (
   fastify: FastifyInstance,
   requestedSlug?: string,
-): Promise<string | null> => {
+): Promise<string> => {
   const effectiveSlug = fastify.deployment.institution.slug
   if (requestedSlug && requestedSlug !== effectiveSlug) {
     throw fastify.httpErrors.forbidden(
