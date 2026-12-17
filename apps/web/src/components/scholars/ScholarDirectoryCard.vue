@@ -26,7 +26,7 @@
     >
       <li v-for="(topic, index) in scholar.research" :key="`${index}-${topic}`">{{ topic }}</li>
     </ul>
-    <p v-else class="scholar-summary">{{ scholar.summary || t('scholars.noResearch') }}</p>
+    <p v-if="scholar.summary?.trim()" class="scholar-summary">{{ scholar.summary }}</p>
     <router-link
       :to="profilePath"
       class="profile-more"
@@ -67,7 +67,7 @@ const profilePath = computed(() => (props.scholar.personProfile ? '/scholars/peo
   background: var(--scholar-bg-white);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   transition:
     border-color 0.2s,
     box-shadow 0.2s;
@@ -127,7 +127,7 @@ h2 {
 .scholar-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 .research-tags {

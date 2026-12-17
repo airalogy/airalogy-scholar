@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.0.1] - 2026-12-17
+
+### Fixed
+
+- Scholar directory cards now show the first two lines of the profile biography even when research tags are present. Empty biographies and missing research interests no longer produce placeholder text.
+
 ## [7.0.0] - 2026-12-16
 
 ### Breaking Changes

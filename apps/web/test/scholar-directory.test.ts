@@ -317,6 +317,24 @@ describe('scholar directory feedback and request lifecycle', () => {
 })
 
 describe('scholar directory navigation and presentation', () => {
+  it('shows the maintained biography independently of research tags and omits blank summaries', async () => {
+    const scholar = fixture().items[0]!
+    const items = [
+      scholar,
+      { ...scholar, id: 'bio-only', research: [], summary: '研究光与物质的相互作用。' },
+      { ...scholar, id: 'tags-only', summary: '  \n  ' },
+    ]
+    vi.mocked(getScholarDirectory).mockResolvedValue(fixture({ items, total: items.length }))
+    await mount()
+
+    const [both, bioOnly, tagsOnly] = document.querySelectorAll('.directory-card')
+    expect(both!.querySelector('.research-tags')?.textContent).toContain('光学')
+    expect(both!.querySelector('.scholar-summary')?.textContent).toBe(scholar.summary)
+    expect(bioOnly!.querySelector('.scholar-summary')?.textContent).toBe(items[1]!.summary)
+    expect(tagsOnly!.querySelector('.research-tags')).not.toBeNull()
+    expect(tagsOnly!.querySelector('.scholar-summary')).toBeNull()
+    expect(document.querySelectorAll('.profile-more')).toHaveLength(items.length)
+  })
   it('responds to directory width, preserves manual expansion within a breakpoint and shares letter URL state', async () => {
     let resize!: () => void
     const disconnect = vi.fn()
@@ -425,6 +443,7 @@ describe('scholar directory navigation and presentation', () => {
     expect(document.querySelector('.scholar-avatar img')).toBeNull()
     expect(document.querySelector('.avatar-fallback')!.textContent).toBe('示')
     expect(document.querySelector('.scholar-units')!.textContent).toContain('not provided')
+    expect(document.querySelector('.scholar-summary')).toBeNull()
     expect(document.body.textContent).toContain('Example science')
     expect(document.body.textContent).not.toContain('scholars.')
     button('Other').click()

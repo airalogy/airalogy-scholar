@@ -1341,7 +1341,6 @@ const enUS = {
     pageNumber: 'Page {page}',
     unassigned: 'Academic unit not provided',
     researchLabel: 'Research interests',
-    noResearch: 'Research interests not provided',
     viewProfileOf: 'View the profile of {name}',
     searchFilter: 'Search {label}',
     allInFilter: 'All — {label}',

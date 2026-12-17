@@ -1341,7 +1341,6 @@ const zhCN = {
     pageNumber: '第 {page} 页',
     unassigned: '未填写院系 / 单位',
     researchLabel: '研究方向',
-    noResearch: '研究方向待补充',
     viewProfileOf: '查看{name}的学者主页',
     searchFilter: '搜索{label}',
     allInFilter: '全部{label}',
