@@ -34,7 +34,7 @@
     "apps/api/AGENTS.md": "42331b16926a0a2000aa6f36bf3df5f722b7d39ffafec1354f43d456f54886c6",
     "apps/api/Dockerfile": "b4436da7aa1f67bb9a4a5fbdd6f4acd0f7d841c0dbbf94171ec0d5329d3ea52f",
     "apps/api/README.md": "524c06ca0eb8cd943e35d9c8dbab04a5d85a4647d59ab6031b20a19c266ccf58",
-    "apps/api/package.json": "371528eb6e896f74a0164d6156faf2c9c6fc072e17782619d597fee5bdc02f0b",
+    "apps/api/package.json": "a9392a7c9d77b499d12acead18d65e467d7ec8f3d2bc4d2fd485615e16ee9b87",
     "apps/api/prisma.config.ts": "551e3943770f07b88422b9e29072adee4afc2ac1d211a4747e2e73be4caf11b7",
     "apps/api/prisma/core-academic-subjects.sql": "f1de62370a78505efef7a2b0e51308902db3b1c2e301b6bc2725929699e5adf0",
     "apps/api/prisma/migrations/00000000000000_v3_initial/migration.sql": "3519851239a65d9195fe92df47d935e81b1ce3dd725d101aa13d1fde11eb1ffb",
