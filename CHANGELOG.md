@@ -4,6 +4,12 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.0.2] - 2026-12-17
+
+### Fixed
+
+- The scholar directory now offers **Reset all** beside Search. It clears pending searches, all filters and option searches, restores the default sort and returns to page one. Removable chips distinguish keywords from initials and include identity filters.
+
 ## [7.0.1] - 2026-12-17
 
 ### Fixed

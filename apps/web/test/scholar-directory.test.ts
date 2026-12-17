@@ -191,7 +191,7 @@ describe('scholar directory query state', () => {
       expect.any(AbortSignal),
     )
     expect(document.querySelector<HTMLInputElement>('#scholar-search')!.value).toBe('Alice')
-    expect(document.querySelectorAll('.active-filters button')).toHaveLength(5)
+    expect(document.querySelectorAll('.active-filters button')).toHaveLength(4)
   })
   it('debounces search and resets pagination', async () => {
     await mount('/scholars?page=6')
@@ -218,7 +218,7 @@ describe('scholar directory query state', () => {
     await settle()
     expect(vi.mocked(getScholarDirectory).mock.lastCall?.[0].q).toBe('示例')
   })
-  it('submits immediately and clears all filters without resetting the chosen sort', async () => {
+  it('submits immediately and restores the default sort when resetting all', async () => {
     await mount('/scholars?unit=org%3Acollege&sort=name')
     await input('Example')
     document
@@ -226,9 +226,78 @@ describe('scholar directory query state', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()
     expect(router.currentRoute.value.query.q).toBe('Example')
-    button('重置筛选').click()
+    button('重置全部').click()
     await settle()
-    expect(router.currentRoute.value.query).toEqual({ sort: 'name' })
+    expect(router.currentRoute.value.fullPath).toBe('/scholars')
+    expect(document.querySelector<HTMLSelectElement>('.sort-control select')!.value).toBe('relevance')
+  })
+  it('resets every directory control in one navigation and preserves institution scope', async () => {
+    const data = fixture()
+    data.facets.groups = [{ key: 'student', zh: '学生', en: 'Student' }]
+    vi.mocked(getScholarDirectory).mockImplementation(async ({ page }) =>
+      ({ ...data, page: page ?? 1, total: 80 }),
+    )
+    await mount(`/scholars?q=D&group=student&unit=org:department&subject=${subjectId}&letter=D&sort=name&page=3`)
+    const chips = document.querySelector('.active-filters')!
+    expect(chips.textContent).toContain('关键词：D')
+    expect(chips.textContent).toContain('首字母：D')
+    expect(chips.textContent).toContain('学生')
+    expect(chips.querySelectorAll('button')).toHaveLength(5)
+    const reset = button('重置全部', document.querySelector('.directory-search')!)
+    expect(reset.disabled).toBe(false)
+    reset.click()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe('/scholars')
+    expect(document.querySelector<HTMLInputElement>('#scholar-search')!.value).toBe('')
+    expect(document.querySelector('.active-filters')).toBeNull()
+    expect(document.querySelector('.alphabet-options .active')?.textContent).toContain('全部')
+    expect(document.querySelector('.filter-breadcrumb')).toBeNull()
+    expect(reset.disabled).toBe(true)
+    expect(getScholarDirectory).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(getScholarDirectory).mock.lastCall?.[0]).toEqual({
+      institution_slug: 'example-university', sort: 'relevance', page: 1, limit: 24,
+    })
+    router.back()
+    await settle()
+    expect(router.currentRoute.value.query).toMatchObject({ group: 'student', page: '3', q: 'D' })
+  })
+  it('can clear typed text before automatic search fires, without a redundant request', async () => {
+    await mount()
+    const reset = button('重置全部')
+    expect(reset.disabled).toBe(true)
+    const field = await input('临时关键词')
+    expect(reset.disabled).toBe(false)
+    reset.click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(reset.disabled).toBe(true)
+    expect(field.value).toBe('')
+    expect(getScholarDirectory).toHaveBeenCalledTimes(1)
+  })
+  it('removes individual filters without losing matching keywords, groups or sorting', async () => {
+    const data = fixture()
+    data.facets.groups = [{ key: 'student', zh: '学生', en: 'Student' }]
+    vi.mocked(getScholarDirectory).mockResolvedValue(data)
+    i18n.global.locale.value = 'en-US'
+    await mount('/scholars?q=D&group=student&letter=D&sort=name')
+    const chips = document.querySelector('.active-filters')!
+    expect(chips.textContent).toContain('Keyword: D')
+    button('Initial: D ×', chips).click()
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ q: 'D', group: 'student', sort: 'name' })
+    button('Student ×', chips).click()
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ q: 'D', sort: 'name' })
+    button('Reset all').click()
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+  it.each(['sort=name', 'page=2'])('allows resetting just %s without any active filters', async (param) => {
+    await mount('/scholars?' + param)
+    expect(document.querySelector('.active-filters')).toBeNull()
+    button('重置全部').click()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe('/scholars')
   })
   it('restores directory state after opening a profile and returning', async () => {
     await mount('/scholars?letter=S&page=2')
@@ -271,7 +340,26 @@ describe('scholar directory feedback and request lifecycle', () => {
     await router.push('/scholars?q=unknown')
     await settle()
     expect(document.querySelector('.directory-state')!.textContent).toContain('没有找到符合条件')
-    expect(document.querySelector('.directory-state button')).not.toBeNull()
+    button('重置全部', document.querySelector('.directory-state')!).click()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe('/scholars')
+    expect(document.querySelector('.directory-state')!.textContent).toContain('暂无学者数据')
+  })
+  it('ignores a late response and a pending search after reset', async () => {
+    const pending = deferred<ScholarDirectoryData>()
+    vi.mocked(getScholarDirectory).mockReturnValueOnce(pending.promise)
+    await mount('/scholars?q=Alice&letter=A&page=3')
+    const signal = vi.mocked(getScholarDirectory).mock.calls[0]![1]!
+    await input('Bob')
+    button('重置全部').click()
+    await settle()
+    expect(signal.aborted).toBe(true)
+    pending.resolve(fixture({ items: [], total: 0, page: 2 }))
+    await vi.advanceTimersByTimeAsync(500)
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe('/scholars')
+    expect(document.querySelector('.directory-card')).not.toBeNull()
+    expect(getScholarDirectory).toHaveBeenCalledTimes(2)
   })
   it('aborts old requests and ignores late responses', async () => {
     const first = deferred<ScholarDirectoryData>()
@@ -363,6 +451,10 @@ describe('scholar directory navigation and presentation', () => {
     expect(document.querySelector('.alphabet-options .active')?.textContent).toContain('其他')
     available = 565; resize(); await settle()
     expect(filters.open).toBe(false)
+    button('重置全部').click()
+    await settle()
+    expect(document.querySelector<HTMLSelectElement>('.compact-letter select')!.value).toBe('')
+    expect(filters.open).toBe(false)
     app!.unmount(); app = undefined
     expect(disconnect).toHaveBeenCalledOnce()
   })
@@ -427,6 +519,30 @@ describe('scholar directory navigation and presentation', () => {
     await mount()
     expect(button('示例科学1')).toBeDefined()
     expect(button('示例物理学1')).toBeDefined()
+  })
+  it('clears both option searches even when the directory URL has no filters', async () => {
+    const data = fixture()
+    const { units, subjects } = data.facets
+    for (let i = 0; i < 9; i++) {
+      units.push({ ...units[0]!, id: `unit:${i}` })
+      subjects.push({ ...subjects[0]!, id: `subject:${i}` })
+    }
+    vi.mocked(getScholarDirectory).mockResolvedValue(data)
+    await mount()
+    const fields = [...document.querySelectorAll<HTMLInputElement>('.filter-search')]
+    expect(fields).toHaveLength(2)
+    for (const field of fields) {
+      field.value = 'unknown'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await settle()
+    expect(document.querySelectorAll('.filter-empty')).toHaveLength(2)
+    button('重置全部').click()
+    await settle()
+    expect(fields.map((field) => field.value)).toEqual(['', ''])
+    expect(document.querySelector('.filter-empty')).toBeNull()
+    expect(button('重置全部').disabled).toBe(true)
+    expect(getScholarDirectory).toHaveBeenCalledTimes(1)
   })
   it('shows safe avatar fallbacks, missing metadata, English labels and alphabet selection', async () => {
     const data = fixture()

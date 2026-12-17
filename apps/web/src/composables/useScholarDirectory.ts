@@ -124,7 +124,9 @@ export const useScholarDirectory = (institutionSlug: Ref<string>): ScholarDirect
     await update({ q: query.value.trim().slice(0, 200) }, true)
   }
   const reset = async (): Promise<void> => {
-    await update({ q: '', group: '', unit: '', subject: '', letter: '', page: 1 })
+    cancelSearch()
+    query.value = ''
+    await router.push({ query: {} })
   }
   watch(query, () => {
     cancelSearch()

@@ -124,13 +124,13 @@ const syncExpanded = (event: Event): void => {
 }
 const queries = reactive({ unit: '', subject: '' })
 const expanded = reactive({ unit: false, subject: false })
-watch(
-  () => [props.unit, props.subject],
-  () => {
-    queries.unit = queries.subject = ''
-    expanded.unit = expanded.subject = false
-  },
-)
+const hasSearch = computed(() => Boolean(queries.unit || queries.subject))
+const clearSearch = (): void => {
+  queries.unit = queries.subject = ''
+  expanded.unit = expanded.subject = false
+}
+watch(() => [props.unit, props.subject], clearSearch)
+defineExpose({ hasSearch, clearSearch })
 const select = (key: GroupKey, value: string): void => {
   emit('select', key, value)
 }

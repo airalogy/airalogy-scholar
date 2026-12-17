@@ -15,7 +15,12 @@
           @compositionstart="composing = true"
           @compositionend="compositionEnd"
         />
-        <button type="submit" class="search-button">{{ t('common.search') }}</button>
+        <button type="submit" class="search-button">
+          <icon-search aria-hidden="true" />{{ t('common.search') }}
+        </button>
+        <button type="button" class="reset-button" :disabled="!canReset" @click="resetAll">
+          <icon-refresh aria-hidden="true" />{{ t('scholars.resetFilters') }}
+        </button>
       </form>
     </header>
 
@@ -24,6 +29,7 @@
       <template v-else>
       <aside :aria-label="t('scholars.filters')">
         <ScholarDirectoryFilters
+          ref="filterPanel"
           :compact="compact"
           :units="data?.facets.units ?? []"
           :subjects="data?.facets.subjects ?? []"
@@ -100,7 +106,7 @@
             </select>
           </label>
         </div>
-        <div v-if="hasFilters" class="active-filters" :aria-label="t('scholars.activeFilters')">
+        <div v-if="hasFilters" class="active-filters" role="group" :aria-label="t('scholars.activeFilters')">
           <button
             v-for="chip in chips"
             :key="chip.key"
@@ -108,10 +114,7 @@
             :aria-label="t('scholars.removeFilter', { label: chip.label })"
             @click="update({ [chip.key]: '' })"
           >
-            {{ chip.label }} <span aria-hidden="true">×</span>
-          </button>
-          <button type="button" class="clear-filters" @click="reset">
-            {{ t('scholars.resetFilters') }}
+            <span class="chip-label">{{ chip.label }}</span> <span aria-hidden="true">×</span>
           </button>
         </div>
 
@@ -126,7 +129,7 @@
         <div v-else-if="!data?.items.length" class="directory-state">
           <h2>{{ t(hasFilters ? 'scholars.noMatches' : 'scholars.empty') }}</h2>
           <p>{{ t(hasFilters ? 'scholars.noMatchesHint' : 'scholars.emptyHint') }}</p>
-          <button v-if="hasFilters" type="button" @click="reset">
+          <button v-if="hasFilters" type="button" @click="resetAll">
             {{ t('scholars.resetFilters') }}
           </button>
         </div>
@@ -182,6 +185,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { IconRefresh, IconSearch } from '@arco-design/web-vue/es/icon'
 import RagChatFloat from '@/components/RagChatFloat.vue'
 import ScholarDirectoryCard from '@/components/scholars/ScholarDirectoryCard.vue'
 import ScholarDirectoryFilters from '@/components/scholars/ScholarDirectoryFilters.vue'
@@ -211,6 +215,17 @@ const {
   search,
   reset,
 } = useScholarDirectory(institutionSlug)
+const filterPanel = ref<InstanceType<typeof ScholarDirectoryFilters> | null>(null)
+const canReset = computed(() =>
+  Boolean(
+    query.value || hasFilters.value || filterPanel.value?.hasSearch ||
+    state.value.sort !== 'relevance' || state.value.page > 1,
+  ),
+)
+const resetAll = async (): Promise<void> => {
+  filterPanel.value?.clearSearch()
+  await reset()
+}
 watch(isLoggedIn,()=>{data.value=null;void refresh()})
 const alphabet = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 // Measure the space left after the application sidebar, not the browser viewport.
@@ -236,10 +251,18 @@ const letterCounts = computed(
 )
 const chips = computed(() => {
   const result: Array<{
-    key: keyof Pick<DirectoryState, 'q' | 'unit' | 'subject' | 'letter'>
+    key: keyof Pick<DirectoryState, 'q' | 'unit' | 'subject' | 'letter' | 'group'>
     label: string
   }> = []
-  if (state.value.q) result.push({ key: 'q', label: state.value.q })
+  if (state.value.q)
+    result.push({ key: 'q', label: t('scholars.keywordChip', { value: state.value.q }) })
+  if (state.value.group) {
+    const group = data.value?.facets.groups?.find((item) => item.key === state.value.group)
+    result.push({
+      key: 'group',
+      label: (locale.value.startsWith('zh') ? group?.zh : group?.en) || t('roster.identity'),
+    })
+  }
   if (state.value.unit) {
     const unit = data.value?.facets.units.find((item) => item.id === state.value.unit)
     result.push({
@@ -264,7 +287,9 @@ const chips = computed(() => {
   if (state.value.letter)
     result.push({
       key: 'letter',
-      label: state.value.letter === '#' ? t('scholars.otherLetters') : state.value.letter,
+      label: t('scholars.initialChip', {
+        value: state.value.letter === '#' ? t('scholars.otherLetters') : state.value.letter,
+      }),
     })
   return result
 })
@@ -290,6 +315,7 @@ const changePage = async (page: number): Promise<void> => {
   color: var(--scholar-text-1);
 }
 .directory-header {
+  container-type: inline-size;
   margin-bottom: 32px;
 }
 .directory-kicker {
@@ -313,43 +339,72 @@ h1 {
   color: var(--scholar-text-2);
 }
 .directory-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 720px;
-  padding: 6px;
-  border: 1px solid var(--scholar-border-input);
-  border-radius: 14px;
-  background: var(--scholar-bg-white);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  max-width: 840px;
 }
-.directory-search:focus-within {
+.directory-search input,
+.directory-search button {
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid var(--scholar-border-input);
+  border-radius: var(--scholar-radius-sm);
+  background: var(--scholar-bg-white);
+  font: inherit;
+}
+.directory-search input:focus {
   border-color: var(--scholar-primary);
   box-shadow: 0 0 0 3px var(--scholar-primary-light);
 }
 .directory-search input {
   min-width: 0;
-  flex: 1;
-  border: 0;
   outline: none;
-  background: transparent;
-  padding: 10px 12px;
+  padding: 10px 14px;
   color: var(--scholar-text-1);
-  font: inherit;
   font-size: 15px;
 }
-.search-button {
-  border: 0;
-  border-radius: 9px;
+.directory-search button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--scholar-primary);
+  cursor: pointer;
+}
+.directory-search .search-button {
+  border-color: transparent;
   background: var(--scholar-primary);
   color: #fff;
-  padding: 12px 24px;
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-  flex-shrink: 0;
 }
-.search-button:hover {
+.directory-search .search-button:hover {
   background: var(--scholar-primary-hover);
+}
+.directory-search .reset-button:enabled:hover {
+  border-color: var(--scholar-primary);
+  background: var(--scholar-primary-light);
+}
+.directory-search .reset-button:disabled {
+  border-color: var(--scholar-border-medium);
+  background: var(--scholar-bg-sidebar);
+  color: var(--scholar-text-3);
+  cursor: default;
+}
+@container (max-width: 500px) {
+  .directory-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .directory-search input {
+    grid-column: 1 / -1;
+    font-size: 16px;
+  }
+  .directory-search button {
+    padding: 0 8px;
+  }
 }
 .directory-layout {
   display: grid;
@@ -455,9 +510,13 @@ h1 {
   overflow-wrap: anywhere;
   text-align: left;
 }
-.active-filters .clear-filters {
-  background: transparent;
-  border-color: transparent;
+.active-filters button:hover {
+  border-color: var(--scholar-primary);
+}
+.chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .scholars-grid {
   display: grid;
@@ -594,9 +653,6 @@ select:focus-visible {
   .alphabet-options button {
     min-height: 40px;
     min-width: 36px;
-  }
-  .search-button {
-    padding: 12px 18px;
   }
 }
 @media (max-width: 480px) {
