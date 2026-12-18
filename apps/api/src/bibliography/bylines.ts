@@ -3,7 +3,7 @@ import type { FormattedPaperAuthor } from '../routes/papers/service.shared'
 
 export type BylineReader = Pick<
   Prisma.TransactionClient,
-  'paper_authors' | 'institution_paper_author_bindings'
+  'paper_authors' | 'institution_scholar_publications'
 >
 type Byline = (paperId: string, institutionId: string | null) => FormattedPaperAuthor[]
 
@@ -13,6 +13,7 @@ export const loadPaperBylines = async (
   paperIds: string[],
   institutionIds: string[],
   includeEmail = false,
+  authenticated = includeEmail,
 ): Promise<Byline> => {
   if (!paperIds.length) return () => []
   const paperAuthors = await client.paper_authors.findMany({
@@ -32,37 +33,16 @@ export const loadPaperBylines = async (
   // within this claim's institution to an active, public scholar profile.
   const profiles = new Map<string, string>()
   if (paperAuthors.length && institutionIds.length) {
-    const bindings = await client.institution_paper_author_bindings.findMany({
+    const publications = await client.institution_scholar_publications.findMany({
       where: {
         paperId: { in: paperIds },
         institutionId: { in: institutionIds },
-        person: {
-          is_active: true,
-          lifecycle_status: 'active',
-          manually_suspended: false,
-          scholarId: { not: null },
-        },
+        ...(!authenticated && { requiresLogin: false }),
       },
-      select: {
-        paperId: true,
-        institutionId: true,
-        authorId: true,
-        person: {
-          select: {
-            institutionId: true,
-            scholarId: true,
-            scholar: { select: { public_basics: { select: { institutionId: true } } } },
-          },
-        },
-      },
+      select: { paperId: true, institutionId: true, authorId: true, scholarId: true },
     })
-    for (const b of bindings) {
-      if (
-        b.person.institutionId === b.institutionId &&
-        b.person.scholarId &&
-        b.person.scholar?.public_basics.some((v) => v.institutionId === b.institutionId)
-      )
-        profiles.set([b.institutionId, b.paperId, b.authorId].join(':'), b.person.scholarId)
+    for (const row of publications) {
+      profiles.set([row.institutionId, row.paperId, row.authorId].join(':'), row.scholarId)
     }
   }
   const byPaper = new Map<string, typeof paperAuthors>()

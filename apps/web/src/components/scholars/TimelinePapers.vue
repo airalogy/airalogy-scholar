@@ -38,7 +38,7 @@ const papers = computed<Publication[]>(() => props.sources.flatMap(paper => pape
   paper_type: paper.paper_type ?? null,
   journal_name: paper.journal_name ?? null,
   pages: paper.pages ?? null,
-}] : []))
+}] : []).sort((a, b) => (b.publish_year ?? 0) - (a.publish_year ?? 0)))
 </script>
 
 <style scoped>

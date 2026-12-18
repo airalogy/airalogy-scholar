@@ -147,6 +147,27 @@ describe('scholar basic information inspection workflow', () => {
     expect(document.querySelector('.record-heading a')).toBeNull()
   })
 
+  it('shows the latest period and publication first without rewriting the saved timeline', async () => {
+    const papers = [2021, 2024, 2024, null].map((publish_year, i) => ({
+      paper_id: 'ref-' + i, title: 'Study ' + i, year: 2022, publish_year, doi: null,
+      has_abstract: false, source_status: 'ok',
+    }))
+    const periods = [2010, 2020, 2015].map(start => ({
+      period_start_year: start, period_end_year: start + 4, focus_summary: 'Summary', focus_tags: [],
+      paper_count: 4, papers_with_abstract: 0, papers_without_abstract: 4, source_papers: papers,
+    }))
+    vi.mocked(getScholar).mockResolvedValue({ ...details, research_timeline: periods })
+    await mount('/scholars/' + id + '?tab=timeline')
+    await vi.waitFor(() => expect(document.querySelectorAll('.timeline-sources')).toHaveLength(3))
+    expect(Array.from(document.querySelectorAll('.timeline-sources'), e => e.getAttribute('data-period')))
+      .toEqual(['2020:2024', '2015:2019', '2010:2014'])
+    el('.timeline-sources summary').click()
+    await vi.waitFor(() => expect(Array.from(document.querySelectorAll('.timeline-sources [data-paper-id]'), e => e.getAttribute('data-paper-id')))
+      .toEqual(['ref-1', 'ref-2', 'ref-0', 'ref-3']))
+    expect(periods[0].period_start_year).toBe(2010)
+    expect(papers[0].publish_year).toBe(2021)
+  })
+
   it('opens related papers by ID, never by title, and restores reading position on return', async () => {
     const source = { title: 'Same title', year: 2022, doi: null, has_abstract: false, source_status: 'ok' }
     vi.mocked(getScholar).mockResolvedValue({

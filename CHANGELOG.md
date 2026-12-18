@@ -4,6 +4,17 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-18
+
+### Changed
+
+- Papers can enter the repository before authors are linked. Scholar profiles, publication counts, timeline references and recommendations now use confirmed institutional bylines on approved, visible papers. Removing the binding removes the attribution without deleting the paper.
+- Publication lists and timeline entries highlight the current scholar in the original author order, even in collapsed lists. Timeline periods and their papers appear newest first.
+
+### Upgrade notes
+
+- The migration updates database views, not authorship records. Check legacy imports for missing author bindings before upgrading. Imported paper lists alone no longer establish authorship.
+
 ## [7.1.1] - 2026-12-18
 
 ### Changed

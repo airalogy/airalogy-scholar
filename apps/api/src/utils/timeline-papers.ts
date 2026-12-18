@@ -3,7 +3,7 @@ import type { Prisma } from '../../prisma/generated/client'
 import type { TimelinePaperInput } from '../ai/research-timeline/types'
 import type { ScholarResearchPeriod } from './scholarResearchPeriod'
 
-type LinkReader = Pick<Prisma.TransactionClient, 'scholar_papers'>
+type LinkReader = Pick<Prisma.TransactionClient, 'institution_scholar_publications'>
 
 export const visibleTimelinePaper = (institutionId: string): Prisma.papersWhereInput => ({
   claims: { some: { institutionId, review_case: { status: 'approved' } } },
@@ -15,9 +15,9 @@ export const loadTimelineInputs = async (
   institutionId: string,
   scholarId: string,
 ): Promise<TimelinePaperInput[]> => {
-  const links = await client.scholar_papers.findMany({
-    where: { scholarId, paper: visibleTimelinePaper(institutionId) },
-    orderBy: [{ display_order: 'asc' }, { id: 'asc' }],
+  const links = await client.institution_scholar_publications.findMany({
+    where: { institutionId, scholarId },
+    orderBy: [{ display_order: 'asc' }, { paperId: 'asc' }],
     select: {
       paper: {
         select: {
@@ -53,6 +53,7 @@ export const visibleTimelines = async (
   institutionId: string,
   snapshots: Map<string, ScholarResearchPeriod[]>,
   includeAuthors: boolean,
+  authenticated: boolean,
 ): Promise<Map<string, ScholarResearchPeriod[]>> => {
   const ids = new Set<string>()
   for (const periods of snapshots.values()) {
@@ -62,11 +63,12 @@ export const visibleTimelines = async (
   }
   const links = !ids.size
     ? []
-    : await client.scholar_papers.findMany({
+    : await client.institution_scholar_publications.findMany({
         where: {
+          institutionId,
+          ...(!authenticated && { requiresLogin: false }),
           scholarId: { in: [...snapshots.keys()] },
           paperId: { in: [...ids] },
-          paper: visibleTimelinePaper(institutionId),
         },
         select: {
           scholarId: true,
@@ -94,6 +96,8 @@ export const visibleTimelines = async (
         client,
         [...new Set(links.map((link) => link.paper.id))],
         [institutionId],
+        false,
+        authenticated,
       )
     : undefined
   const lookup = new Map(links.map(({ scholarId, paper }) => [scholarId + ':' + paper.id, paper]))

@@ -3,7 +3,12 @@
     <div v-if="paper.authors.length" class="publication-authors">
       <template v-for="(a, i) in shown" :key="a.id">
         <span v-if="i">{{ a.order > shown[i-1].order + 1 ? ', …, ' : ', ' }}</span>
-        <router-link v-if="a.scholar_id" :to="'/scholars/' + encodeURIComponent(a.scholar_id)" :class="{ current: a.scholar_id === scholarId }">{{ a.name }}</router-link>
+        <router-link
+          v-if="a.scholar_id"
+          :to="'/scholars/' + encodeURIComponent(a.scholar_id)"
+          :class="{ current: a.scholar_id === scholarId }"
+          :aria-label="a.scholar_id === scholarId ? t('publication.currentScholar', { name: a.name }) : undefined"
+        >{{ a.name }}</router-link>
         <span v-else>{{ a.name }}</span>
       </template>
       <button v-if="short.length < paper.authors.length" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -69,9 +74,19 @@ const download = (): void => {
 .publication-facts { font-size: 14px; line-height: 1.6; color: var(--scholar-text-2); overflow-wrap: anywhere; }
 .publication-source, .publication-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; margin-top: 6px; }
 .publication-source { color: var(--scholar-text-1); font-weight: 500; }
-.publication-source strong, .current { font-weight: 650; }
+.publication-source strong { font-weight: 650; }
 .publication-authors { margin-top: 4px; }
 .publication-authors a { display: inline-block; max-width: 100%; }
+.publication-authors .current {
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--scholar-primary) 10%, transparent);
+  color: var(--scholar-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+.publication-authors .current:hover { text-decoration: underline; }
+.publication-authors a:focus-visible { outline: 2px solid var(--scholar-primary); outline-offset: 2px; }
 .publication-tools, .missing { color: var(--scholar-text-desc); font-size: 13px; }
 .publication-authors .missing, button { margin-left: 8px; }
 summary, a, button { cursor: pointer; color: var(--scholar-primary); font: inherit; }

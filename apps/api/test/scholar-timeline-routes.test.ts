@@ -178,7 +178,7 @@ const buildPrismaMock = (state: TimelineRouteState) => {
         return where.id === SCHOLAR_ID ? { id: SCHOLAR_ID, name: 'Test Scholar' } : null
       },
     },
-    scholar_papers: {
+    institution_scholar_publications: {
       findMany: async () => [],
     },
     papers: {

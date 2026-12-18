@@ -60,10 +60,10 @@ export const exerciseTimelinePapers = async (
       },
     })
     if (link) await db.scholar_papers.create({ data: { scholarId, paperId: paper.id } })
-    return { id: paper.id, review: review.id }
+    return { id: paper.id, review: review.id, claim }
   }
   const first = await create(null)
-  const second = await create('10.1000/demo')
+  const second = await create('10.1000/demo', institutionId, false)
   const outside = await create(null, foreign.id)
   const unrelated = await create(null, institutionId, false)
   const member = await db.institution_people.findFirstOrThrow({
@@ -90,18 +90,81 @@ export const exerciseTimelinePapers = async (
       },
       { paperId: first.id, authorId: authorIds[0], order: 1, order_verified: true },
       { paperId: second.id, authorId: authorIds[0], order: 1, display_name: 'Archived byline' },
+      { paperId: outside.id, authorId: authorIds[0], order: 1 },
     ],
   })
   await db.papers.update({ where: { id: first.id }, data: { authors_complete: true } })
-  await db.institution_paper_author_bindings.create({
+  const headers = {
+    authorization: 'Bearer ' + app.jwt.sign({ userId: admin.id, token_type: 'access' }),
+  }
+  const bind = async (paperId: string, authorId: string) =>
+    db.institution_paper_author_bindings.create({
+      data: { authorId, personId: member.id, institutionId, paperId, boundBy: admin.id },
+    })
+  const list = async (authenticated = true) => {
+    const res = await app.inject({
+      url: '/papers?scope=public&scholar_id=' + scholarId,
+      headers: authenticated ? headers : {},
+    })
+    assert.equal(res.statusCode, 200, res.body)
+    const body = res.json()
+    assert.equal(body.total, body.items.length)
+    return body.items as { id: string; authors: { scholar_id?: string; id: string }[] }[]
+  }
+  // Neither a legacy link nor an approved claim belonging to another tenant is sufficient.
+  await bind(outside.id, authorIds[0])
+  assert.deepEqual(await list(), [])
+  const binding = await bind(first.id, authorIds[1])
+  const listed = await list()
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0].id, first.id)
+  assert.equal(listed[0].authors.find((a) => a.scholar_id === scholarId)?.id, authorIds[1])
+  const policy = { audience: 'authenticated', keepProfiles: true, groups: [] }
+  await db.institution_roster_settings.upsert({
+    where: { institutionId },
+    create: { institutionId, policy },
+    update: { policy },
+  })
+  assert.deepEqual(await list(false), [])
+  const candidate = await db.institution_output_candidates.create({
     data: {
+      institutionId,
+      claimId: first.claim,
       authorId: authorIds[1],
       personId: member.id,
-      institutionId,
-      paperId: first.id,
-      boundBy: admin.id,
+      material: 'example',
+      source: 'test',
+      stages: [],
+      history: [],
+      campus: false,
+      policyRevision: 1,
+      status: 'confirmed',
+      hidden: true,
     },
   })
+  const where = { id: candidate.id }
+  assert.deepEqual(await list(), [])
+  await db.institution_output_candidates.update({
+    where,
+    data: { hidden: false, correction: 'open' },
+  })
+  assert.deepEqual(await list(), [])
+  await db.institution_output_candidates.update({ where, data: { correction: 'upheld' } })
+  assert.equal((await list()).length, 1)
+  await db.institution_output_candidates.update({ where, data: { status: 'disputed' } })
+  assert.deepEqual(await list(), [])
+  await db.institution_output_candidates.delete({ where })
+  await db.institution_people.update({
+    where: { id: member.id },
+    data: { manually_suspended: true },
+  })
+  assert.deepEqual(await list(), [])
+  await db.institution_people.update({
+    where: { id: member.id },
+    data: { manually_suspended: false },
+  })
+  await bind(second.id, authorIds[0])
+  assert.equal((await list()).length, 2)
   const ids = [second.id, first.id]
   await db.user_bookmarks.createMany({
     data: ids.map((paperId) => ({ userId: admin.id, paperId, createdAt: new Date() })),
@@ -149,8 +212,9 @@ export const exerciseTimelinePapers = async (
     { title: 'Same title', year: 2022 },
   ])
   assert.equal(original.statusCode, 200, original.body)
+  assert.deepEqual((await app.inject(url)).json().research_timeline[0].source_papers, [])
   const read = async () => {
-    const result = await app.inject(url)
+    const result = await app.inject({ url, headers })
     assert.equal(result.statusCode, 200, result.body)
     const period = result.json().research_timeline[0]
     assert.equal(period.focus_summary, 'Original summary')
@@ -242,6 +306,11 @@ export const exerciseTimelinePapers = async (
   assert.deepEqual(recommendations[0].scholarIds, [scholarId])
   assert.ok(!recommendations[0].scholarNames.includes('Old name'))
   await db.scholar_papers.deleteMany({ where: { paperId: first.id, scholarId } })
+  assert.equal((await list()).length, 1)
+  assert.equal((await read()).length, 1)
+  await db.institution_paper_author_bindings.delete({ where: { id: binding.id } })
+  assert.deepEqual(await list(), [])
+  assert.deepEqual(await loadTimelineInputs(db, institutionId, scholarId), [])
   assert.deepEqual(await searchScholarEmbeddingsByVector(app, [1, 0]), [])
   assert.deepEqual(await read(), [])
   const snapshot = (await loadScholarTimelineSnapshots(db, [scholarId])).get(scholarId)![0]
@@ -264,9 +333,9 @@ export const exerciseTimelinePapers = async (
   }
   assert.equal((await applyScholarImportItem(app, institutionId, row)).action, 'updated')
   assert.equal((await applyScholarImportItem(app, institutionId, row)).action, 'unchanged')
-  assert.equal(
-    (await app.inject(url)).json().research_timeline[0].source_papers[0].paper_id,
-    unrelated.id,
+  assert.deepEqual(
+    (await app.inject({ url, headers })).json().research_timeline[0].source_papers,
+    [],
   )
   const key = '10.1000/demo'
   await db.paper_identifiers.create({

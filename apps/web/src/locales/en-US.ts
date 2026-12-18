@@ -475,6 +475,7 @@ const enUS = {
     publicationStatuses: { published: 'Published', early_access: 'Early access' },
   },
   publication: {
+    currentScholar: '{name} (current scholar)',
     audit: 'Check approved publications', scan: 'Check records', stop: 'Cancel',
     auditHint: 'Checks local publication metadata only. No external lookups, removals or changes to reviews.',
     progress: 'Checked {n} · Needs attention {m}', exportIssues: 'Export issues (JSON)',
@@ -1614,7 +1615,7 @@ const enUS = {
     noBoundMembers: 'No institution member has been bound to this paper yet.',
     boundMemberChip: '{author} -> {name}',
     bindingModalTitle: 'Bind Institution Members to Authors',
-    bindingModalDesc: 'Bound author-member pairs can be used for institution member paper statistics and future presentation.',
+    bindingModalDesc: 'Verify that the author is this member. Once linked, approved papers appear automatically on the member’s scholar profile, subject to visibility settings. Unlinking does not delete the paper.',
     noMembersAvailableForBinding: 'There are no institution members available for binding yet.',
     authorLabel: 'Author {order}: {name}',
     currentBinding: 'Current binding: {name}',
@@ -1901,7 +1902,7 @@ const enUS = {
       institution: 'Browse approved papers from this institution and its labs, then continue by college or lab.',
       institutionCollege: 'Browse approved papers under the selected college within this institution.',
       lab: 'Browse approved papers from this lab to understand the team’s research output.',
-      scholar: 'Browse papers linked to this scholar on the platform.',
+      scholar: 'Only papers you can view with confirmed authorship for this scholar are listed.',
     },
   },
   adminLabSettings: {

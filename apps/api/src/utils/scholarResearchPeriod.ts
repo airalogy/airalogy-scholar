@@ -39,7 +39,7 @@ export interface ReplaceTimelineOptions {
 type ResearchPeriodClient = Pick<
   Prisma.TransactionClient,
   | 'papers'
-  | 'scholar_papers'
+  | 'institution_scholar_publications'
   | 'scholar_research_period_papers'
   | 'scholar_research_periods'
   | 'scholar_research_timeline_generations'
@@ -195,10 +195,18 @@ export const loadScholarResearchTimelines = async (
   client: ResearchPeriodClient & BylineReader,
   scholarIds: string[],
   institutionId: string,
-  { generationId, includeAuthors = true }: { generationId?: string; includeAuthors?: boolean } = {},
+  {
+    generationId,
+    includeAuthors = true,
+    authenticated = false,
+  }: {
+    generationId?: string
+    includeAuthors?: boolean
+    authenticated?: boolean
+  } = {},
 ): Promise<Map<string, ScholarResearchPeriod[]>> => {
   const snapshots = await loadScholarTimelineSnapshots(client, scholarIds, generationId)
-  return visibleTimelines(client, institutionId, snapshots, includeAuthors)
+  return visibleTimelines(client, institutionId, snapshots, includeAuthors, authenticated)
 }
 
 // Only for internal comparisons and building the visibility-filtered response.

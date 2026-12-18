@@ -103,6 +103,7 @@ const buildListQueryContext = (
   fastify: FastifyInstance,
   scope: ResolvedPaperListScope,
   query: ListQuery,
+  authenticated: boolean,
 ) => {
   const keyword = normalizeSearchText(query.q)
   const normalizedCollege = normalizeSearchText(query.college)
@@ -162,11 +163,14 @@ const buildListQueryContext = (
   }
 
   if (query.scholar_id) {
-    selectedFilters.push(Prisma.sql`
+    claimFilters.push(Prisma.sql`
+      crc.status = 'approved' AND
       EXISTS (
         SELECT 1
-        FROM scholar_papers pp
-        WHERE pp."paperId" = sc."paperId" AND pp."scholarId" = ${query.scholar_id}
+        FROM institution_scholar_publications pp
+        WHERE pp."institutionId" = pc."institutionId" AND pp."paperId" = pc."paperId"
+          AND pp."scholarId" = ${query.scholar_id}::uuid
+          AND (NOT pp."requiresLogin" OR ${authenticated})
       )
     `)
   }
@@ -184,10 +188,12 @@ const buildListQueryContext = (
         )
         OR EXISTS (
           SELECT 1
-          FROM scholar_papers pp2
+          FROM institution_scholar_publications pp2
           JOIN scholars s ON s.id = pp2."scholarId"
           JOIN LATERAL unnest(COALESCE(s.college, ARRAY[]::text[])) AS scholar_college ON TRUE
           WHERE pp2."paperId" = sc."paperId"
+            AND pp2."institutionId" = sc."institutionId"
+            AND (NOT pp2."requiresLogin" OR ${authenticated})
             AND LOWER(scholar_college) LIKE ${collegeLike} ESCAPE '\'
         )
       )
@@ -380,7 +386,12 @@ export async function listPapers(
   const offset = query.offset ?? 0
 
   const resolvedScope = await resolvePaperListScope(fastify, userId, query)
-  const { cteSql, orderBySql } = buildListQueryContext(fastify, resolvedScope, query)
+  const { cteSql, orderBySql } = buildListQueryContext(
+    fastify,
+    resolvedScope,
+    query,
+    Boolean(userId),
+  )
 
   const [totalRows, statusRows, pageClaims] = await Promise.all([
     fastify.prisma.$queryRaw<Array<{ total: bigint | number }>>(Prisma.sql`

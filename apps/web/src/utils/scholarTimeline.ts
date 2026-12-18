@@ -1,5 +1,9 @@
-import type { TimelineGeneration, TimelineGenerationStatus } from '@/api/scholars'
+import type { ScholarResearchPeriod, TimelineGeneration, TimelineGenerationStatus } from '@/api/scholars'
 import type { ScholarTimelineGenerationMode } from '@/api/public-config'
+
+// The generator and the editor keep chronological order; only reading views reverse it.
+export const newestPeriodsFirst = (periods: readonly ScholarResearchPeriod[]): ScholarResearchPeriod[] =>
+  [...periods].sort((a, b) => b.period_end_year - a.period_end_year || b.period_start_year - a.period_start_year)
 
 export const canShowScholarTimelineGeneration = (
   mode: ScholarTimelineGenerationMode,

@@ -280,7 +280,11 @@ async function formatScholar(
   }
 }
 
-export async function listScholars(fastify: FastifyInstance, query: ScholarListQuery) {
+export async function listScholars(
+  fastify: FastifyInstance,
+  query: ScholarListQuery,
+  authenticated = false,
+) {
   const limit = query.limit ?? 20
   const offset = query.offset ?? 0
 
@@ -304,6 +308,7 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
   const [researchTimelines, subjectSummaries] = await Promise.all([
     loadScholarResearchTimelines(fastify.prisma, scholarIds, institutionId, {
       includeAuthors: false,
+      authenticated,
     }),
     loadScholarSubjectSummaries(fastify.prisma, scholarIds),
   ])
@@ -323,7 +328,7 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
   }
 }
 
-export async function getScholar(fastify: FastifyInstance, id: string) {
+export async function getScholar(fastify: FastifyInstance, id: string, authenticated = false) {
   const institutionId = await resolveScholarScopeInstitutionId(fastify)
   const [p, researchTimelines, subjectSummaries] = await Promise.all([
     fastify.prisma.scholars.findUnique({
@@ -332,7 +337,7 @@ export async function getScholar(fastify: FastifyInstance, id: string) {
         directory_names: { where: { institutionId }, select: { letter: true } },
       },
     }),
-    loadScholarResearchTimelines(fastify.prisma, [id], institutionId),
+    loadScholarResearchTimelines(fastify.prisma, [id], institutionId, { authenticated }),
     loadScholarSubjectSummaries(fastify.prisma, [id]),
   ])
   if (!p) throw fastify.httpErrors.notFound('Scholar not found')

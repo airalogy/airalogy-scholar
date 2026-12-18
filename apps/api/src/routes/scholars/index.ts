@@ -9,6 +9,7 @@ import {
 } from './schema'
 import { listScholars, getScholar, createScholar, updateScholar, deleteScholar } from './service'
 import { assertPlatformAdmin } from '../../utils/permissions'
+import { directoryViewer } from '../v1/scholars/roster-profile'
 
 const scholarRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
@@ -21,7 +22,10 @@ const scholarRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
         response: { 200: ScholarListResponseSchema },
       },
     },
-    async (request) => listScholars(fastify, request.query),
+    async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      return listScholars(fastify, request.query, await directoryViewer(fastify, request))
+    },
   )
 
   fastify.get(
@@ -34,7 +38,10 @@ const scholarRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
         response: { 200: ScholarResponseSchema },
       },
     },
-    async (request) => getScholar(fastify, request.params.id),
+    async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      return getScholar(fastify, request.params.id, await directoryViewer(fastify, request))
+    },
   )
 
   fastify.post(

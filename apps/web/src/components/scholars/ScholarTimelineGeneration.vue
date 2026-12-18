@@ -40,9 +40,9 @@
       </div>
     </dl>
 
-    <div v-if="generation.periods.length" class="timeline-preview-periods">
+    <div v-if="periods.length" class="timeline-preview-periods">
       <section
-        v-for="period in generation.periods"
+        v-for="period in periods"
         :key="`${period.period_start_year}-${period.period_end_year}`"
         class="timeline-preview-period"
       >
@@ -75,6 +75,7 @@ import { computed } from 'vue'
 import TimelinePapers from './TimelinePapers.vue'
 import { useI18n } from 'vue-i18n'
 import type { TimelineGeneration } from '@/api/scholars'
+import { newestPeriodsFirst } from '@/utils/scholarTimeline'
 
 const props = withDefaults(defineProps<{
   generation: TimelineGeneration
@@ -87,6 +88,7 @@ const props = withDefaults(defineProps<{
 
 const { t, locale } = useI18n()
 
+const periods = computed(() => newestPeriodsFirst(props.generation.periods))
 const title = computed(() => props.title || props.generation.scholarName)
 const eyebrow = computed(() => props.eyebrow || t('scholarTimeline.previewEyebrow'))
 const isInProgress = computed(() => ['queued', 'running'].includes(props.generation.status))

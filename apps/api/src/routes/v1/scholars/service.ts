@@ -113,7 +113,10 @@ const loadGenerationDetails = async (
 ) => {
   const { id: institutionId } = await getConfiguredInstitution(fastify)
   const [timelines, issues] = await Promise.all([
-    loadScholarResearchTimelines(fastify.prisma, [scholarId], institutionId, { generationId }),
+    loadScholarResearchTimelines(fastify.prisma, [scholarId], institutionId, {
+      generationId,
+      authenticated: true,
+    }),
     fastify.prisma.scholar_research_timeline_issues.findMany({
       where: {
         generation_id: generationId,
@@ -121,7 +124,7 @@ const loadGenerationDetails = async (
           {
             paper: {
               ...visibleTimelinePaper(institutionId),
-              scholar_links: { some: { scholarId } },
+              scholar_publications: { some: { institutionId, scholarId } },
             },
           },
           // Explicit import diagnostics, not dangling references to a deleted paper.

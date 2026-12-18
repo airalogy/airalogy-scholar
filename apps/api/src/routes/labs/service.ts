@@ -216,11 +216,14 @@ const resolveRepresentativePapers = async (
   fastify: FastifyInstance,
   lab: LabRecord,
   scholarIds: string[],
+  authenticated: boolean,
 ) => {
   const representativeLinks =
-    scholarIds.length > 0
-      ? await fastify.prisma.scholar_papers.findMany({
+    scholarIds.length > 0 && lab.institutionId
+      ? await fastify.prisma.institution_scholar_publications.findMany({
           where: {
+            institutionId: lab.institutionId,
+            ...(!authenticated && { requiresLogin: false }),
             scholarId: { in: scholarIds },
             is_representative: true,
           },
@@ -324,6 +327,7 @@ export const getLab = async (
     fastify,
     lab,
     scholars.map((scholar) => scholar.id),
+    Boolean(currentUserId),
   )
 
   return {

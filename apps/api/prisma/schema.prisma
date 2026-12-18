@@ -262,6 +262,7 @@ model papers {
   scholar_embeddings              scholar_embeddings[]
   author_links                    paper_authors[]
   scholar_links                   scholar_papers[]
+  scholar_publications            institution_scholar_publications[]
   bookmarks                       user_bookmarks[]
   claims                          paper_claims[]
   submissions                     paper_submissions[]
@@ -473,6 +474,18 @@ model institution_subject_mappings {
   @@unique([institutionId, normalizedLocalName], map: "institution_subject_mappings_inst_name_idx")
   @@unique([institutionId, normalizedLocalCode], map: "institution_subject_mappings_inst_code_idx")
   @@index([subjectId])
+}
+
+view institution_scholar_publications {
+  id                String  @unique @db.Uuid
+  institutionId     String  @db.Uuid
+  paperId           String  @db.Uuid
+  authorId          String  @db.Uuid
+  scholarId         String  @db.Uuid
+  requiresLogin     Boolean
+  is_representative Boolean
+  display_order     Int?
+  paper             papers  @relation(fields: [paperId], references: [id])
 }
 
 model scholar_papers {

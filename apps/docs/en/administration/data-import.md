@@ -55,7 +55,7 @@ external_id,name,research_directions,paper_dois
 HR-00042,Example Scholar,"[{""name"":""synthetic biology""}]","[""10.1000/example.1""]"
 ```
 
-This excerpt shows the cell syntax, not the full upload template. Keep all template headers when uploading. Import the referenced papers first. Fill in either `paper_ids` (Scholar UUIDs) or `paper_dois` and leave the other cell blank. The list replaces existing links. Use `[]` to clear them or leave both cells blank to preserve them.
+This excerpt illustrates cell syntax. Keep all template headers. Import papers first and optionally supply either `paper_ids` (Scholar UUIDs) or `paper_dois`, leaving the other blank. The list replaces the reference list; use `[]` to clear it or leave both blank to preserve it. This does not bind authors. Approved, visible works appear automatically on scholar profiles once the corresponding byline is confirmed.
 
 ## Review, retry and history
 

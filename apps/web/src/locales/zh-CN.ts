@@ -475,6 +475,7 @@ const zhCN = {
     publicationStatuses: { published: '已出版', early_access: '在线优先出版' },
   },
   publication: {
+    currentScholar: '{name}（当前学者）',
     audit: '已审核成果质量检查', scan: '检查已有成果', stop: '取消',
     auditHint: '仅检查本机构已审核成果的题录，不联网补全、不下架、不改变审核状态。',
     progress: '已检查 {n} 篇 · 需处理 {m} 篇', exportIssues: '导出问题清单（JSON）',
@@ -1614,7 +1615,7 @@ const zhCN = {
     noBoundMembers: '当前还没有绑定机构成员作者。',
     boundMemberChip: '{author} -> {name}',
     bindingModalTitle: '绑定机构成员作者',
-    bindingModalDesc: '将机构成员绑定到论文作者后，可用于机构成员论文统计和后续展示。',
+    bindingModalDesc: '请核实论文署名与机构成员的对应关系。绑定后，已审核且可见的论文会自动列入该成员的学者主页。解绑不会删除论文。',
     noMembersAvailableForBinding: '当前机构还没有可用于绑定的成员。',
     authorLabel: '作者 {order}：{name}',
     currentBinding: '当前绑定：{name}',
@@ -1901,7 +1902,7 @@ const zhCN = {
       institution: '聚合该机构及下属实验室已审核论文，可继续按学院或实验室下钻。',
       institutionCollege: '聚合该机构指定学院下已审核论文，便于按组织结构浏览学术产出。',
       lab: '聚合该实验室已审核论文，便于查看团队整体研究产出。',
-      scholar: '聚合该学者在平台中已关联的论文记录。',
+      scholar: '仅展示已确认该学者署名、且你有权查看的论文。',
     },
   },
   adminLabSettings: {

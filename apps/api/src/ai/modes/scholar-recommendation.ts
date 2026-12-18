@@ -104,9 +104,6 @@ export const searchScholarEmbeddingsByVector = async (
        FROM scholar_embeddings
        WHERE embedding IS NOT NULL AND paper_id IS NOT NULL
        GROUP BY paper_id
-     ), listed AS (
-       SELECT DISTINCT "scholarId" FROM roster_display
-       WHERE "institutionId" = $3::uuid AND listed AND "scholarId" IS NOT NULL
      )
      SELECT p.id AS "paperId", p.doi, p.title, p.abstract,
             array_agg(s.id ORDER BY s.id) AS "scholarIds",
@@ -114,13 +111,8 @@ export const searchScholarEmbeddingsByVector = async (
             1 - c.distance AS score
      FROM candidates c
      JOIN papers p ON p.id = c.paper_id
-     JOIN scholar_papers sp ON sp."paperId" = p.id
-     JOIN listed l ON l."scholarId" = sp."scholarId"
-     JOIN scholars s ON s.id = l."scholarId"
-     WHERE EXISTS (
-       SELECT FROM paper_claims pc JOIN content_review_cases rc ON rc.id = pc."reviewCaseId"
-       WHERE pc."paperId" = p.id AND pc."institutionId" = $3::uuid AND rc.status = 'approved'
-     )
+     JOIN institution_scholar_publications sp ON sp."paperId" = p.id AND sp."institutionId" = $3::uuid
+     JOIN scholars s ON s.id = sp."scholarId"
      GROUP BY p.id, c.distance
      ORDER BY c.distance, p.id
      LIMIT $2`,

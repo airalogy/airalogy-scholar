@@ -157,9 +157,9 @@ curl -X POST 'https://scholar.example.edu/api/v1/institutions/example-university
   }'
 ```
 
-Import papers first. Use `paper_ids` for ordered Scholar paper UUIDs in this institution, or `paper_dois` for DOI matching, never both on one row. Either list replaces the scholar’s links. An empty list clears them; omitting both leaves them intact.
+Papers that meet bibliographic requirements can be deposited before any scholar is linked. Supply either `paper_ids` (institutional paper UUIDs) or `paper_dois` (DOI matching), never both, to replace an ordered reference list. An empty list clears it; omitting both preserves it. These fields neither establish nor revoke authorship.
 
-For each timeline period, prefer `source_papers` entries like `[{"paper_id":"paper UUID"}]`. Papers must be approved at this institution and linked to this scholar, including links provided in the same row. Titles, publication years and counts are derived; explicit counts must agree. Legacy snapshots with title, year and DOI are matched by DOI only at ingestion, never by title. Unmatched snapshots do not produce public links. Archiving or unlinking a paper removes it from the visible list without rewriting the summary.
+For each period, prefer `source_papers` entries such as `[{"paper_id":"paper UUID"}]`. Papers must be approved here and included in the supplied reference list, or have confirmed authorship if no list is supplied. Titles, years and counts are derived. Legacy snapshots are matched by DOI only at ingestion, never by title. Scholar profiles and timeline references show only visible papers with a current confirmed byline for that scholar. Binding automatically lists the work. Unbinding or withdrawal removes it without rewriting the summary.
 
 Scholar profile changes in an Airalogy Managed tenant become effective only after managed review; self-hosted changes apply directly.
 

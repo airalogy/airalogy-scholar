@@ -27,9 +27,12 @@ it('keeps a verified middle author in sequence and expands the whole byline', as
     expect(names.textContent).toContain('Name 3, …, Name 8, …, Name 14')
     expect(names.querySelectorAll('a')).toHaveLength(1)
     expect(names.querySelector('a')?.getAttribute('href')).toBe('/scholars/verified')
+    expect(names.querySelector('a.current')?.getAttribute('aria-label')).toContain('Name 8')
     names.querySelector('button')!.click()
     await nextTick()
     expect(names.textContent).toContain(sample.authors.map(a => a.name).join(', '))
+    expect(names.querySelectorAll('.current')).toHaveLength(1)
+    expect(names.querySelector('.current')?.textContent).toBe('Name 8')
     expect(root.textContent).toContain('42(12): e0001')
   } finally { app.unmount() }
 })

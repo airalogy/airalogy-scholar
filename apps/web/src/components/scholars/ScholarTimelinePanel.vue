@@ -63,7 +63,7 @@ import { Message } from '@arco-design/web-vue'
 import { createTimelineGeneration, getTimelineGeneration, type ScholarResponse, type ScholarResearchPeriod, type TimelineGeneration } from '@/api/scholars'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
-import { getTimelinePollingDelay, isActiveTimelineGeneration } from '@/utils/scholarTimeline'
+import { getTimelinePollingDelay, isActiveTimelineGeneration, newestPeriodsFirst } from '@/utils/scholarTimeline'
 import TimelinePapers from './TimelinePapers.vue'
 import ScholarTimelineGeneration from './ScholarTimelineGeneration.vue'
 
@@ -71,7 +71,7 @@ const props = defineProps<{ scholar: ScholarResponse; canGenerate: boolean }>()
 const { t } = useI18n()
 const { canAccessAdmin } = useAuth()
 const { scholarTimeline } = usePublicConfig()
-const periods = computed(() => props.scholar.research_timeline)
+const periods = computed(() => newestPeriodsFirst(props.scholar.research_timeline))
 const groups = computed(() => props.scholar.achievements.filter(
   group => !periods.value.length || group.label !== '代表成果',
 ))

@@ -120,7 +120,7 @@ export const resolveTimelineReferences = async (
             ...visibleTimelinePaper(institutionId),
             ...(linkedPaperIds
               ? { id: { in: linkedPaperIds } }
-              : { scholar_links: { some: { scholarId: scholarId! } } }),
+              : { scholar_publications: { some: { institutionId, scholarId: scholarId! } } }),
           },
           select: {
             id: true,
