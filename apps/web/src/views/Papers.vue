@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { providePaperBookmarks } from '@/composables/usePaperBookmarks'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -62,6 +63,7 @@ import {
 } from '@/api/institutions'
 import { getLab } from '@/api/labs'
 
+providePaperBookmarks()
 const route = useRoute()
 const { features } = usePublicConfig()
 const { slug: siteSlug } = useSiteInstitution()

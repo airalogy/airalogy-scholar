@@ -119,6 +119,7 @@
 </template>
 
 <script setup lang="ts">
+import { providePaperBookmarks } from '@/composables/usePaperBookmarks'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useI18n } from 'vue-i18n'
@@ -135,6 +136,7 @@ import {
 } from '@/api/scholars'
 import ScholarTimelineGeneration from '@/components/scholars/ScholarTimelineGeneration.vue'
 
+providePaperBookmarks()
 const { t, locale } = useI18n()
 const statuses: TimelineGenerationStatus[] = [
   'requested',

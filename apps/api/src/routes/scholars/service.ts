@@ -302,7 +302,9 @@ export async function listScholars(fastify: FastifyInstance, query: ScholarListQ
   ])
   const scholarIds = items.map((item) => item.id)
   const [researchTimelines, subjectSummaries] = await Promise.all([
-    loadScholarResearchTimelines(fastify.prisma, scholarIds, institutionId),
+    loadScholarResearchTimelines(fastify.prisma, scholarIds, institutionId, {
+      includeAuthors: false,
+    }),
     loadScholarSubjectSummaries(fastify.prisma, scholarIds),
   ])
 

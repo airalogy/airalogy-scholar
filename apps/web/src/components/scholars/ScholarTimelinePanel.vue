@@ -2,14 +2,15 @@
   <div class="scholar-timeline">
     <p v-if="periods.length || groups.length" class="timeline-note">{{ t('scholarDetail.timelineDisclaimer') }}</p>
     <ol v-if="periods.length" ref="timeline" class="periods" @click.capture="rememberReadingPosition">
-      <li v-for="period in periods" :key="period.period_start_year + ':' + period.period_end_year">
+      <li v-for="period in periods" :key="periodKey(period)">
         <header>
           <h3>{{ period.period_start_year === period.period_end_year ? period.period_start_year : t('scholarDetail.periodLabel', { start: period.period_start_year, end: period.period_end_year }) }}</h3>
           <span v-if="period.paper_count">{{ t('scholarDetail.paperCountLabel', { count: period.paper_count }) }}</span>
           <span v-else>{{ t('scholarDetail.noVisiblePapers') }}</span>
         </header>
         <p>{{ period.focus_summary }}</p>
-        <TimelinePapers :period="period.period_start_year + ':' + period.period_end_year" :sources="period.source_papers" />
+        <TimelinePapers :scholar-id="scholar.id" :period="periodKey(period)" :sources="period.source_papers"
+          :initially-open="reopened.has(periodKey(period))" />
       </li>
     </ol>
     <section v-for="group in groups" :key="group.phase + group.label" class="legacy-group">
@@ -59,7 +60,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
-import { createTimelineGeneration, getTimelineGeneration, type ScholarResponse, type TimelineGeneration } from '@/api/scholars'
+import { createTimelineGeneration, getTimelineGeneration, type ScholarResponse, type ScholarResearchPeriod, type TimelineGeneration } from '@/api/scholars'
 import { useAuth } from '@/composables/useAuth'
 import { usePublicConfig } from '@/composables/usePublicConfig'
 import { getTimelinePollingDelay, isActiveTimelineGeneration } from '@/utils/scholarTimeline'
@@ -75,6 +76,9 @@ const groups = computed(() => props.scholar.achievements.filter(
   group => !periods.value.length || group.label !== '代表成果',
 ))
 const timeline = ref<HTMLOListElement | null>(null)
+const periodKey = (period: ScholarResearchPeriod): string => period.period_start_year + ':' + period.period_end_year
+const saved = window.history.state?.returnToTimeline
+const reopened = new Set<string>(saved?.scholar === props.scholar.id && Array.isArray(saved.open) ? saved.open : [])
 
 // Store UI state on this history entry only. Never persist the scholar's paper data.
 const rememberReadingPosition = (event: MouseEvent): void => {
@@ -82,7 +86,7 @@ const rememberReadingPosition = (event: MouseEvent): void => {
   const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-paper-id]') : null
   const root = timeline.value
   if (!root || !link) return
-  const open = Array.from(root.querySelectorAll<HTMLDetailsElement>('details[open]'), item => item.dataset.period)
+  const open = Array.from(root.querySelectorAll<HTMLDetailsElement>('details[data-period][open]'), item => item.dataset.period)
   const scroll = root.closest('.app-main')?.scrollTop ?? 0
   const returnToTimeline = { scholar: props.scholar.id, open, scroll, paper: link.dataset.paperId }
   window.history.replaceState({ ...window.history.state, returnToTimeline }, '')
@@ -90,12 +94,8 @@ const rememberReadingPosition = (event: MouseEvent): void => {
 
 onMounted(() => {
   const root = timeline.value
-  const saved = window.history.state?.returnToTimeline
-  if (!root || saved?.scholar !== props.scholar.id || !Array.isArray(saved.open)) return
+  if (!root || !reopened.size) return
   window.history.replaceState({ ...window.history.state, returnToTimeline: null }, '')
-  for (const item of root.querySelectorAll<HTMLDetailsElement>('details[data-period]')) {
-    item.open = saved.open.includes(item.dataset.period)
-  }
   const link = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[data-paper-id]'))
     .find(item => item.dataset.paperId === saved.paper)
   link?.focus({ preventScroll: true })

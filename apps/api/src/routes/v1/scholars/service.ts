@@ -113,7 +113,7 @@ const loadGenerationDetails = async (
 ) => {
   const { id: institutionId } = await getConfiguredInstitution(fastify)
   const [timelines, issues] = await Promise.all([
-    loadScholarResearchTimelines(fastify.prisma, [scholarId], institutionId, generationId),
+    loadScholarResearchTimelines(fastify.prisma, [scholarId], institutionId, { generationId }),
     fastify.prisma.scholar_research_timeline_issues.findMany({
       where: {
         generation_id: generationId,

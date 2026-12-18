@@ -97,6 +97,7 @@
 </template>
 
 <script setup lang="ts">
+import { providePaperBookmarks } from '@/composables/usePaperBookmarks'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -113,6 +114,7 @@ import { getScholarCollegeNames } from '@/utils/scholars'
 import { canShowScholarTimelineGeneration } from '@/utils/scholarTimeline'
 import { resolveSafeHttpUrl } from '@/utils/url'
 
+providePaperBookmarks()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()

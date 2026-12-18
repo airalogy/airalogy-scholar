@@ -4,6 +4,13 @@ Chinese version: [CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)
 
 ## [Unreleased]
 
+## [7.1.1] - 2026-12-18
+
+### Changed
+
+- Scholar timelines and previews now use the same paper entries as publication lists. Expand a period to see authors, publication details, DOI, citations and bookmarks without repeating the abstract.
+- Timeline entries use the same verified author links as paper lists. Bookmark status is shared across tabs and fetched in batches for displayed papers.
+
 ## [7.1.0] - 2026-12-17
 
 ### Added

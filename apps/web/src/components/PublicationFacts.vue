@@ -33,10 +33,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PaperResponse } from '@/api/papers'
+import type { Publication } from '@/api/papers'
 import { bibliographyTex, canCite, citationText, publicationLocator, publicationVenue, visibleByline } from '@/utils/publication'
 
-const props = defineProps<{ paper: PaperResponse; scholarId?: string }>()
+const props = defineProps<{ paper: Publication; scholarId?: string }>()
 const { t } = useI18n()
 const expanded = ref(false)
 const result = ref('')

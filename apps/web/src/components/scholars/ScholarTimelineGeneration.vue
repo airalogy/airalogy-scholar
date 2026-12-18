@@ -55,7 +55,7 @@
         <div v-if="period.focus_tags.length" class="timeline-preview-tags">
           <span v-for="tag in period.focus_tags" :key="tag">{{ tag }}</span>
         </div>
-        <TimelinePapers preview :period="period.period_start_year + ':' + period.period_end_year" :sources="period.source_papers" />
+        <TimelinePapers preview :scholar-id="generation.scholarId" :period="period.period_start_year + ':' + period.period_end_year" :sources="period.source_papers" />
       </section>
     </div>
 

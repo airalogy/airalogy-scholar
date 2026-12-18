@@ -67,6 +67,12 @@ export interface PaperResponse {
   updatedAt: string
 }
 
+// The bibliographic fields shared by full records and timeline references.
+export type Publication = Pick<PaperResponse,
+  'id' | 'title' | 'doi' | 'authors' | 'authors_complete' | 'publish_year' | 'paper_type' |
+  'journal_name' | 'conference_name' | 'preprint_platform' | 'volume' | 'issue' | 'pages' | 'article_number'
+>
+
 export interface PaperStatusTotals {
   draft: number
   not_submitted: number

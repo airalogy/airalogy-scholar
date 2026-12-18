@@ -66,7 +66,59 @@ export const exerciseTimelinePapers = async (
   const second = await create('10.1000/demo')
   const outside = await create(null, foreign.id)
   const unrelated = await create(null, institutionId, false)
+  const member = await db.institution_people.findFirstOrThrow({
+    where: { scholarId, institutionId },
+  })
+  const authorIds = [randomUUID(), randomUUID()]
+  await db.authors.createMany({
+    data: authorIds.map((id) => ({
+      id,
+      name: 'Same Name',
+      email: id + '@example.invalid',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })),
+  })
+  await db.paper_authors.createMany({
+    data: [
+      {
+        paperId: first.id,
+        authorId: authorIds[1],
+        order: 2,
+        order_verified: true,
+        display_name: 'Printed Name',
+      },
+      { paperId: first.id, authorId: authorIds[0], order: 1, order_verified: true },
+      { paperId: second.id, authorId: authorIds[0], order: 1, display_name: 'Archived byline' },
+    ],
+  })
+  await db.papers.update({ where: { id: first.id }, data: { authors_complete: true } })
+  await db.institution_paper_author_bindings.create({
+    data: {
+      authorId: authorIds[1],
+      personId: member.id,
+      institutionId,
+      paperId: first.id,
+      boundBy: admin.id,
+    },
+  })
   const ids = [second.id, first.id]
+  await db.user_bookmarks.createMany({
+    data: ids.map((paperId) => ({ userId: admin.id, paperId, createdAt: new Date() })),
+  })
+  const bookmarks = async (params: string) =>
+    app.inject({
+      url: '/bookmarks?' + params,
+      headers: {
+        authorization: 'Bearer ' + app.jwt.sign({ userId: admin.id, token_type: 'access' }),
+      },
+    })
+  const subset = (await bookmarks('paperIds=' + first.id)).json()
+  assert.equal(subset.total, 1)
+  assert.equal(subset.items[0].paperId, first.id)
+  assert.equal((await bookmarks('paperIds=' + ids.join('&paperIds='))).json().total, 2)
+  assert.equal((await bookmarks('paperIds=invalid')).statusCode, 400)
+  assert.equal((await bookmarks('')).json().total, 2)
   assert.deepEqual(await resolveScholarPaperIds(db, institutionId, { paper_ids: ids }), ids)
   await assert.rejects(resolveScholarPaperIds(db, institutionId, { paper_ids: [outside.id] }))
   await assert.rejects(
@@ -145,6 +197,8 @@ export const exerciseTimelinePapers = async (
     },
   })
   assert.equal(preview.statusCode, 200, preview.body)
+  assert.ok(!preview.body.includes('Archived byline'))
+  assert.ok(!preview.body.includes('@example.invalid'))
   assert.ok(!preview.body.includes(second.id))
   assert.ok(!preview.body.includes('10.1000/demo'))
   assert.equal(preview.json().data.periods[0].source_papers[0].paper_id, first.id)
@@ -153,6 +207,20 @@ export const exerciseTimelinePapers = async (
   assert.equal(visible.length, 1)
   assert.equal(visible[0].title, 'Revised')
   assert.equal(visible[0].year, 2023)
+  assert.equal(visible[0].publish_year, 2023)
+  assert.equal(visible[0].authors_complete, true)
+  assert.deepEqual(visible[0].authors, [
+    { id: authorIds[0], name: 'Same Name', order: 1, order_verified: true, email: null },
+    {
+      id: authorIds[1],
+      name: 'Printed Name',
+      order: 2,
+      order_verified: true,
+      email: null,
+      scholar_id: scholarId,
+    },
+  ])
+  assert.deepEqual(preview.json().data.periods[0].source_papers[0].authors, visible[0].authors)
   assert.equal(visible[0].journal_name, 'Example Journal')
   assert.equal(visible[0].article_number, 'e1')
   assert.deepEqual(

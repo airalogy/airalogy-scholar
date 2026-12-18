@@ -1,3 +1,4 @@
+import { loadPaperBylines } from '../../bibliography/bylines'
 import { accountName, accountNames } from '../../identity/names'
 import { recordState } from '../../review/record-state'
 import type { FastifyInstance } from 'fastify'
@@ -393,14 +394,7 @@ const buildFormattedPaper = (
   viewerUserId: string | null,
   resolvedSubmission: SubmissionRecord | null,
   boundMembers: InstitutionPaperBoundMember[],
-  paperAuthors: Array<{
-    authorId: string
-    order: number
-    display_name?: string | null
-    order_verified: boolean
-  }>,
-  profiles: Map<string, string>,
-  authorMap: Map<string, { name: string; email: string | null }>,
+  authors: FormattedPaper['authors'],
   uploaderMap: Map<string, { name: string | null }>,
   institutionMap: Map<string, { name: string | null }>,
   labMap: Map<string, { name: string | null }>,
@@ -443,17 +437,7 @@ const buildFormattedPaper = (
     citation_count: paper.citation_count,
     pages: paper.pages,
     keywords: paper.keywords,
-    authors: paperAuthors.map((paperAuthor) => {
-      const author = authorMap.get(paperAuthor.authorId)
-      return {
-        id: paperAuthor.authorId,
-        name: paperAuthor.display_name ?? author?.name ?? '',
-        email: viewerUserId ? (author?.email ?? null) : null,
-        order: paperAuthor.order,
-        order_verified: paperAuthor.order_verified,
-        scholar_id: profiles.get([institutionId, paper.id, paperAuthor.authorId].join(':')),
-      }
-    }),
+    authors,
     boundMembers,
     has_file: Boolean(ossFile),
     oss_file_id: hideFile ? null : (ossFile?.id ?? null),
@@ -549,7 +533,7 @@ export async function formatPapers(
       ? claim
       : null,
   )
-  const [reviewScope, ossFiles, paperAuthors, users, institutions, labs] = await Promise.all([
+  const [reviewScope, ossFiles, byline, users, institutions, labs] = await Promise.all([
     viewerUserId && restrictedFiles.some(Boolean) ? getReviewScope(fastify, viewerUserId) : null,
     ossFileIds.length > 0
       ? fastify.prisma.oss_files.findMany({
@@ -557,10 +541,7 @@ export async function formatPapers(
           select: { id: true },
         })
       : Promise.resolve([]),
-    fastify.prisma.paper_authors.findMany({
-      where: { paperId: { in: paperIds } },
-      orderBy: [{ paperId: 'asc' }, { order: 'asc' }],
-    }),
+    loadPaperBylines(fastify.prisma, paperIds, institutionIds, Boolean(viewerUserId)),
     uploaderIds.length > 0
       ? fastify.prisma.users.findMany({
           where: { id: { in: uploaderIds } },
@@ -585,81 +566,6 @@ export async function formatPapers(
       : Promise.resolve([]),
   ])
 
-  const authorIds = [...new Set(paperAuthors.map((paperAuthor) => paperAuthor.authorId))]
-  const authors =
-    authorIds.length > 0
-      ? await fastify.prisma.authors.findMany({
-          where: { id: { in: authorIds } },
-          select: { id: true, name: true, email: true },
-        })
-      : []
-
-  // An authorship occurrence is not an account. Only link an explicit binding
-  // within this claim's institution to an active, public scholar profile.
-  const profiles = new Map<string, string>()
-  if (paperAuthors.length && institutionIds.length) {
-    const bindings = await fastify.prisma.institution_paper_author_bindings.findMany({
-      where: {
-        paperId: { in: paperIds },
-        institutionId: { in: institutionIds },
-        person: {
-          is_active: true,
-          lifecycle_status: 'active',
-          manually_suspended: false,
-          scholarId: { not: null },
-        },
-      },
-      select: {
-        paperId: true,
-        institutionId: true,
-        authorId: true,
-        person: {
-          select: {
-            institutionId: true,
-            scholarId: true,
-            scholar: { select: { public_basics: { select: { institutionId: true } } } },
-          },
-        },
-      },
-    })
-    for (const b of bindings) {
-      if (
-        b.person.institutionId === b.institutionId &&
-        b.person.scholarId &&
-        b.person.scholar?.public_basics.some((v) => v.institutionId === b.institutionId)
-      )
-        profiles.set([b.institutionId, b.paperId, b.authorId].join(':'), b.person.scholarId)
-    }
-  }
-  const paperAuthorsByPaperId = new Map<
-    string,
-    Array<{
-      authorId: string
-      order: number
-      display_name?: string | null
-      order_verified: boolean
-    }>
-  >()
-  for (const paperAuthor of paperAuthors) {
-    const current = paperAuthorsByPaperId.get(paperAuthor.paperId) ?? []
-    current.push({
-      authorId: paperAuthor.authorId,
-      order: paperAuthor.order,
-      display_name: paperAuthor.display_name,
-      order_verified: paperAuthor.order_verified,
-    })
-    paperAuthorsByPaperId.set(paperAuthor.paperId, current)
-  }
-
-  const authorMap = new Map(
-    authors.map((author) => [
-      author.id,
-      {
-        name: author.name,
-        email: author.email,
-      },
-    ]),
-  )
   const uploaderMap = new Map(
     users.map((user) => [
       user.id,
@@ -694,9 +600,10 @@ export async function formatPapers(
       viewerUserId,
       resolvedSubmissions[index] ?? null,
       item.boundMembers ?? [],
-      paperAuthorsByPaperId.get(item.paper.id) ?? [],
-      profiles,
-      authorMap,
+      byline(
+        item.paper.id,
+        item.claim?.institutionId ?? resolvedSubmissions[index]?.institutionId ?? null,
+      ),
       uploaderMap,
       institutionMap,
       labMap,

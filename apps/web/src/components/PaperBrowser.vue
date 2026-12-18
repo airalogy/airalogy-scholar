@@ -87,16 +87,8 @@
     </div>
 
     <div v-else class="papers-list">
-      <PaperInfoCard v-for="paper in papers" :key="paper.id" :to="`/papers/${paper.id}`"
-        :title="paper.title" :byline="[]" :abstract="paper.abstract"
-        :details="paperDetails(paper)" :keywords="paper.keywords.slice(0, 5)"
-      >
-        <template #facts><PublicationFacts :paper="paper" :scholar-id="scholarId" /></template>
-        <template #action>
-          <PaperBookmarkButton compact :paper-id="paper.id" :saved="bookmarkSet.has(paper.id)"
-            @change="setBookmark(paper.id, $event)" />
-        </template>
-      </PaperInfoCard>
+      <PaperRecord v-for="paper in papers" :key="paper.id" :paper="paper"
+        :scholar-id="scholarId" :details="paperDetails(paper)" />
     </div>
 
     <div v-if="!isLoading && !loadError && total > pageSize" class="papers-pagination">
@@ -114,20 +106,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import PaperBookmarkButton from '@/components/PaperBookmarkButton.vue'
 import { useI18n } from 'vue-i18n'
-import PaperInfoCard from '@/components/PaperInfoCard.vue'
+import PaperRecord from '@/components/PaperRecord.vue'
 import {
   listPapers,
   type ListPapersParams,
   type PaperResponse,
 } from '@/api/papers'
-import { listBookmarks } from '@/api/bookmarks'
 import { searchAuthors, type AuthorResponse } from '@/api/authors'
 import { useFullText } from '@/composables/useFullText'
 import { useAuth } from '@/composables/useAuth'
 import { PAPER_TYPE_LABEL_KEYS } from '@/i18n/helpers'
-import PublicationFacts from '@/components/PublicationFacts.vue'
 
 type Scope = { scholarId: string } | { resolve: (signal: AbortSignal) => Promise<Partial<ListPapersParams>> }
 const props = defineProps<{ scope: Scope }>()
@@ -139,12 +128,11 @@ const pageSize = 10
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { isLoggedIn, token } = useAuth()
+const { token } = useAuth()
 
 const page = ref(1)
 const total = ref(0)
 const papers = ref<PaperResponse[]>([])
-const bookmarkSet = ref<Set<string>>(new Set())
 const authorOptions = ref<AuthorResponse[]>([])
 const isLoading = ref(false)
 const isAuthorLoading = ref(false)
@@ -284,12 +272,7 @@ const loadPapers = async (): Promise<void> => {
       offset: (page.value - 1) * pageSize,
     }
 
-    const [paperResponse, bookmarkResponse] = await Promise.all([
-      listPapers(params, signal),
-      isLoggedIn.value
-        ? listBookmarks(100, 0, false).catch(() => ({ items: [], total: 0 }))
-        : Promise.resolve({ items: [], total: 0 }),
-    ])
+    const paperResponse = await listPapers(params, signal)
     if (signal.aborted) return
     if (page.value > 1 && !paperResponse.items.length && (page.value - 1) * pageSize >= paperResponse.total) {
       await router.replace({ path: route.path, query: { ...route.query, page: undefined } })
@@ -297,7 +280,6 @@ const loadPapers = async (): Promise<void> => {
     }
     papers.value = paperResponse.items
     total.value = paperResponse.total
-    bookmarkSet.value = new Set(bookmarkResponse.items.map((item) => item.paperId))
 
     // A filtered deep link has no previous unfiltered count for the profile tab.
     if (scholarId.value && !filtered.value) {
@@ -328,17 +310,11 @@ const loadUnfilteredTotal = async (id: string, signal: AbortSignal): Promise<voi
   }
 }
 
-const setBookmark = (paperId: string, saved: boolean): void => {
-  if (saved) bookmarkSet.value.add(paperId)
-  else bookmarkSet.value.delete(paperId)
-}
-
 watch(filtersExpanded, (open) => {
   if (open && !authorOptions.value.length) void handleAuthorSearch('')
 })
 
 watch(token, () => {
-  bookmarkSet.value = new Set()
   papers.value = []
   total.value = 0
   hasTotal = false

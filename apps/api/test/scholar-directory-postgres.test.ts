@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import bookmarkRoutes from '../src/routes/bookmarks'
 import scholarRoutes from '../src/routes/scholars'
 import { exerciseTimelinePapers } from './helpers/timeline-papers'
 import { exerciseRoster } from './helpers/roster-integration'
@@ -291,6 +292,7 @@ describe('scholar directory isolated PostgreSQL integration', { skip: !databaseU
       JWT_SECRET: randomBytes(48).toString('hex'),
     } as FastifyInstance['config'])
     await app.register(jwtPlugin)
+    await app.register(bookmarkRoutes, { prefix: '/bookmarks' })
     await app.register(paperRoutes, { prefix: '/papers' })
     await app.register(thesisRoutes, { prefix: '/v1/theses' })
     await app.register(scholarRoutes, { prefix: '/scholars' })

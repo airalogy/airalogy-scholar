@@ -2,18 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createRouter, createWebHistory, RouterView, type Router } from 'vue-router'
-import { Button, InputNumber, Modal, Pagination, Select, Message } from '@arco-design/web-vue'
+import { Button, InputNumber, Modal, Pagination, Select, Message, Popconfirm } from '@arco-design/web-vue'
 import i18n from '@/i18n'
 import Scholars from '@/views/Scholars.vue'
 import ScholarDetail from '@/views/ScholarDetail.vue'
 import { getScholar, getScholarDirectory, type ScholarResponse } from '@/api/scholars'
+import { addBookmark, listBookmarks } from '@/api/bookmarks'
 import { ApiError } from '@/api/client'
 import { listPapers, type PaperListResponse } from '@/api/papers'
 import { getBasicProfile, saveBasicProfile, type BasicProfile } from '@/api/scholarBasicProfile'
 
 vi.mock('@/api/scholars', () => ({ getScholar: vi.fn(), getScholarDirectory: vi.fn() }))
 vi.mock('@/api/scholarBasicProfile', () => ({ getBasicProfile: vi.fn(), saveBasicProfile: vi.fn() }))
-vi.mock('@/api/bookmarks', () => ({ listBookmarks: async () => ({ items: [], total: 0 }) }))
+vi.mock('@/api/bookmarks', () => ({ listBookmarks: vi.fn(), addBookmark: vi.fn() }))
 vi.mock('@/api/authors', () => ({ searchAuthors: async () => ({ items: [], total: 0 }) }))
 vi.mock('@/api/papers', () => ({ listPapers: vi.fn() }))
 vi.mock('@/components/RagChatFloat.vue', () => ({ default: { template: '<div />' } }))
@@ -62,7 +63,7 @@ const mount = async (path: string): Promise<void> => {
   const root = document.createElement('div')
   document.body.append(root)
   app = createApp({ render: () => h(RouterView) })
-  app.use(Button).use(InputNumber).use(Pagination).use(Modal).use(Select).use(router).use(i18n).mount(root)
+  app.use(Button).use(Popconfirm).use(InputNumber).use(Pagination).use(Modal).use(Select).use(router).use(i18n).mount(root)
   await nextTick()
 }
 const el = <T extends HTMLElement>(selector: string): T => {
@@ -82,6 +83,7 @@ beforeEach(() => {
   admin.value = true
   role.value.manage_institutions = true
   edited = false
+  vi.mocked(listBookmarks).mockResolvedValue({ items: [], total: 0 })
   vi.mocked(getBasicProfile).mockResolvedValue(base)
   vi.mocked(listPapers).mockResolvedValue(pageOf([]))
   vi.mocked(getScholar).mockImplementation(async () => ({ ...details, title: edited ? 'New title' : 'Professor' }))
@@ -121,7 +123,7 @@ describe('scholar basic information inspection workflow', () => {
       ...details, research_timeline: [{
         period_start_year: 2020, period_end_year: 2024, focus_summary: 'Generated text', focus_tags: [],
         paper_count: 42, papers_with_abstract: 42, papers_without_abstract: 0,
-        source_papers: [{ title: 'Source', year: 2020, doi: null, has_abstract: true, source_status: 'ok' }],
+        source_papers: [{ paper_id: unitId, title: 'Source', year: 2020, doi: null, has_abstract: true, source_status: 'ok' }],
       }],
     })
     vi.mocked(listPapers).mockResolvedValueOnce(pageOf([publication]))
@@ -163,16 +165,76 @@ describe('scholar basic information inspection workflow', () => {
     const main = el('.scholar-detail-page').parentElement!
     main.classList.add('app-main')
     main.scrollTop = 196
-    expect(document.querySelectorAll('a.source-row')).toHaveLength(1)
-    expect(el('a.source-row').textContent).toContain('Example Journal')
-    expect(el('a.source-row').getAttribute('href')).toBe('/papers/' + unitId)
-    el('a.source-row').click()
+    await vi.waitFor(() => expect(document.querySelectorAll('.timeline-sources a[data-paper-id]')).toHaveLength(1))
+    expect(el('.timeline-sources .publication-source').textContent).toContain('Example Journal')
+    expect(el('.timeline-sources a[data-paper-id]').getAttribute('href')).toBe('/papers/' + unitId)
+    el('.timeline-sources a[data-paper-id]').click()
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/papers/' + unitId))
     main.scrollTop = 0
     router.back()
     await vi.waitFor(() => expect(el<HTMLDetailsElement>('#profile-timeline details').open).toBe(true))
     expect(main.scrollTop).toBe(196)
-    expect(document.activeElement).toBe(el('a.source-row'))
+    expect(document.activeElement).toBe(el('.timeline-sources a[data-paper-id]'))
+  })
+
+  it('shares bylines, citations and bookmarks across the full and compact records', async () => {
+    const authors = Array.from({ length: 9 }, (_, i) => ({
+      id: 'author-' + i, order: i + 1, name: 'Author ' + i, email: null,
+      order_verified: true, scholar_id: i === 5 ? id : undefined,
+    }))
+    const paper = { ...publication, id: unitId, authors, authors_complete: true, doi: '10.1000/test',
+      abstract: 'Only in full records', keywords: ['Topic'], pages: '2–12' }
+    vi.mocked(listPapers).mockResolvedValue(pageOf([paper]))
+    vi.mocked(addBookmark).mockResolvedValue({ bookmarked: true })
+    vi.mocked(getScholar).mockResolvedValue({
+      ...details, research_timeline: [{
+        period_start_year: 2020, period_end_year: 2024, focus_summary: 'Summary', focus_tags: [],
+        paper_count: 1, papers_with_abstract: 1, papers_without_abstract: 0,
+        source_papers: [{ ...paper, year: 2024, paper_id: unitId, has_abstract: true, source_status: 'ok' }],
+      }],
+    })
+    await mount('/scholars/' + id + '?tab=timeline')
+    await vi.waitFor(() => expect(el('#profile-papers .library-record')).toBeTruthy())
+    expect(document.querySelector('.timeline-sources .library-record')).toBeNull()
+    el('.timeline-sources summary').click()
+    await vi.waitFor(() => expect(document.querySelectorAll('.library-record')).toHaveLength(2))
+    const full = el('#profile-papers .library-record')
+    const compact = el('.timeline-sources .library-record')
+    for (const selector of ['.record-heading a', '.publication-facts']) {
+      expect(compact.querySelector(selector)?.textContent).toEqual(full.querySelector(selector)?.textContent)
+    }
+    expect(full.querySelector('.record-abstract')?.textContent).toBe(paper.abstract)
+    expect(compact.querySelector('.record-abstract, .record-foot')).toBeNull()
+    expect(el('.timeline-sources .current').getAttribute('href')).toBe('/scholars/' + id)
+    expect(el('.timeline-sources .publication-tools').textContent).toContain('10.1000/test')
+    el('.timeline-sources .publication-authors button').click()
+    await nextTick()
+    expect(el('.timeline-sources .publication-authors').textContent).toContain('Author 4')
+    el('.timeline-sources .paper-bookmark').click()
+    await vi.waitFor(() => expect(document.querySelectorAll('.paper-bookmark[aria-pressed=true]')).toHaveLength(2))
+    expect(addBookmark).toHaveBeenCalledWith(unitId)
+    expect(listBookmarks).toHaveBeenCalledTimes(1)
+    expect(listBookmarks).toHaveBeenCalledWith(50, 0, false, [unitId], expect.any(AbortSignal))
+    expect(router.currentRoute.value.query.tab).toBe('timeline')
+  })
+
+  it('batches bookmark checks for an expanded period and displays an older saved paper', async () => {
+    const papers = Array.from({ length: 51 }, (_, i) => ({
+      paper_id: 'paper-' + i, title: 'Study ' + i, year: 2022, doi: null, has_abstract: false, source_status: 'ok',
+    }))
+    vi.mocked(listBookmarks).mockResolvedValueOnce({ items: [], total: 0 }).mockResolvedValueOnce({
+      items: [{ id: 'saved', paperId: 'paper-50', createdAt: '2020-01-01' }], total: 1,
+    })
+    vi.mocked(getScholar).mockResolvedValue({ ...details, research_timeline: [{
+      period_start_year: 2020, period_end_year: 2024, focus_summary: 'Summary', focus_tags: [],
+      paper_count: 51, papers_with_abstract: 0, papers_without_abstract: 51, source_papers: papers,
+    }] })
+    await mount('/scholars/' + id + '?tab=timeline')
+    await vi.waitFor(() => expect(el('.timeline-sources summary')).toBeTruthy())
+    expect(listBookmarks).not.toHaveBeenCalled()
+    el('.timeline-sources summary').click()
+    await vi.waitFor(() => expect(el('.timeline-sources article:last-child .paper-bookmark').getAttribute('aria-pressed')).toBe('true'))
+    expect(vi.mocked(listBookmarks).mock.calls.map(args => args[3]?.length)).toEqual([50, 1])
   })
 
   it('pages through every linked publication in the profile and returns from a paper at the same page', async () => {

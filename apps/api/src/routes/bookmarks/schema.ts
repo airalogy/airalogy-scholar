@@ -11,6 +11,9 @@ export const BookmarkStatusSchema = Type.Object({
 })
 
 export const BookmarkListQuerySchema = Type.Object({
+  paperIds: Type.Optional(
+    Type.Array(Type.String({ format: 'uuid' }), { minItems: 1, maxItems: 50 }),
+  ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 })),
   offset: Type.Optional(Type.Integer({ minimum: 0, default: 0 })),
 })

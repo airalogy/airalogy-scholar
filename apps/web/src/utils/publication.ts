@@ -1,15 +1,15 @@
-import type { PaperAuthor, PaperResponse } from '@/api/papers'
+import type { PaperAuthor, Publication } from '@/api/papers'
 
-export const publicationVenue = (paper: Partial<Pick<PaperResponse, 'paper_type' | 'conference_name' | 'preprint_platform' | 'journal_name'>>): string =>
+export const publicationVenue = (paper: Partial<Pick<Publication, 'paper_type' | 'conference_name' | 'preprint_platform' | 'journal_name'>>): string =>
   (paper.paper_type === 1 ? paper.conference_name : paper.paper_type === 6
     ? paper.preprint_platform : paper.journal_name)?.trim() || ''
 
-export const publicationLocator = (p: Partial<Pick<PaperResponse, 'volume' | 'issue' | 'pages' | 'article_number'>>): string => [
+export const publicationLocator = (p: Partial<Pick<Publication, 'volume' | 'issue' | 'pages' | 'article_number'>>): string => [
   [p.volume, p.issue ? '(' + p.issue + ')' : ''].filter(Boolean).join(''),
   p.pages || p.article_number
 ].filter(Boolean).join(': ')
 
-export const canCite = (p: PaperResponse): boolean =>
+export const canCite = (p: Publication): boolean =>
   !!(p.title.trim() && p.publish_year && publicationVenue(p) && p.authors_complete && p.authors.length &&
     [0, 1, 2, 6].includes(p.paper_type ?? -1) &&
     p.authors.every((a, i) => a.order_verified && a.order === i + 1 && a.name.trim()))
@@ -19,7 +19,7 @@ export const visibleByline = (authors: PaperAuthor[], current?: string): PaperAu
     i < 3 || i === authors.length - 1 || (current && a.scholar_id === current))
 
 // Preserve the supplied name order, including collective authors. Never guess a surname.
-export const citationText = (p: PaperResponse): string => {
+export const citationText = (p: Publication): string => {
   if (!canCite(p)) return ''
   const conference = p.paper_type === 1
   const category = conference ? '[C]//' : p.paper_type === 6 ? '[EB/OL]. ' : '[J]. '
@@ -32,7 +32,7 @@ export const citationText = (p: PaperResponse): string => {
 const escapeTex = (s: string): string => s.replace(/[\r\n\t]/gu, ' ').replace(/[\\{}%$&#_^~]/gu, c =>
   ({ '\\': '\\textbackslash{}', '^': '\\textasciicircum{}', '~': '\\textasciitilde{}' } as Record<string, string>)[c] ?? '\\' + c)
 
-export const bibliographyTex = (p: PaperResponse): string => {
+export const bibliographyTex = (p: Publication): string => {
   if (!canCite(p)) return ''
   const kind = p.paper_type === 1 ? 'inproceedings' : p.paper_type === 6 ? 'misc' : 'article'
   const venue = kind === 'article' ? 'journal' : kind === 'misc' ? 'howpublished' : 'booktitle'

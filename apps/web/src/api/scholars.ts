@@ -1,3 +1,4 @@
+import type { PaperAuthor } from './papers'
 import { apiClient } from './client'
 import { isDevAuthBypassEnabled } from '@/utils/devAuth'
 
@@ -92,6 +93,9 @@ export interface AchievementGroup {
 }
 
 export interface ScholarResearchSourcePaper {
+  authors?: PaperAuthor[]
+  authors_complete?: boolean
+  publish_year?: number | null
   paper_id?: string | null
   paper_type?: number | null
   journal_name?: string | null

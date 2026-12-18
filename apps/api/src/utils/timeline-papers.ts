@@ -1,3 +1,4 @@
+import { loadPaperBylines, type BylineReader } from '../bibliography/bylines'
 import type { Prisma } from '../../prisma/generated/client'
 import type { TimelinePaperInput } from '../ai/research-timeline/types'
 import type { ScholarResearchPeriod } from './scholarResearchPeriod'
@@ -48,9 +49,10 @@ export const loadTimelineInputs = async (
 // A snapshot is historical evidence, not a grant to publish a title or a link.
 // Resolve pairs (scholar, paper) in one batch; never rebind a deleted ID via DOI.
 export const visibleTimelines = async (
-  client: LinkReader,
+  client: LinkReader & BylineReader,
   institutionId: string,
   snapshots: Map<string, ScholarResearchPeriod[]>,
+  includeAuthors: boolean,
 ): Promise<Map<string, ScholarResearchPeriod[]>> => {
   const ids = new Set<string>()
   for (const periods of snapshots.values()) {
@@ -75,6 +77,7 @@ export const visibleTimelines = async (
               doi: true,
               publish_year: true,
               paper_type: true,
+              authors_complete: true,
               journal_name: true,
               conference_name: true,
               preprint_platform: true,
@@ -86,6 +89,13 @@ export const visibleTimelines = async (
           },
         },
       })
+  const byline = includeAuthors
+    ? await loadPaperBylines(
+        client,
+        [...new Set(links.map((link) => link.paper.id))],
+        [institutionId],
+      )
+    : undefined
   const lookup = new Map(links.map(({ scholarId, paper }) => [scholarId + ':' + paper.id, paper]))
   const result = new Map<string, ScholarResearchPeriod[]>()
   for (const [scholarId, periods] of snapshots) {
@@ -97,8 +107,16 @@ export const visibleTimelines = async (
           const live = ref.paper_id && lookup.get(scholarId + ':' + ref.paper_id)
           if (!live || seen.has(live.id)) return []
           seen.add(live.id)
-          const { id, publish_year, ...metadata } = live
-          return [{ ...ref, ...metadata, paper_id: id, year: publish_year ?? ref.year }]
+          const { id, publish_year, authors_complete, ...metadata } = live
+          return [
+            {
+              ...ref,
+              ...metadata,
+              paper_id: id,
+              year: publish_year ?? ref.year,
+              ...(byline && { authors: byline(id, institutionId), authors_complete, publish_year }),
+            },
+          ]
         })
         const withAbstract = source_papers.filter((ref) => ref.has_abstract).length
         return {

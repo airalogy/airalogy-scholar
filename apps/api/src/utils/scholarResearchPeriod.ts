@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../prisma/generated/client'
+import type { BylineReader } from '../bibliography/bylines'
 import { visibleTimelines } from './timeline-papers'
 import { invalidLink, paperUuid, resolveTimelineReferences } from './scholar-paper-links'
 import { normalizeDoi } from './doi'
@@ -191,13 +192,13 @@ const timelineFingerprint = (timeline: ScholarResearchPeriod[]): string => {
 }
 
 export const loadScholarResearchTimelines = async (
-  client: ResearchPeriodClient,
+  client: ResearchPeriodClient & BylineReader,
   scholarIds: string[],
   institutionId: string,
-  generationId?: string,
+  { generationId, includeAuthors = true }: { generationId?: string; includeAuthors?: boolean } = {},
 ): Promise<Map<string, ScholarResearchPeriod[]>> => {
   const snapshots = await loadScholarTimelineSnapshots(client, scholarIds, generationId)
-  return visibleTimelines(client, institutionId, snapshots)
+  return visibleTimelines(client, institutionId, snapshots, includeAuthors)
 }
 
 // Only for internal comparisons and building the visibility-filtered response.

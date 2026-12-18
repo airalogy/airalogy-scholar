@@ -36,14 +36,15 @@ export async function listBookmarks(
   const limit = query.limit ?? 20
   const offset = query.offset ?? 0
 
+  const where = { userId, ...(query.paperIds && { paperId: { in: query.paperIds } }) }
   const [bookmarks, total] = await Promise.all([
     fastify.prisma.user_bookmarks.findMany({
-      where: { userId },
+      where,
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip: offset,
     }),
-    fastify.prisma.user_bookmarks.count({ where: { userId } }),
+    fastify.prisma.user_bookmarks.count({ where }),
   ])
 
   return { items: bookmarks, total }

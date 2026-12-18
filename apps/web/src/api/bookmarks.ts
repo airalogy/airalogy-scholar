@@ -36,10 +36,13 @@ export function listBookmarks(
   limit = 20,
   offset = 0,
   promptOnUnauthorized = true,
+  paperIds?: string[],
+  signal?: AbortSignal,
 ): Promise<BookmarkListResponse> {
   return apiClient
     .get<BookmarkListResponse>('/bookmarks', {
-      params: { limit, offset },
+      params: { limit, offset, paperIds },
+      signal,
       promptOnUnauthorized,
     })
     .then((r) => r.data)

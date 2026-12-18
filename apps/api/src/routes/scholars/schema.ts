@@ -1,3 +1,4 @@
+import { AuthorSchema } from '../papers/schema'
 import { publicAffiliation } from '../../utils/scholar-affiliations'
 import { Type, type Static } from 'typebox'
 
@@ -52,6 +53,9 @@ const optionalText = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 export const ScholarResearchSourcePaperSchema = Type.Object({
   paper_id: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   paper_type: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+  authors: Type.Optional(Type.Array(AuthorSchema)),
+  authors_complete: Type.Optional(Type.Boolean()),
+  publish_year: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
   journal_name: optionalText,
   conference_name: optionalText,
   preprint_platform: optionalText,
